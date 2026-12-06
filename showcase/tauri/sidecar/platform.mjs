@@ -21,9 +21,9 @@ export function platformLine(platform, { macVersion = '', arch = '', release = '
   return `Platform: ${platform}.`;
 }
 
-/** Linux: "x11" or "wayland". The app says which (ROAMIES_SESSION); run without it, the same signs the app reads. */
+/** Linux: "x11" or "wayland". The app says which (JARVIS_SESSION); run without it, the same signs the app reads. */
 export function linuxSession(env = process.env) {
-  if (env.ROAMIES_SESSION === 'x11' || env.ROAMIES_SESSION === 'wayland') return env.ROAMIES_SESSION;
+  if (env.JARVIS_SESSION === 'x11' || env.JARVIS_SESSION === 'wayland') return env.JARVIS_SESSION;
   return String(env.XDG_SESSION_TYPE ?? '').toLowerCase() === 'wayland' || env.WAYLAND_DISPLAY ? 'wayland' : 'x11';
 }
 
@@ -32,7 +32,7 @@ export function linuxSession(env = process.env) {
 export const seesPointer = (platform, session) => platform !== 'linux' || session === 'x11';
 
 /** Whether the app can hold global shortcuts and watch the talk keys itself. On Wayland no app can: there the
- *  user binds keys to `roamies --summon`, `--talk` and the rest in the desktop's keyboard settings. */
+ *  user binds keys to `jarvis --summon`, `--talk` and the rest in the desktop's keyboard settings. */
 export const hasHotkeys = (platform, session) => platform !== 'linux' || session === 'x11';
 
 /** The pairs offered for the talk keys (held to talk), the default first: the setup guide's lists. On a PC no Win key
@@ -59,6 +59,15 @@ export function writeChord(platform, talk, saved) {
   return offered.find((c) => samePair(c, saved) && !samePair(c, talk)) ?? offered.find((c) => !samePair(c, talk)) ?? offered[0];
 }
 
+/** The highlight keys (held to circle part of the screen, macOS only for now): the saved pair, else Control+Command,
+ *  else Option+Shift, whichever is first that isn't the talk or type-to-ask pair. null: off (saved as 'off', not a
+ *  Mac, or both fallbacks taken). */
+export function highlightChord(platform, talk, write, saved) {
+  if (platform !== 'darwin' || saved === 'off') return null;
+  const valid = talkChords(platform).filter((c) => samePair(c, saved));
+  return [...valid, ['control', 'command'], ['option', 'shift']].find((c) => !samePair(c, talk) && !samePair(c, write)) ?? null;
+}
+
 /** The voice helper's mic list ({"type":"mics"}), checked: up to 40 mics with a string id, names and ids cut short, and
  *  the one automatic uses now (macOS: the built-in mic while the default is a Bluetooth headset). */
 export function cleanMics(m) {
@@ -73,11 +82,11 @@ export const hasVoice = (platform) => platform === 'darwin' || platform === 'win
 /** The speech model has to be downloaded first (Parakeet): Windows and Linux. */
 export const needsVoiceModel = (platform) => platform === 'win32' || platform === 'linux';
 
-/** The wake word ("Hey Roamies"): Apple's speech on macOS, the Parakeet helper on Windows and Linux. */
+/** The wake word ("Hey Jarvis"): Apple's speech on macOS, the Parakeet helper on Windows and Linux. */
 export const hasWakeWord = (platform) => platform === 'darwin' || needsVoiceModel(platform);
 
 /** Whether the hands helper's tools are on: always on macOS (they explain what's missing), elsewhere when the
- *  helper is there (Roamies sets ROAMIES_HANDS to it). */
+ *  helper is there (Jarvis sets JARVIS_HANDS to it). */
 export const hasHands = (platform, hands) => platform === 'darwin' || !!hands;
 
 /** Ask About an Area (the snap shortcut and menu item): the helper's area selection, on macOS and Windows.

@@ -98,7 +98,7 @@ pub fn wheel(x: f64, y: f64, dy: i32, dx: i32) {
 // ---------- borrowing the real cursor ----------
 
 struct Borrow {
-    /// Background mode (the default; ROAMIES_BG=0 turns it off): the target app stays behind until a step needs the
+    /// Background mode (the default; JARVIS_BG=0 turns it off): the target app stays behind until a step needs the
     /// real cursor or keyboard.
     bg: bool,
     win: Option<Win>,
@@ -157,7 +157,7 @@ pub fn give_back() {
     let fg = HWND(fg as *mut std::ffi::c_void);
     let _ = unsafe { SetCursorPos(p.x, p.y) };
     let pid = pid_of(fg);
-    if !fg.0.is_null() && pid != w.pid && !is_roamies(pid, &proc_names(pid).1) {
+    if !fg.0.is_null() && pid != w.pid && !is_jarvis(pid, &proc_names(pid).1) {
         force_front(fg);
     }
     progress(json!({ "ev": "return" }));
@@ -628,21 +628,25 @@ impl Ctx {
                 }
                 let text = s_str(s, "text").unwrap_or("");
                 let password = focus_el.as_ref().is_some_and(|f| unsafe { f.0.CurrentIsPassword() }.is_ok_and(|b| b.as_bool()));
-                let before = focus_el.as_ref().map(|f| value(&f.0));
+                let before = focus_el.as_ref().and_then(|f| readable_value(&f.0));
                 let into = focus_el.as_ref().map(|f| empty_node(f.0.clone(), password));
                 self.emit_step("type", into.as_ref(), None, "", Some(text));
                 type_text(text);
                 // Typing the app dropped must stop here: a following Return would submit whatever the field held before.
-                if let (Some(f), Some(before)) = (&focus_el, before) {
-                    if !text.is_empty() && !password && editable {
-                        ms(120);
-                        let now = value(&f.0);
-                        if now == before && !fold(&now).contains(&prefix(&fold(text), 40)) {
-                            return Err(format!("Step {n}: typed, but the text field still shows \"{}\", so I stopped before the next step. Use {{do:'fill', field, text}} instead, or the open tool for a web address or a site's search results page.", prefix(&now, 80)));
+                // A field with nothing to read back can't be checked: unconfirmed (as on the Mac), not a stop.
+                let mut unconfirmed = false;
+                if !text.is_empty() && !password && editable {
+                    ms(120);
+                    let now = focus_el.as_ref().and_then(|f| readable_value(&f.0));
+                    match type_verdict(before.as_deref(), now.as_deref(), text) {
+                        TypeVerdict::Dropped => {
+                            return Err(format!("Step {n}: typed, but the text field still shows \"{}\", so I stopped before the next step. Use {{do:'fill', field, text}} instead, or the open tool for a web address or a site's search results page.", prefix(now.as_deref().unwrap_or(""), 80)));
                         }
+                        TypeVerdict::Unconfirmed => unconfirmed = true,
+                        TypeVerdict::Took => {}
                     }
                 }
-                self.done.push(if editable { "typed text".into() } else { "typed text (the app doesn't show its fields, so check the result on screen)".into() });
+                self.done.push(if !editable { "typed text (the app doesn't show its fields, so check the result on screen)".into() } else if unconfirmed { TYPED_UNCONFIRMED.into() } else { "typed text".into() });
             }
             "fill" => {
                 let text = s_str(s, "text").unwrap_or("");
@@ -927,15 +931,15 @@ pub fn act(arg: &str) -> ! {
         crate::fail(&format!("Blocked for safety: I can point at things in {name}, but I never type or click in it. Show the user where to click instead."));
     }
     if elevated_above_me(w.pid) {
-        crate::fail(&format!("{} is running as administrator, so Windows doesn't let Roamies type or click in it. Show the user where to click instead.", w.app));
+        crate::fail(&format!("{} is running as administrator, so Windows doesn't let Jarvis type or click in it. Show the user where to click instead.", w.app));
     }
-    let bg = std::env::var("ROAMIES_BG").as_deref() != Ok("0");
+    let bg = std::env::var("JARVIS_BG").as_deref() != Ok("0");
     {
         let mut b = B.lock().unwrap();
         b.bg = bg;
         b.win = Some(w.clone());
     }
-    // Not in background mode: bring the app forward first so keystrokes land there, not in Roamies.
+    // Not in background mode: bring the app forward first so keystrokes land there, not in Jarvis.
     if !bg && !bring_to_front(&w) {
         out(json!({ "ok": false, "error": format!("Couldn't bring {} to the front, so nothing was typed or clicked. Ask the user to click its window once, then try again.", w.app), "done": [] }));
     }

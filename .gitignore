@@ -19,3 +19,13 @@ node_modules/
 *.tmp
 .vscode/
 .idea/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Any other build output
+dist/
+target/
+showcase/tauri/sidecar/coverage/

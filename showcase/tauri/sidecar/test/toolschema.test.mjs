@@ -32,6 +32,11 @@ const walk = (name, node, at) => {
   }
 };
 for (const t of tools) walk(t.name, resolveToolSchema(t), '');
+// Live mode declares the same tools to Gemini Live: every one converts, none is left out.
+{
+  const { liveDeclarations } = await import('../livebrain.mjs');
+  assert.deepEqual(liveDeclarations(tools)[0].functionDeclarations.map((d) => d.name), tools.map((t) => t.name), 'every tool is a Live declaration');
+}
 assert.deepEqual(formats, [], 'no tool uses a string format');
 // draw replaced point_at, on every platform (pixels from a screenshot work everywhere).
 assert.ok(tools.some((t) => t.name === 'draw') && !tools.some((t) => t.name === 'point_at'), 'draw, not point_at');
@@ -78,8 +83,8 @@ console.log('tool schema ok');
 }
 
 // Regression: a YouTube search typed into the search box failed and re-ran the old search; the search URL works.
-// act_in_app is there on macOS, and elsewhere when the hands helper is (ROAMIES_HANDS).
-assert.equal(tools.some((t) => t.name === 'act_in_app'), process.platform === 'darwin' || !!process.env.ROAMIES_HANDS, 'act_in_app follows the helper');
+// act_in_app is there on macOS, and elsewhere when the hands helper is (JARVIS_HANDS).
+assert.equal(tools.some((t) => t.name === 'act_in_app'), process.platform === 'darwin' || !!process.env.JARVIS_HANDS, 'act_in_app follows the helper');
 if (process.platform === 'darwin') {
   const actInApp = tools.find((t) => t.name === 'act_in_app').description;
   assert.match(actInApp, /youtube\.com\/results\?search_query=/);

@@ -1,6 +1,130 @@
 {
   "updates": [
     {
+      "version": "0.2.12",
+      "date": "2026-11-27",
+      "items": [
+        { "kind": "new", "title": "Talk slides in the repo", "text": "The DevFest Gemini Live Agents deck, as PDF and HTML, is in the repo's slides folder." },
+        { "kind": "improved", "title": "Steadier Linux checks", "text": "The Linux build check waits longer for Jarvis to appear on slow machines." }
+      ]
+    },
+    {
+      "version": "0.2.11",
+      "date": "2026-11-27",
+      "items": [
+        { "kind": "fixed", "title": "No more \"sent\" that wasn't", "text": "When I can't confirm typing landed, I check the screen before saying a reply was sent." },
+        { "kind": "fixed", "title": "Diagrams get drawn", "text": "Asking me to draw a diagram now draws it, instead of starting a skill first." },
+        { "kind": "improved", "title": "Effort warns when it's slow", "text": "Picking Max or Ultra effort now says answers can take a minute." },
+        { "kind": "fixed", "title": "Reply boxes found by name", "text": "A field shown as \"Add a reply…\" now matches when I'm asked for \"Add a reply...\"." }
+      ]
+    },
+    {
+      "version": "0.2.10",
+      "date": "2026-11-27",
+      "items": [
+        { "kind": "fixed", "title": "Google Docs answers type in", "text": "Filling in a Google Doc, your answers now go onto the line under each question." },
+        { "kind": "fixed", "title": "Fewer wasted retries in apps", "text": "A stale screenshot no longer uses up my tries, and Escape always works when I'm stuck." }
+      ]
+    },
+    {
+      "version": "0.2.9",
+      "date": "2026-11-27",
+      "items": [
+        { "kind": "fixed", "title": "Typing into Google Docs", "text": "Asked to fill in a Google Doc, I find its questions and type your answers where they go." }
+      ]
+    },
+    {
+      "version": "0.2.8",
+      "date": "2026-11-26",
+      "items": [
+        { "kind": "fixed", "title": "Live calls remember you", "text": "When a Live call ends, I keep what you told me about yourself, like after a typed chat." },
+        { "kind": "improved", "title": "Your notes first", "text": "Asked about you or your channels, I check your second brain before saying I don't know." }
+      ]
+    },
+    {
+      "version": "0.2.7",
+      "date": "2026-11-26",
+      "items": [
+        { "kind": "new", "title": "Highlight has its own key", "text": "Hold ⌃⌘ and circle part of the screen. I listen while you do." },
+        { "kind": "new", "title": "Circle, then talk", "text": "Let go with nothing said and I keep listening for your question." },
+        { "kind": "improved", "title": "⌃⌥ just talks", "text": "⌃⌥ is for talking and calls only. It no longer draws." },
+        { "kind": "fixed", "title": "⌃⌘ shortcuts left alone", "text": "⌃⌘Q, ⌃⌘F, ⌃⌘Space and ⌃⌘-clicks no longer open a call or pause your music." },
+        { "kind": "fixed", "title": "Newest circle only", "text": "Only your newest circle goes out, even one that closes as you let go." },
+        { "kind": "new", "title": "Second brain in setup", "text": "Setup asks where your notes live. I can make a folder for them on your Desktop." },
+        { "kind": "improved", "title": "Named after you", "text": "A new second brain is named after you, with OS on the end, like EricTech OS." },
+        { "kind": "improved", "title": "Quicker new second brain", "text": "Create a New One now starts on your Desktop, with that name." },
+        { "kind": "fixed", "title": "Setup keeps your folders", "text": "Running setup again on the same second brain keeps the folders you picked." },
+        { "kind": "new", "title": "Hey Jarvis in Live", "text": "With the wake word on, saying Hey Jarvis in Live opens a call, like a tap of the keys." },
+        { "kind": "fixed", "title": "No stray thinking", "text": "Gemini's planning notes no longer show up or get read out before my answer." },
+        { "kind": "fixed", "title": "Codex builders can write", "text": "A Codex Builder can now make files, in its own folder only." },
+        { "kind": "fixed", "title": "Codex models that work", "text": "The Codex models offered are the ones your account can use." },
+        { "kind": "fixed", "title": "Straight to the app", "text": "Asked to work an app, I use the screen right away instead of reading my own code." },
+        { "kind": "fixed", "title": "Headed answers stay", "text": "An answer that starts with a bold heading, like Morning Briefing, shows in full." },
+        { "kind": "fixed", "title": "Headed answers stream", "text": "Those answers now show and speak as they come, not only at the end." },
+        { "kind": "fixed", "title": "Codex stops writing", "text": "Turn Allow actions off and a Codex Builder stops changing files on its next turn." },
+        { "kind": "fixed", "title": "Your real Desktop", "text": "The new second brain goes on your real Desktop, even with OneDrive or another language." },
+        { "kind": "fixed", "title": "No call from a goodbye", "text": "After you hang up in Live, my last words can't wake me and start a new call." },
+        { "kind": "new", "title": "Circle in a call", "text": "In Live, hold ⌃⌘ and circle part of the screen to show it to me, just like in Classic." },
+        { "kind": "fixed", "title": "One voice at a time", "text": "In Live, a circle or ⌃⌥A stops a typed reply first, so we don't talk over each other." },
+        { "kind": "fixed", "title": "Stops failing steps sooner", "text": "In Live, when the same app step keeps failing, I stop and look instead of retrying." },
+        { "kind": "fixed", "title": "Honest handoffs", "text": "I only say my operator is on it once it has really started." },
+        { "kind": "fixed", "title": "Clicks in pop-ups", "text": "Clicking by name now picks what's in the open dialog, like Public." },
+        { "kind": "fixed", "title": "No double answers", "text": "In Live, I answer once after doing several things at the same time." },
+        { "kind": "fixed", "title": "Quick answers stay quick", "text": "In Live, a slow task in an app no longer holds up my other answers." },
+        { "kind": "fixed", "title": "Forms keep going", "text": "A step that failed once on one page of a form no longer stops me on the next one." },
+        { "kind": "fixed", "title": "Right button, not a checkbox", "text": "Clicking a button by name no longer ticks a checkbox that starts with the same words." }
+      ]
+    },
+    {
+      "version": "0.2.6",
+      "date": "2026-11-26",
+      "items": [
+        { "kind": "fixed", "title": "Sees with actions off", "text": "With actions off, I can still look at your screen." },
+        { "kind": "fixed", "title": "No more loops", "text": "If a step changes nothing three times, I stop and look instead of repeating it." },
+        { "kind": "improved", "title": "Long app tasks handed off", "text": "In Live, long tasks across apps go to an operator agent while we keep talking." },
+        { "kind": "fixed", "title": "Clean updates", "text": "The installer now fully restarts Jarvis on update." }
+      ]
+    },
+    {
+      "version": "0.2.5",
+      "date": "2026-11-26",
+      "items": [
+        { "kind": "fixed", "title": "Live answers in your language", "text": "Live replies in the language you speak to it." },
+        { "kind": "improved", "title": "Esc hangs up", "text": "Press Esc to end a Live call." },
+        { "kind": "improved", "title": "All your skills", "text": "I can see every skill in your second brain, and Live logs its tool calls." }
+      ]
+    },
+    {
+      "version": "0.2.4",
+      "date": "2026-11-25",
+      "items": [
+        { "kind": "fixed", "title": "Live asks for the mic", "text": "After an update, Live said it couldn't use the mic. Now it asks, like Classic does." },
+        { "kind": "improved", "title": "Permissions stick", "text": "Updates now keep your Mic, Screen and Accessibility OKs. Give them once more after this." }
+      ]
+    },
+    {
+      "version": "0.2.3",
+      "date": "2026-11-25",
+      "items": [
+        { "kind": "improved", "title": "Live voice in setup", "text": "In Live, the reply step skips Text and Voice. Just pick the Gemini voice I talk in." }
+      ]
+    },
+    {
+      "version": "0.2.2",
+      "date": "2026-11-25",
+      "items": [
+        { "kind": "new", "title": "Pick Classic or Live in setup", "text": "Setup asks Classic or Live first. Live goes straight to your Gemini key." },
+        { "kind": "new", "title": "Gemini on the sign-in step", "text": "Gemini sits next to Claude and ChatGPT now. Tap it and paste your free key." }
+      ]
+    },
+    {
+      "version": "0.2.1",
+      "date": "2026-11-25",
+      "items": [
+        { "kind": "improved", "title": "Roamie is now Jarvis", "text": "Roamie is now Jarvis everywhere; Anime Girl look removed." }
+      ]
+    },
+    {
       "version": "0.1.45",
       "date": "2026-11-20",
       "items": [

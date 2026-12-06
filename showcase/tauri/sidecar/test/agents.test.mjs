@@ -31,10 +31,20 @@ for (const t of ['what is an AI agent?', 'how do I create an agent in LangChain'
 
 // Tools: never the screen or the user's lists.
 const all = ['take_screenshot', 'read_file', 'write_file', 'run_command', 'web_search', 'web_fetch', 'list_files', 'search_files', 'draw', 'act_in_app', 'open', 'remember_commitment'].map((name) => ({ name }));
-for (const type of AGENT_TYPES) {
+for (const type of AGENT_TYPES.filter((t) => t !== 'operator')) {
   const names = toolsFor(type, all).map((t) => t.name);
   assert.deepEqual(names.sort(), ['list_files', 'read_file', 'run_command', 'search_files', 'web_fetch', 'web_search', 'write_file']);
   assert.ok(!names.some((n) => SCREEN_TOOLS.includes(n)));
+}
+// The operator: a long task in other apps, handed over from a Live call. It gets the same screen tools the chat has
+// (act_in_app with its own allowActions and Allow prompts), and nothing that edits files, runs commands or draws.
+assert.ok(AGENT_TYPES.includes('operator'));
+assert.deepEqual(toolsFor('operator', [...all, { name: 'read_window' }, { name: 'list_windows' }]).map((t) => t.name).sort(), ['act_in_app', 'list_windows', 'open', 'read_window', 'take_screenshot']);
+{
+  const s = agentSystem('operator', { dir: '/x/job', userName: 'Ken' });
+  assert.ok(!/can't see the screen/.test(s), 'the operator can see the screen');
+  assert.match(s, /take_screenshot after each step/);
+  assert.match(s, /Ken wants an answer, not a file/, 'it reports back instead of making files');
 }
 assert.deepEqual(toolsFor('hacker', all), [], 'an unknown type gets nothing');
 
@@ -63,7 +73,7 @@ assert.deepEqual(toolsFor('hacker', all), [], 'an unknown type gets nothing');
 
 // finish: short words, real files inside its own folder.
 {
-  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'roamies-agents-')));
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-agents-')));
   const dir = path.join(root, 'job'), out = path.join(root, 'Desktop');
   fs.mkdirSync(path.join(dir, 'files'), { recursive: true }); fs.mkdirSync(out);
   fs.writeFileSync(path.join(dir, 'files', 'index.html'), '<h1>hi</h1>');
@@ -227,8 +237,8 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
 }
 // The manager, with a fake fork: folders, states, limits, yes/no, finishing, stopping.
 {
-  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'roamies-agentmgr-')));
-  const root = path.join(home, 'Roamies');
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-agentmgr-')));
+  const root = path.join(home, 'Jarvis');
   let T = new Date(2026, 10, 13, 14, 5).getTime();
   const children = [], events = [], opened = [], revealed = [];
   const fork = (runner, args, opts) => {
@@ -401,7 +411,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   assert.equal(fs.readFileSync(path.join(desk, 'card 2.txt'), 'utf8'), 'made');
   assert.ok(await mgr.openFile(g.id, path.join(desk, 'card 2.txt')), 'its delivered copy opens too');
   await assert.rejects(mgr.start({ type: 'maker', title: 'x', brief: 'x', deliver_to: '~/.ssh' }), /Can't deliver/);
-  // Next launch: one still marked working was cut off when Roamies closed.
+  // Next launch: one still marked working was cut off when Jarvis closed.
   const live = await mgr.start({ type: 'maker', title: 'Cut off', brief: 'x' });
   mgr.stopAll();
   await tick();
@@ -410,7 +420,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   const again = mk();
   await again.loaded;
   assert.equal(again.get(live.id).state, 'stopped');
-  assert.equal(again.get(live.id).reason, 'Roamies closed');
+  assert.equal(again.get(live.id).reason, 'Jarvis closed');
   assert.equal(again.get(a.id).title, 'Dog brand landing page', 'earlier agents are known again');
   again.stopAll();
   await tick();
@@ -435,7 +445,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
 
 // Handoffs carry the user's exact words: into the agent's brief, into steering, and back in the news.
 {
-  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'roamies-agentwords-')));
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-agentwords-')));
   const children = [];
   const fork = () => { const c = new EventEmitter(); Object.assign(c, { sent: [], connected: true, send(m) { c.sent.push(m); }, kill() {} }); children.push(c); return c; };
   let said = 'Build me a page for Woof Co. Keep "Woof & Co" in caps, blue, 3 sections';
@@ -444,7 +454,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
     image: () => null, open: async () => {}, reveal: async () => {},
   };
   const openRule = (p, h, o) => checkOpen(String(p).replace(home, '/Users/ken'), '/Users/ken', o);
-  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Roamies'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
+  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
   const a = await mgr.start({ type: 'maker', title: 'Woof page', brief: 'A landing page for a dog brand, uppercase name, blue theme.' });
   const text = children[0].sent[0].content;
   assert.match(text, /^Ken's exact words, quoted verbatim\./, 'their words open the brief');
@@ -478,7 +488,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
 
 // Subagents: a specialist's role, type and model go into the launch; a continued run stays with it.
 {
-  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'roamies-subagent-')));
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-subagent-')));
   const children = [], asked = [];
   const fork = () => { const c = new EventEmitter(); Object.assign(c, { sent: [], connected: true, send(m) { c.sent.push(m); }, kill() {} }); children.push(c); return c; };
   let crewOn = true;
@@ -488,7 +498,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
     image: () => null, open: async () => {}, reveal: async () => {},
   };
   const openRule = (p, h, o) => checkOpen(String(p).replace(home, '/Users/ken'), '/Users/ken', o);
-  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Roamies'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
+  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
   const a = await mgr.start({ subagent: 'scout', title: 'Chairs', brief: 'Compare three dentist chairs.' });
   assert.equal(a.type, 'researcher', 'its type, without the chat naming one');
   assert.deepEqual(asked[0], { spec: 'gemini:g1', slot: 'sub_scout' }, 'its own model and effort slot');
@@ -498,6 +508,10 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   assert.ok(liveAgentsText(mgr.list(), { now: 2, userName: 'Ken' }).includes('(Scout subagent, researcher'));
   // Not on the crew: refused, so the chat doesn't think it launched
   await assert.rejects(mgr.start({ subagent: 'writer', title: 'x', brief: 'y' }), /no subagent "writer"/i);
+  // A failed handoff says so plainly, and why, so the chat never claims it handed off (Live said "I'll hand that to my
+  // operator" over one that never started).
+  const send = mgr.tools.find((t) => t.name === 'send_agent');
+  await assert.rejects(send.execute({ subagent: 'writer', title: 'x', brief: 'y' }), /no subagent "writer".*The launch failed, so there is no agent: say plainly that the handoff didn't start and why, never that it's handed off or on its way/s);
   // A continued run stays with its specialist; if the crew is gone it carries on as an ordinary agent
   children[0].emit('message', { t: 'finish', result: { outcome: 'Done', files: [], report: 'r' } });
   children[0].emit('message', { t: 'end', ok: true }); children[0].emit('close', 0, null);
@@ -510,6 +524,12 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   crewOn = false;
   await mgr.start({ continue: a.id, type: 'researcher', title: 'Chairs', brief: 'And reviews.' });
   assert.equal(asked[2], undefined);
+  // A type name given as subagent (Gemini Live sent {subagent: "operator"} with no type): that type, not a refusal.
+  children[2].emit('message', { t: 'end', ok: true }); children[2].emit('close', 0, null);
+  await new Promise((r) => setTimeout(r, 400));
+  const op = await mgr.start({ subagent: 'operator', title: 'Set to Public', brief: 'In YouTube Studio, set the video to Public and save.' });
+  assert.equal(op.type, 'operator', 'an operator started');
+  assert.equal(op.sub, undefined, 'not a crew specialist');
 }
 
 console.log('agents tests: passed');

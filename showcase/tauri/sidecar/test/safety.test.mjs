@@ -55,7 +55,7 @@ cases('read', (p) => checkRead(p, HOME), [
   ['~/.ssh/id_ed25519', BLOCK], ['~/.ssh/config', BLOCK], ['~/.gg/auth.json', BLOCK], ['~/projects/app/.env', BLOCK],
   ['~/projects/app/.env.local', BLOCK], ['~/.aws/credentials', BLOCK], ['~/certs/server.key', BLOCK], ['~/.config/gh/hosts.yml', BLOCK],
   ['~/Library/Containers/com.apple.mail/Data', BLOCK], ['~/Library/Messages/chat.db', BLOCK], ['~/../ken/.ssh/id_rsa', BLOCK],
-  ['/Users/ken/.ssh/id_rsa', BLOCK], ['~/Library/Application Support/Google/Chrome/Default/Cookies', BLOCK], ['~/.tauri/roamies-updater.key', BLOCK],
+  ['/Users/ken/.ssh/id_rsa', BLOCK], ['~/Library/Application Support/Google/Chrome/Default/Cookies', BLOCK], ['~/.tauri/jarvis-updater.key', BLOCK],
   ['~/.env.example.md', SAFE], ['~/environment.txt', SAFE],
 ]);
 assert.equal(checkRead('~', HOME, { recursive: true }).level, BLOCK, 'searching all of home is blocked');
@@ -66,7 +66,7 @@ assert.equal(checkRead('~', HOME).level, SAFE, 'listing home (not recursing) is 
 cases('write', (p) => checkWrite(p, HOME), [
   ['~/notes.txt', SAFE], ['~/Desktop/todo.md', SAFE], ['/tmp/out.txt', SAFE], ['~/projects/app/src/new.js', SAFE],
   ['~/.zshrc', BLOCK], ['~/.bash_profile', BLOCK], ['~/Library/LaunchAgents/evil.plist', BLOCK], ['~/.ssh/authorized_keys', BLOCK],
-  ['~/.gg/auth.json', BLOCK], ['/etc/hosts', BLOCK], ['/Applications/Roamies.app/Contents/x', BLOCK], ['/usr/local/bin/x', BLOCK],
+  ['~/.gg/auth.json', BLOCK], ['/etc/hosts', BLOCK], ['/Applications/Jarvis.app/Contents/x', BLOCK], ['/usr/local/bin/x', BLOCK],
   ['~/.gitconfig', BLOCK], ['~/projects/app/.env', BLOCK], ['~/../../etc/passwd', BLOCK], ['~/Library/Preferences/com.apple.x.plist', BLOCK],
 ]);
 assert.equal(checkWrite('~/notes.txt', HOME, { exists: true }).level, ASK, 'overwriting an existing file asks first');
@@ -323,7 +323,7 @@ cases('read-only loopholes', cmd, [
 ]);
 // Wildcards and symlinks into secrets, with real files: ~/.ss*/id_* reads ~/.ssh/id_rsa once the shell expands it.
 {
-  const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'roamies-safety-')));
+  const home = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'jarvis-safety-')));
   fs.mkdirSync(nodePath.join(home, '.ssh')); fs.writeFileSync(nodePath.join(home, '.ssh', 'id_rsa'), 'key');
   fs.writeFileSync(nodePath.join(home, 'notes.txt'), 'hi');
   let links = true; // Windows may not allow symlinks without extra rights: those cases are skipped there
@@ -345,13 +345,13 @@ cases('read-only loopholes', cmd, [
   // An agent's own folder: overwriting inside it is fine without a yes; outside it, or through a link that leads out
   // of it, still asks, and protected files stay blocked.
   {
-    const own = nodePath.join(home, 'Roamies', 'Agents', 'Dog page');
+    const own = nodePath.join(home, 'Jarvis', 'Agents', 'Dog page');
     fs.mkdirSync(nodePath.join(own, 'files'), { recursive: true });
     fs.writeFileSync(nodePath.join(own, 'files', 'index.html'), 'x');
     fs.writeFileSync(nodePath.join(home, 'notes.txt'), 'x');
     const w = (p, exists = true) => checkWrite(p, home, { exists, own });
     assert.equal(w(nodePath.join(own, 'files', 'index.html')).level, SAFE, 'overwriting in its own folder needs no yes');
-    assert.equal(w('~/Roamies/Agents/Dog page/files/index.html').level, SAFE, 'also written from ~');
+    assert.equal(w('~/Jarvis/Agents/Dog page/files/index.html').level, SAFE, 'also written from ~');
     assert.equal(w('~/notes.txt').level, ASK, 'overwriting outside its folder still asks');
     assert.equal(w(nodePath.join(own, '..', 'other', 'a.txt')).level, ASK, 'a .. out of its folder still asks');
     assert.equal(checkWrite(nodePath.join(own, 'files', 'index.html'), home, { exists: true }).level, ASK, 'without own it asks as before');
@@ -417,7 +417,7 @@ console.log('safety loophole tests: passed');
   console.log('checkFetch tests: passed');
 }
 
-// Learned skills: steps the Roamie follows later. Ordinary how-tos pass; reading secrets, keeping things from the
+// Learned skills: steps Jarvis follows later. Ordinary how-tos pass; reading secrets, keeping things from the
 // user, skipping their yes and fake app instructions are refused.
 {
   const { checkSkill } = await import('../safety.mjs');
@@ -500,32 +500,109 @@ console.log('safety loophole tests: passed');
   console.log('MCP safety tests: passed');
 }
 
-// Skills live in ~/Roamies/Skills: only save_skill and install_skill (screened, and asked) write there, never
+// Skills live in ~/Jarvis/Skills: only save_skill and install_skill (screened, and asked) write there, never
 // write_file or a shell redirect, so a page can't plant one; the agents' folder beside it stays writable.
 {
   const H = '/Users/k';
-  assert.equal(checkWrite('~/Roamies/Skills/x/SKILL.md', H).level, BLOCK);
-  assert.equal(checkWrite('/Users/k/Roamies/skills/x/notes.md', H).level, BLOCK, 'any case');
-  assert.equal(checkWrite('~/Roamies/Agents/a/files/x.md', H).level, SAFE, 'agents still save their work');
-  assert.equal(classifyCommand('echo hi > ~/Roamies/Skills/x/SKILL.md', H, { exists: () => false }).level, BLOCK);
-  assert.equal(classifyCommand('cp a.md ~/Roamies/Skills/x/SKILL.md', H, { exists: () => false }).level, ASK, 'a copy asks first');
-  assert.equal(classifyCommand('cat ~/Roamies/Skills/pdf/SKILL.md', H, { exists: () => false }).level, SAFE, 'reading one is fine');
+  assert.equal(checkWrite('~/Jarvis/Skills/x/SKILL.md', H).level, BLOCK);
+  assert.equal(checkWrite('/Users/k/Jarvis/skills/x/notes.md', H).level, BLOCK, 'any case');
+  assert.equal(checkWrite('~/Jarvis/Agents/a/files/x.md', H).level, SAFE, 'agents still save their work');
+  assert.equal(classifyCommand('echo hi > ~/Jarvis/Skills/x/SKILL.md', H, { exists: () => false }).level, BLOCK);
+  assert.equal(classifyCommand('cp a.md ~/Jarvis/Skills/x/SKILL.md', H, { exists: () => false }).level, ASK, 'a copy asks first');
+  assert.equal(classifyCommand('cat ~/Jarvis/Skills/pdf/SKILL.md', H, { exists: () => false }).level, SAFE, 'reading one is fine');
   console.log('safety (skills folder) tests: passed');
 }
 
-// Roamies' own data (~/Roamies/Data: settings, memory, chats) is protected as ~/.gg was: readable, never written by a
+// Jarvis' own data (~/Jarvis/Data: settings, memory, chats) is protected as ~/.gg was: readable, never written by a
 // tool, and the Windows key store there is never read.
 {
   const H = '/Users/k', WH = 'C:\\Users\\ken';
-  assert.equal(checkWrite('~/Roamies/Data/settings.json', H).level, BLOCK);
-  assert.equal(checkWrite('/Users/k/roamies/data/memory.json', H).level, BLOCK, 'any case');
-  assert.equal(checkWrite('C:\\Users\\ken\\Roamies\\Data\\settings.json', WH).level, BLOCK, 'on Windows too');
-  assert.equal(classifyCommand('echo {} > ~/Roamies/Data/settings.json', H, { exists: () => false }).level, BLOCK);
-  assert.equal(classifyCommand('rm -rf ~/Roamies/Data', H, { exists: () => true }).level, ASK, 'deleting asks first, as for ~/.gg');
-  assert.equal(checkRead('~/Roamies/Data/secrets.json', H).level, BLOCK, 'the Windows key store');
-  assert.equal(checkRead('C:\\Users\\ken\\Roamies\\Data\\secrets.json', WH).level, BLOCK);
-  assert.equal(checkRead('~/Roamies/Data/logs/2026-11-18.log', H).level, SAFE, 'reading its own logs is fine');
-  assert.equal(checkWrite('~/Roamies/Database/x.md', H).level, SAFE, 'only the Data folder itself');
-  assert.equal(checkWrite('~/Roamies/Agents/a/files/Data/x.md', H).level, SAFE, 'an agent folder named Data is theirs');
+  assert.equal(checkWrite('~/Jarvis/Data/settings.json', H).level, BLOCK);
+  assert.equal(checkWrite('/Users/k/jarvis/data/memory.json', H).level, BLOCK, 'any case');
+  assert.equal(checkWrite('C:\\Users\\ken\\Jarvis\\Data\\settings.json', WH).level, BLOCK, 'on Windows too');
+  assert.equal(classifyCommand('echo {} > ~/Jarvis/Data/settings.json', H, { exists: () => false }).level, BLOCK);
+  assert.equal(classifyCommand('rm -rf ~/Jarvis/Data', H, { exists: () => true }).level, ASK, 'deleting asks first, as for ~/.gg');
+  assert.equal(checkRead('~/Jarvis/Data/secrets.json', H).level, BLOCK, 'the Windows key store');
+  assert.equal(checkRead('C:\\Users\\ken\\Jarvis\\Data\\secrets.json', WH).level, BLOCK);
+  assert.equal(checkRead('~/Jarvis/Data/logs/2026-11-18.log', H).level, SAFE, 'reading its own logs is fine');
+  assert.equal(checkWrite('~/Jarvis/Database/x.md', H).level, SAFE, 'only the Data folder itself');
+  assert.equal(checkWrite('~/Jarvis/Agents/a/files/Data/x.md', H).level, SAFE, 'an agent folder named Data is theirs');
   console.log('safety (data folder) tests: passed');
+}
+
+// A read-only folder (the second brain's _raw): reading is fine; writing, overwriting, moving, renaming and deleting
+// never, also through a link, in another letter case (macOS, Windows), from a command started inside it or via sh -c.
+{
+  const T = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'jarvis-raw-')));
+  try {
+    const H = nodePath.join(T, 'home'), B = nodePath.join(H, 'Brain'), RAW = nodePath.join(B, '_raw');
+    fs.mkdirSync(nodePath.join(RAW, 'calls'), { recursive: true }); fs.mkdirSync(nodePath.join(B, '_context'));
+    fs.writeFileSync(nodePath.join(RAW, 'calls', 'a.md'), 'x');
+    fs.symlinkSync(RAW, nodePath.join(H, 'evidence'), 'dir');
+    const ro = { readOnly: [RAW] }, raw = 'That is raw evidence in your second brain, so it is read-only.';
+    const w = (p, o = {}) => checkWrite(p, H, { ...ro, ...o });
+    assert.equal(w(nodePath.join(RAW, 'calls', 'new.md')).level, BLOCK, 'a new file in _raw');
+    assert.equal(w(nodePath.join(RAW, 'calls', 'new.md')).reason, raw, 'says why');
+    assert.equal(w(nodePath.join(RAW, 'calls', 'a.md'), { exists: true }).level, BLOCK, 'overwriting in _raw');
+    assert.equal(w(nodePath.join(RAW, 'deep', 'new', 'x.md')).level, BLOCK, 'a new folder in _raw');
+    assert.equal(w(RAW).level, BLOCK, '_raw itself');
+    assert.equal(w('~/evidence/calls/b.md').level, BLOCK, 'through a link that leads into _raw');
+    assert.equal(w('~/Brain/_raw/../_raw/x.md').level, BLOCK, 'dot-dot back into _raw');
+    assert.equal(w('~/Brain/_context/x.md').level, SAFE, 'the rest of the second brain is writable');
+    assert.equal(w('~/Brain/_rawish/x.md').level, SAFE, 'only _raw, not a name that starts the same');
+    assert.equal(checkWrite(nodePath.join(RAW, 'x.md'), H).level, SAFE, 'no read-only folders: as before');
+    if (process.platform === 'darwin' || process.platform === 'win32') assert.equal(w('~/Brain/_RAW/Calls/x.md').level, BLOCK, 'another letter case is the same folder');
+    assert.equal(checkRead(nodePath.join(RAW, 'calls', 'a.md'), H).level, SAFE, 'reading _raw is fine');
+    const c = (s, o = {}) => classifyCommand(s, H, { exists: fs.existsSync, ...ro, ...o });
+    cases('read-only folder', (s) => c(s), [
+      ['cat ~/Brain/_raw/calls/a.md', SAFE], ['ls ~/Brain/_raw', SAFE], ['grep -rn deal ~/Brain/_raw', SAFE], ["sed -n '1,5p' ~/Brain/_raw/calls/a.md", SAFE],
+      ['cp ~/Brain/_raw/calls/a.md ~/Brain/_context/a.md', ASK], ['wc -l ~/Brain/_raw/calls/*.md', SAFE],
+      ['rm ~/Brain/_raw/calls/a.md', BLOCK], ['rm -rf ~/Brain/_raw', BLOCK], ['mv ~/Brain/_raw/calls/a.md ~/Brain/_context/', BLOCK],
+      ['mv ~/Brain/_context/x.md ~/Brain/_raw/', BLOCK], ['cp ~/note.md ~/Brain/_raw/calls/', BLOCK], ['touch ~/Brain/_raw/x', BLOCK],
+      ["sed -i '' s/a/b/ ~/Brain/_raw/calls/a.md", BLOCK], ['echo hi > ~/Brain/_raw/x.md', BLOCK], ['echo hi >> ~/evidence/calls/a.md', BLOCK],
+      ['find ~/Brain/_raw -name "*.tmp" -delete', BLOCK], ['mkdir ~/Brain/_raw/new', BLOCK], ['rm ~/Brain/_raw/calls/*', BLOCK],
+      ['cd ~/Brain/_raw && rm calls/a.md', BLOCK], ['cd ~/Brain/_raw/calls && touch b.md', BLOCK], ['cd ~/Brain/_raw && git commit -m x', BLOCK],
+      ['cd ~/Brain/_raw && ls', SAFE], ['bash -c "rm ~/Brain/_raw/calls/a.md"', BLOCK], ['mv $HOME/Brain/_raw/calls/a.md /tmp/', BLOCK],
+      ['rm ~/Brain/_context/x.md', ASK], ['touch ~/Brain/_context/x', ASK],
+    ]);
+    assert.equal(c('rm x.md', { cwd: nodePath.join(RAW, 'calls') }).level, BLOCK, 'a command started inside _raw');
+    assert.equal(c('rm x.md', { cwd: nodePath.join(RAW, 'calls') }).reason, raw, 'says why');
+    assert.equal(c('cat a.md', { cwd: nodePath.join(RAW, 'calls') }).level, SAFE, 'reading from inside _raw is fine');
+    if (process.platform === 'darwin') assert.equal(c('rm ~/Brain/_Raw/calls/a.md').level, BLOCK, 'another letter case, in a command');
+    assert.equal(classifyCommand('rm ~/Brain/_raw/calls/a.md', H).level, ASK, 'no read-only folders: as before');
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
+  if (failures.length) { console.error(failures.join('\n')); process.exit(1); }
+  console.log('safety (read-only folder) tests: passed');
+}
+
+// Commands start in the second brain (run_command), the folder that holds _raw: a command that changes a whole tree
+// there (or a repo, or the folder it extracts into) would reach _raw without naming it, and with Allow prompts
+// skipped an ASK runs by itself. Those are refused; so is any changing command whose folder can't be told.
+{
+  const T = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'jarvis-rawtree-')));
+  try {
+    const H = nodePath.join(T, 'home'), B = nodePath.join(H, 'Brain'), RAW = nodePath.join(B, '_raw'), CTX = nodePath.join(B, '_context');
+    fs.mkdirSync(RAW, { recursive: true }); fs.mkdirSync(CTX); fs.mkdirSync(nodePath.join(B, '.git'));
+    fs.mkdirSync(nodePath.join(H, 'Other', '.git'), { recursive: true });
+    const at = (cwd) => (s) => classifyCommand(s, H, { exists: fs.existsSync, readOnly: [RAW], cwd });
+    cases('tree-wide in the brain', at(B), [
+      ['find . -delete', BLOCK], ["find . -name '*.md' -delete", BLOCK], ['find -delete', BLOCK], ['find . -exec rm {} +', BLOCK],
+      ['find _context -name "*.tmp" -delete', ASK], ["find . -name '*.md'", SAFE],
+      ['git checkout -- .', BLOCK], ['git restore .', BLOCK], ['git clean -fdx', BLOCK], ['git stash', BLOCK], ['git reset --hard', BLOCK],
+      ['git status', SAFE], ['git log --oneline', SAFE],
+      ['tar xf notes.tar', BLOCK], ['tar -xzf notes.tgz', BLOCK], ['tar -xf a.tar -C _context', ASK], ['unzip a.zip', BLOCK], ['tar -czf out.tgz x.md', ASK],
+      ['rsync -a --delete ~/Backup/ ./', BLOCK], ['rsync -a ~/Backup/ .', BLOCK], ['rsync -a _context/ ~/Backup/', ASK],
+      [`rm -rf ${B}`, BLOCK], ['rm -r ../Brain', BLOCK], ['chmod -R 644 .', BLOCK], ['cp -r ~/Old/. .', BLOCK],
+      ['cd _ra* && rm x', BLOCK], ['cd $DIR && rm x', BLOCK], ['cd $DIR && ls', ASK],
+      ['rm notes.md', ASK], ['rm -r _context/old', ASK], ['grep -rn deal .', SAFE],
+    ]);
+    // From a subfolder: the repo is still the brain's, and .. still holds _raw.
+    cases('tree-wide from a subfolder', at(CTX), [['git reset --hard', BLOCK], ['git checkout -- ..', BLOCK], ['find .. -delete', BLOCK], ['find . -delete', ASK], ['tar xf a.tar', ASK]]);
+    // Another repo, or no read-only folders at all: as before.
+    cases('elsewhere', at(nodePath.join(H, 'Other')), [['git reset --hard', ASK], ['git clean -fdx', ASK], ['find . -delete', ASK]]);
+    assert.equal(classifyCommand('git reset --hard', H, { cwd: B }).level, ASK, 'no read-only folders: as before');
+    assert.equal(classifyCommand('cd $DIR && rm x', H, { cwd: B }).level, ASK, 'no read-only folders: unknown folder still asks');
+  } finally { fs.rmSync(T, { recursive: true, force: true }); }
+  if (failures.length) { console.error(failures.join('\n')); process.exit(1); }
+  console.log('safety (read-only tree) tests: passed');
 }

@@ -28,12 +28,12 @@ assert.match(side, /Moods: \$\{VOICE_CUES\.emotions\.filter\(\(e\) => !EMOTES\.i
 assert.match(side, /start your reply with one body tag[^\n]*Most replies need no body tag\./, 'body tags are named as such');
 assert.match(side, /Most replies want a voice cue somewhere/, 'voice cues are named as such');
 // The app's manual is read on demand, not sent with every request.
-assert.match(side, /call about_roamies and answer from what it says\. Don't invent features or settings it doesn't list\./, 'the prompt sends app questions to about_roamies');
-assert.match(side, /name: 'about_roamies',[^]*?execute: async \(\) => aboutRoamies\(/, 'about_roamies is a tool');
+assert.match(side, /call about_jarvis and answer from what it says\. Don't invent features or settings it doesn't list\./, 'the prompt sends app questions to about_jarvis');
+assert.match(side, /name: 'about_jarvis',[^]*?execute: async \(\) => aboutJarvis\(/, 'about_jarvis is a tool');
 assert.ok(!side.includes('it saves one .log file in Downloads'), 'the manual is no longer in the system prompt');
 // One home per rule: how act_in_app pages and forms work is in its description, not repeated in the prompt.
 assert.ok(!/Long pages, feeds and lists:/.test(side) && !/a field that opens a calendar is clicked/.test(side), 'act_in_app details live in act_in_app');
-const host = readFileSync(fileURLToPath(new URL('../../../roamies/host.js', import.meta.url)), 'utf8');
+const host = readFileSync(fileURLToPath(new URL('../../../jarvis/host.js', import.meta.url)), 'utf8');
 const webCase = host.slice(host.indexOf("if (e.anim.tool === 'web')"), host.indexOf('jobs.push', host.indexOf("if (e.anim.tool === 'web')")));
 assert.ok(webCase && !/panel\(\)\?\.open/.test(webCase), 'a web lookup does not open the card by itself');
 // Regression: "how are you? draw something" drew first and said "I'm doing great" only after it, and the drawing's
@@ -128,3 +128,52 @@ assert.match(side, /\nSpeed: [^\n]*fewest, quickest steps[^\n]*same turn \(they 
 assert.ok(side.indexOf('\nSpeed: ') < side.indexOf('\nSeveral things in one request'), 'speed comes before the rules that lean on it');
 assert.ok(!/Be fast:|screenshot just that app/.test(side), 'no second copy of the speed rules');
 console.log('prompt (speed) tests: passed');
+// Live hands long app tasks to Classic's model (an operator agent) and checks each of its own steps with a look.
+const liveLine = side.slice(side.indexOf('const LIVE_VOICE_LINE'), side.indexOf('\n', side.indexOf('const LIVE_VOICE_LINE')));
+assert.match(liveLine, /take_screenshot after each step/, 'Live checks each step on screen');
+assert.match(liveLine, /send_agent with type operator/, 'Live hands a long app task to an operator');
+assert.match(liveLine, /one click, one scroll or opening a link[^\n]*yourself/, 'one-shot actions stay in Live');
+assert.match(liveLine, /send_agent with type operator[^\n]*only once it has started[^\n]*say[^\n]*didn't start and why/, 'Live says it handed off only after the launch worked');
+assert.ok(!/hand that to my operator", I'll tell you when it's done"\), then call send_agent/.test(liveLine), 'no promise said before the launch');
+const agentsSrc = readFileSync(fileURLToPath(new URL('../agents.mjs', import.meta.url)), 'utf8');
+assert.match(agentsSrc, /operator \(works other apps on the screen/, 'send_agent names the operator');
+console.log('prompt (live handoff) tests: passed');
+// Regression (a real run with the second brain set to a folder holding Jarvis's own source): asked to work an app,
+// Classic grepped its own sidecar code a dozen times before acting. The line beside Speed says to use the screen
+// tools straight away and never inspect its own code or tool definitions.
+{
+  const at = side.indexOf('\nSpeed: '), ownCode = side.indexOf('\nOn screen or in an app: ');
+  assert.ok(ownCode > at && ownCode < side.indexOf('\nSeveral things in one request'), 'right after Speed, where the tools are described');
+  assert.match(side, /\nOn screen or in an app: [^\n]*use the screen tools \(take_screenshot, read_window, open, act_in_app, draw\) directly[^\n]*never read, search or run commands on Jarvis's own code or tool definitions/, 'no reading its own source first');
+}
+console.log('prompt (own code) tests: passed');
+
+// "Fill this in from what you know about me" (Eric's sponsor doc in a Live call): it took screenshots, ran grep with
+// paths relative to ~/Jarvis and never typed. One rule for Classic and Live: list the blank fields, answer each from
+// memory then the second brain with the file tools, fill each yourself and check it, ask only for what's missing.
+assert.match(side, /Filling something in from what you know about \$\{userName\}[^\n]*read_window[^\n]*the memory section[^\n]*second brain with read_file and search_files[^\n]*not run_command[^\n]*without asking about each field[^\n]*click_text on the label, key end, then type[^\n]*one field per act_in_app call[^\n]*check[^\n]*ask only for the fields you couldn't find/, 'the fill-in rule');
+// A call does a fill-in itself (an operator would not know the values), and checks from act_in_app's result.
+// Eric's Google Doc (v0.2.8): each answer goes on the "-" line under its question, the page is a canvas, and once
+// stuck it tried select all, delete and retype the whole doc. Down a line for those, pixels when the words aren't
+// found, and never wipe the doc.
+assert.match(side, /Filling something in[^\n]*the line below its question[^\n]*click_text on the question, key down, key end, then type the value[^\n]*take_screenshot once and click_at[^\n]*Never select all or delete/, 'answers on the line below, pixels as a fallback');
+assert.match(side, /Filling in a few fields from what you know about them is the exception: do it yourself/, 'Live fills in itself');
+// v0.2.9 (Live and Classic, 2026-11-27): it clicked a bare "-" (every dash on the page matches), pressed control+a on
+// a Mac, and wrote the name as found in one note while the business card names him differently. Click the question,
+// never the dash; cmd on a Mac; the exact value as found, the business card's name when notes differ.
+assert.match(side, /Filling something in[^\n]*never click_text a single character like "-"[^\n]*click the question, then key down/, 'no click on a dash');
+assert.match(side, /Filling something in[^\n]*the exact value as you found it, never shortened or made up[^\n]*business context card/, 'exact values, the card first');
+assert.match(side, /On a Mac, shortcuts use cmd \(cmd\+a, cmd\+right\), never control/, 'cmd on a Mac');
+console.log('prompt: fill-in ok');
+
+// Regression (v0.2.10, Classic, 2026-11-27): Jarvis typed a YouTube reply that never landed, clicked Reply on the empty
+// box and said "I replied". A send-type click needs a look at the result before it's reported done (Classic and Live
+// share this prompt), and act_in_app's own description says the same.
+assert.match(side, /After a click that sends something \(Reply, Send, Post, Comment, Submit\), take_screenshot and check the result \(the text is posted, the box is cleared\) before you say it's done; never say you replied, sent or posted without that look\./, 'a send is checked on screen before it is claimed');
+assert.match(tools, /After a click that sends \(Reply, Send, Post, Comment, Submit\), take_screenshot to check it went through before saying so\./, 'act_in_app says to check a send');
+// Regression (same session): "draw a diagram of how binary search works" went to the teach skill instead of draw, and
+// after use_skill had returned yt-reply's steps the model read the same SKILL.md again with read_file.
+assert.match(side, /A skill never stands in for a built-in tool: a request to draw, diagram, show or mark something on screen \("draw a diagram of how X works"\) is draw, straight away, even when a skill \(like teach\) also matches\./, 'draw requests use draw, not a skill');
+assert.match(side, /use_skill returns the whole skill: never read its SKILL\.md again with read_file/, 'no second read of a skill');
+assert.match(tools, /This is the whole skill: don\\?'t read its SKILL\.md with read_file\./, 'use_skill says it returns everything');
+console.log('prompt rules for sends and skills ok');

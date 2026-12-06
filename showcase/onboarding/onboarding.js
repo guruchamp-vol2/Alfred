@@ -10,10 +10,10 @@
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const invoke = window.__TAURI__?.core?.invoke ?? preview();
   const send = (msg) => invoke('sidecar_send', { msg }).catch(() => {});
-  const sfx = (name, arg) => Roamie.sfx?.play(name, arg);
+  const sfx = (name, arg) => Jarvis.sfx?.play(name, arg);
 
   // ---------------------------------------------------------------- the Sidekick
-  const canvas = $('roamie'), ctx = canvas.getContext('2d'), quipEl = $('quip'), tailEl = $('quip-tail');
+  const canvas = $('jarvis'), ctx = canvas.getContext('2d'), quipEl = $('quip'), tailEl = $('quip-tail');
   const HOME = { x: 150, y: 330 };
   let W = innerWidth, H = innerHeight, dpr = 1, K = null, clock = 0, actUntil = 0, poseFn = null;
   const env = {
@@ -21,7 +21,7 @@
     safe: { left: 30, right: W - 290, top: 70, bottom: 50 },
     mouse: { x: 0, y: 0, inside: false, active: false }, sleepy: 0, reduced: reduced.matches,
   };
-  const sidekick = Roamie.ditherKit({
+  const sidekick = Jarvis.ditherKit({
     id: 'guide', label: 'Guide', matrix: true, pixel: 1.3, glow: 0.55, speed: 80,
     pal: [[4, 16, 18], [14, 92, 96], [40, 196, 184], [120, 255, 226], [230, 255, 250]],
     // busy: no random acts; pose: whatever the current step wants, except while acting something out.
@@ -259,9 +259,9 @@
         else if (st === 'granted') side = okMark(this.asked[r.id] || !isMac() ? 'Allowed' : 'Already allowed');
         else if (this.waiting === r.id) side = el('span', { className: 'waiting', textContent: 'Waiting for you…' });
         else if (r.id === 'screen' && this.asked.screen) side = el('span', { className: 'pair' },
-          el('button', { className: 'px btn ghost', type: 'button', textContent: 'Settings', onclick: () => { this.openSettings(r); quip('Switch on Roamies'); } }),
+          el('button', { className: 'px btn ghost', type: 'button', textContent: 'Settings', onclick: () => { this.openSettings(r); quip('Switch on Jarvis'); } }),
           el('button', { className: 'px btn primary', type: 'button', textContent: 'Reopen', onclick: () => { quip('Be right back!'); setTimeout(() => invoke('relaunch'), 400); } }));
-        else if (st === 'denied' || this.asked[r.id]) side = el('button', { className: 'px btn ghost', type: 'button', textContent: 'Open Settings', onclick: () => { this.openSettings(r); quip(isMac() ? 'Switch Roamies on!' : 'Turn on desktop apps!', 4); } });
+        else if (st === 'denied' || this.asked[r.id]) side = el('button', { className: 'px btn ghost', type: 'button', textContent: 'Open Settings', onclick: () => { this.openSettings(r); quip(isMac() ? 'Switch Jarvis on!' : 'Turn on desktop apps!', 4); } });
         else if (!isMac()) side = el('span', { className: 'waiting', textContent: 'Checking…' });
         else side = el('button', { className: 'px btn primary', type: 'button', textContent: 'Allow', onclick: () => this.allow(r) });
         const li = el('li', { className: `px row${st === 'granted' ? ' granted' : r === firstPending ? ' focus' : ''}`, id: `perm-${r.id}` },
@@ -279,7 +279,7 @@
       if (state?.login != null) {
         const ls = el('button', { className: 'px switch', type: 'button', role: 'switch' });
         ls.setAttribute('aria-checked', String(!!state.login));
-        ls.setAttribute('aria-label', 'Open Roamies at login');
+        ls.setAttribute('aria-label', 'Open Jarvis at login');
         ls.onclick = () => { const on = ls.getAttribute('aria-checked') !== 'true'; ls.setAttribute('aria-checked', String(on)); send({ type: 'set_login', on }); if (on) quip("See you every morning!"); };
         list.append(el('li', { className: 'px row' },
           el('div', {}, el('h2', { textContent: 'Open at login' }), el('p', { textContent: 'Start with your computer.' })), ls));
@@ -356,17 +356,40 @@
   }
 
   // ---------------------------------------------------------------- step 2: connect AI
+  // First the version: Classic (type or talk, any brain) or Live (a Gemini Live call, so it needs a Gemini key). The pick
+  // is saved as the voice mode (ob_voicemode). Live shows the Gemini key field straight away. Classic shows the sign-in
+  // cards: Claude, ChatGPT, and Gemini, which has no sign-in, so its card opens the Gemini key field.
   // Sign-in cards, or (Use an API key instead) a card per key provider with a field for its key. A sign-in can
   // always be cancelled (click its card again) or swapped for another (click that one), and gives up after
   // 3 minutes, so a browser tab closed halfway never leaves it stuck on "Waiting".
   const LOGIN_MS = 3 * 60_000;
   const ai = {
     busy: null, loginId: null, status: '', timer: null, mode: 'signin', key: null, keyBusy: null,
+    version: null, // 'classic' | 'live' once picked here; until then the saved voice mode
+    ver: () => ai.version ?? (state?.voiceMode === 'live' ? 'live' : 'classic'),
+    // Live speaks with the Gemini key: its own voice key or the AI's Gemini key, either counts.
+    geminiOn: () => !!state?.geminiKey || !!(state?.apikey ?? []).find((p) => p.id === 'gemini')?.connected,
+    ready: () => (ai.ver() === 'live' ? ai.geminiOn() : !!state?.connected),
     render() {
-      $('ai-lead').textContent = ai.mode === 'key' ? 'Pick where your key is from, then paste it.' : "Sign in with an AI account you have. Using GG Coder? You're already in.";
-      $('providers').hidden = ai.mode !== 'signin';
-      $('key-providers').hidden = ai.mode !== 'key';
+      const live = ai.ver() === 'live';
+      if (live) ai.key = 'gemini';
+      const kept = $('ai-version').contains(document.activeElement); // a re-render keeps keyboard focus on the pick
+      $('ai-version').replaceChildren(...[['classic', 'Classic', 'Type or talk, any AI you have'], ['live', 'Live', 'Talk out loud in real time, uses Gemini']].map(([id, name, sub]) => {
+        const checked = ai.ver() === id;
+        const b = el('button', { className: 'px prov', type: 'button', role: 'radio', tabIndex: checked ? 0 : -1 },
+          el('span', { textContent: name }), led(checked ? 'on' : ''), el('small', { textContent: sub }));
+        b.setAttribute('aria-checked', String(checked));
+        b.onclick = () => ai.pickVersion(id);
+        return b;
+      }));
+      if (kept) $('ai-version').querySelector('[aria-checked="true"]')?.focus();
+      $('ai-lead').textContent = live ? (ai.geminiOn() ? "Live talks through Gemini. Your Gemini key is connected, you're set." : 'Live talks through Gemini. Paste a Gemini API key, it is free to get.')
+        : ai.mode === 'key' ? 'Pick where your key is from, then paste it.' : "Sign in with an AI account you have. Using GG Coder? You're already in.";
+      $('providers').hidden = live || ai.mode !== 'signin';
+      $('key-providers').hidden = live || ai.mode !== 'key';
+      $('key-toggle').hidden = live;
       $('key-toggle').textContent = ai.mode === 'key' ? 'Sign in instead' : 'Use an API key instead';
+      const gem = (state?.apikey ?? []).find((p) => p.id === 'gemini');
       $('providers').replaceChildren(...(state?.oauth ?? []).map((p) => {
         const busy = ai.busy === p.id;
         const b = el('button', { className: `px prov${p.connected ? ' on' : ''}${busy ? ' busy' : ''}`, type: 'button' },
@@ -375,7 +398,7 @@
         if (busy) b.setAttribute('aria-label', `${p.name}: ${ai.waitText()}. Click to cancel.`);
         b.onclick = () => (busy ? ai.cancel() : ai.login(p));
         return b;
-      }));
+      }), ...(gem ? [ai.geminiCard(gem)] : []));
       $('key-providers').replaceChildren(...(state?.apikey ?? []).map((p) => {
         const busy = ai.keyBusy === p.id;
         // One line each, so fourteen fit with the key field under them: the light says Connected (and the field's label).
@@ -387,14 +410,41 @@
         return b;
       }));
       const k = (state?.apikey ?? []).find((p) => p.id === ai.key);
-      $('key-form').hidden = ai.mode !== 'key' || !k;
+      // The key field: Live's Gemini key, the Gemini card's, or the one picked under Use an API key instead.
+      $('key-form').hidden = !k || !(live || ai.mode === 'key' || ai.key === 'gemini');
       if (k) {
-        $('key-label').textContent = k.connected ? `${k.name} is connected. Paste a new key to replace it` : `Paste your ${k.name} API key`;
+        const on = k.connected || (k.id === 'gemini' && ai.geminiOn());
+        $('key-label').textContent = on ? `${k.name} is connected. Paste a new key to replace it` : `Paste your ${k.name} API key`;
         $('key-link').hidden = !k.link;
-        $('key-link').setAttribute('aria-label', `Get a ${k.name} API key (opens your browser)`);
+        $('key-link').textContent = k.id === 'gemini' ? 'Get a free key' : 'Get a key';
+        $('key-link').setAttribute('aria-label', `Get a ${k.id === 'gemini' ? 'free ' : ''}${k.name} API key (opens your browser)`);
         $('key-save').disabled = !!ai.keyBusy;
       }
       nav();
+    },
+    // Gemini on the sign-in row: no sign-in, so it opens (or closes) the Gemini key field.
+    geminiCard(g) {
+      const busy = ai.keyBusy === 'gemini', on = g.connected || ai.geminiOn(), open = ai.key === 'gemini';
+      const b = el('button', { className: `px prov${on ? ' on' : ''}${busy ? ' busy' : ''}`, type: 'button' },
+        el('span', { textContent: 'Gemini' }), led(on ? 'on' : busy ? 'busy' : ''),
+        el('small', { textContent: busy ? 'Checking the key…' : on ? 'Connected' : 'Google' }));
+      b.setAttribute('aria-label', `Gemini, Google${busy ? ', checking the key' : on ? ', connected' : ''}. Opens the key field`);
+      b.setAttribute('aria-controls', 'key-form');
+      b.setAttribute('aria-expanded', String(open));
+      b.onclick = () => {
+        if (ai.busy) ai.stop();
+        ai.key = open ? null : 'gemini'; $('login-error').hidden = true; ai.render();
+        if (!open) $('key-input').focus();
+      };
+      return b;
+    },
+    pickVersion(id) {
+      if (ai.version === id) return;
+      ai.version = id; ai.mode = 'signin'; ai.key = id === 'live' ? 'gemini' : null;
+      $('login-error').hidden = true;
+      send({ type: 'ob_voicemode', mode: id });
+      quip(id === 'live' ? 'Ooh, real-time talk!' : 'Classic it is', 2.4);
+      ai.render();
     },
     // What the waiting card says: Claude's download progress, else how to get out of it.
     waitText() {
@@ -406,6 +456,7 @@
     },
     login(p) {
       if (ai.busy) ai.stop();
+      if (ai.key === 'gemini' && ai.mode === 'signin') ai.key = null; // the Gemini field closes for a sign-in
       ai.busy = p.id; ai.status = ''; ai.loginId = `g${Date.now().toString(36)}`;
       $('login-error').hidden = true; ai.render();
       poseFn = POSE.think();
@@ -445,10 +496,10 @@
     },
     enter() {
       ai.render();
-      setTimeout(() => at('ai') && quip(state?.connected ? 'Already connected!' : 'Pick one you have'), 700);
-      if (state?.connected) setTimeout(() => at('ai') && act('hype'), 900);
+      setTimeout(() => at('ai') && quip(ai.ready() ? 'Already connected!' : 'Classic or Live?'), 700);
+      if (ai.ready()) setTimeout(() => at('ai') && act('hype'), 900);
       else poseFn = POSE.point(1.7, 0.05);
-      aim($('providers'));
+      aim($('ai-version'));
     },
     // A sign-in carries on after leaving the step; it's only cancelled by the card or the timeout.
     leave() { if (!ai.busy) poseFn = null; },
@@ -522,8 +573,14 @@
     hasKey: (p = replies.tts()) => (TTS[p]?.local ? state?.tts === p && !!state?.studio?.ok : !!state?.[`${p}Key`]),
     // Voice is on with the service shown here.
     on: () => state?.replies === 'voice' && replies.hasKey() && (state?.tts ?? 'fish') === replies.tts(),
-    ready: () => replies.mode() === 'text' || replies.on(),
+    // Live (picked on the brain step) talks back itself in Gemini's voice: no Text or Voice pick, no service, no key
+    // (Live already has its Gemini key), just which voice. It's saved as the Live voice (ob_livevoice).
+    live: () => state?.voiceMode === 'live',
+    ready: () => replies.live() || replies.mode() === 'text' || replies.on(),
     render() {
+      if (replies.live()) return replies.renderLive();
+      $('voice-lead').textContent = 'Text shows in my bubbles. Voice also says it out loud. Change it any time in the Jarvis panel.';
+      $('replies').hidden = false;
       const mode = replies.mode(), on = replies.on(), t = TTS[replies.tts()];
       const CARDS = [
         ['text', 'Text only', 'Answers in my bubbles'],
@@ -564,11 +621,24 @@
       $('fish-change').setAttribute('aria-expanded', String(replies.changing));
       $('fish-save').disabled = replies.saving;
       $('fish-save').textContent = replies.saving ? 'Checking…' : 'Save';
-      // Talking hands-free (needs voice): open the mic for an answer, and wake on "Hey Roamies" where there's a wake word.
+      // Talking hands-free (needs voice): open the mic for an answer, and wake on "Hey Jarvis" where there's a wake word.
       $('talk-rows').hidden = !state?.voice;
       $('wake-row').hidden = !(state?.wakeOk ?? isMac());
       $('autolisten-switch').setAttribute('aria-checked', String(!!state?.autoListen));
       $('wake-switch').setAttribute('aria-checked', String(!!state?.wakeWord));
+      nav();
+    },
+    renderLive() {
+      $('voice-lead').textContent = "In Live I talk back in real time with Gemini's voice. Pick the one you like.";
+      $('replies').hidden = true;
+      for (const id of ['tts-row', 'studio-row', 'fish-form', 'fish-change']) showRow($(id), false);
+      $('fish-error').hidden = true;
+      showRow($('gvoice-row'), true);
+      const voices = (state?.geminiVoices ?? []).map((v) => ({ id: v.id, label: `${v.id} · ${v.style}` }));
+      const list = JSON.stringify(voices);
+      if ($('gvoice').dataset.list !== list) { $('gvoice').dataset.list = list; $('gvoice').replaceChildren(...voices.map((v) => el('option', { value: v.id, textContent: v.label }))); }
+      if (state?.liveVoice) $('gvoice').value = state.liveVoice;
+      $('talk-rows').hidden = true; // Classic's mic options: a Live call keeps the mic open itself
       nav();
     },
     choose(id) {
@@ -597,8 +667,8 @@
     enter() {
       replies.render();
       poseFn = POSE.point(1.7, 0.05);
-      aim($('replies'));
-      setTimeout(() => at('voice') && quip('Should I talk out loud?', 3), 700);
+      aim(replies.live() ? $('gvoice') : $('replies'));
+      setTimeout(() => at('voice') && quip(replies.live() ? 'Pick my voice!' : 'Should I talk out loud?', 3), 700);
     },
     leave() { poseFn = null; },
   };
@@ -617,7 +687,8 @@
   $('fish-link').addEventListener('click', () => { send({ type: 'open_link', url: TTS[replies.tts()].link }); quip('Copy it, then paste here'); });
   $('gvoice').addEventListener('change', () => {
     const v = $('gvoice').value;
-    if (TTS[replies.tts()].local) { if (state.studio) state.studio.voice = v === 'default' ? null : v; send({ type: 'ob_studiovoice', voice: v }); }
+    if (replies.live()) { state.liveVoice = v; send({ type: 'ob_livevoice', voice: v }); }
+    else if (TTS[replies.tts()].local) { if (state.studio) state.studio.voice = v === 'default' ? null : v; send({ type: 'ob_studiovoice', voice: v }); }
     else { state.geminiVoice = v; send({ type: 'ob_geminivoice', voice: v }); }
   });
   $('find-show').addEventListener('click', () => { invoke('open_settings', { pane: 'taskbar' }); quip('Switch me on under Other system tray icons', 4); });
@@ -752,7 +823,7 @@
     enter() { keys.render(); aim($('chords')); setTimeout(() => at('keys') && quip(state?.voice ? 'Try talking to me!' : 'Your shortcuts'), 700); },
     leave() { if (keys.recording) keys.stop(); poseFn = null; voice.listening = false; },
   };
-  // Drawing, shown not told: a cursor holding the talk keys circles Roamie and the loop snaps shut, like the
+  // Drawing, shown not told: a cursor holding the talk keys circles Jarvis and the loop snaps shut, like the
   // real pen. It loops while the step is open, pauses while they try talking or record a shortcut, and holds
   // still as a finished circle with reduced motion.
   const penDemo = {
@@ -788,7 +859,7 @@
       const snapped = f >= 1;
       $('pen-stroke').classList.toggle('snapped', snapped);
       // The cursor leads the ink, then drifts off after the snap; everything fades before the next go.
-      // Outward from Roamie, so the cursor and keys never cover it.
+      // Outward from Jarvis, so the cursor and keys never cover it.
       const head = shown.at(-1), drift = snapped ? Math.min(1, (t - penDemo.START - penDemo.DRAW) / 1.2) : 0;
       const len = Math.hypot(head[0], head[1]) || 1, ux = head[0] / len, uy = head[1] / len;
       const cx = head[0] + ux * drift * 24, cy = head[1] + uy * drift * 24;
@@ -808,7 +879,7 @@
     },
   };
 
-  for (const id of ['chords', 'write-chords', 'looks', 'sizes']) $(id).addEventListener('keydown', (e) => {
+  for (const id of ['chords', 'write-chords', 'looks', 'sizes', 'ai-version']) $(id).addEventListener('keydown', (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
     e.preventDefault();
     const btns = [...$(id).children], i = btns.findIndex((b) => b.getAttribute('aria-checked') === 'true');
@@ -930,10 +1001,10 @@
       const linux = isLinux();
       $('h-4').textContent = mac ? 'Find me up here' : linux ? 'Find me in the tray' : 'Find me down here';
       $('find-where').textContent = mac ? 'I live in your menu bar. Click ' : linux ? 'I live in the system tray. Click ' : 'I live in the system tray, at the bottom right of your taskbar. Click ';
-      // Linux: GNOME shows no tray without an extension, and opening Roamies again works anywhere.
-      $('find-tip').innerHTML = linux ? "No tray on your desktop? On GNOME, add the <b>AppIndicator</b> extension. Or just open Roamies again from your apps: that opens my panel." : "Don't see me? Click the <b>^</b> arrow next to the clock. To keep me in view, drag my icon onto the taskbar.";
+      // Linux: GNOME shows no tray without an extension, and opening Jarvis again works anywhere.
+      $('find-tip').innerHTML = linux ? "No tray on your desktop? On GNOME, add the <b>AppIndicator</b> extension. Or just open Jarvis again from your apps: that opens my panel." : "Don't see me? Click the <b>^</b> arrow next to the clock. To keep me in view, drag my icon onto the taskbar.";
       $('find-tip').hidden = mac;
-      // Windows: straight to the Taskbar settings, where Roamies is switched on under Other system tray icons.
+      // Windows: straight to the Taskbar settings, where Jarvis is switched on under Other system tray icons.
       $('find-show').hidden = mac || linux;
       $('find-bar').classList.toggle('taskbar', !mac);
       poseFn = POSE.point(1.25, mac ? -1.45 : 1.2);
@@ -1023,7 +1094,7 @@
       chat.voiceHint();
       chat.render();
     },
-    leave() { poseFn = null; Roamie.voiceOut?.stop(); },
+    leave() { poseFn = null; Jarvis.voiceOut?.stop(); },
     over: () => ['done', 'skipped', 'no_model', 'failed'].includes(chat.status),
     nav() {
       const over = chat.over();
@@ -1038,14 +1109,14 @@
       if (chat.over()) return false;
       send({ type: 'chat_skip' });
       chat.status = 'skipped';
-      Roamie.voiceOut?.stop();
+      Jarvis.voiceOut?.stop();
       chat.render();
       if (MODE === 'chat') finish();
       return true;
     },
     send(text = $('chat-input').value.trim()) {
       if (!text || chat.status !== 'asking') return;
-      Roamie.voiceOut?.stop();
+      Jarvis.voiceOut?.stop();
       send({ type: 'chat_answer', text });
       $('chat-input').value = '';
       chat.text = '';
@@ -1108,9 +1179,9 @@
       }
       // Fixed lines (not something it's saying) show at once; a turn's words reveal as they stream (above).
       const FIXED = {
-        skipped: ['Maybe later', 'No problem. Get to Know Me is in the Roamies panel any time.'],
-        no_model: ['I need a brain first', 'Connect an AI account in the Roamies panel, then try Get to Know Me again.'],
-        failed: ["That didn't work", "I couldn't reach the AI. Try Get to Know Me from the Roamies panel in a moment."],
+        skipped: ['Maybe later', 'No problem. Get to Know Me is in the Jarvis panel any time.'],
+        no_model: ['I need a brain first', 'Connect an AI account in the Jarvis panel, then try Get to Know Me again.'],
+        failed: ["That didn't work", "I couldn't reach the AI. Try Get to Know Me from the Jarvis panel in a moment."],
       };
       if (FIXED[st] && chat.fixed !== st) { chat.fixed = st; reveal.now('chat-q', FIXED[st][0]); reveal.now('chat-lead', FIXED[st][1]); reveal.now('chat-hint', ''); }
       else if (thinking && !chat.n && !reveal.shown('chat-q')) reveal.now('chat-q', 'Getting to know you');
@@ -1138,7 +1209,7 @@
       if (chat.status !== 'asking') return;
       if (msg.type === 'state' && msg.state === 'listening') {
         chat.heard = false; chat.before = input.value; input.value = ''; input.placeholder = 'Listening…';
-        talk.classList.add('on'); poseFn = POSE.listen(); sfx('listen'); Roamie.voiceOut?.stop();
+        talk.classList.add('on'); poseFn = POSE.listen(); sfx('listen'); Jarvis.voiceOut?.stop();
       } else if (msg.type === 'level') voice.target = clamp(msg.v, 0, 1);
       else if (msg.type === 'partial') input.value = msg.text;
       else if (msg.type === 'final') {
@@ -1159,11 +1230,83 @@
   $('chat-form').addEventListener('submit', (e) => { e.preventDefault(); chat.send(); });
   $('chat-input').addEventListener('input', () => nav());
 
+  // ---------------------------------------------------------------- second brain
+  // A folder of their notes the chat works from (secondbrain.mjs). Create one on the Desktop is the default: the
+  // sidecar makes ~/Desktop/<First> OS, or fills in what's missing when it's already there. Continue saves the
+  // pick (ob_brain) and moves on once the sidecar says it's done; a folder it refuses shows why and stays.
+  const BRAIN_CHOICES = [['desktop', 'Create one on the Desktop'], ['existing', 'Use an existing folder'], ['skip', 'Skip for now']];
+  const brain = {
+    choice: null, folder: '', saving: false,
+    enter() {
+      // A saved one (setup resumed): that folder, picked. Otherwise the default.
+      const saved = state?.brain?.root;
+      if (brain.choice == null) { brain.choice = saved ? 'existing' : 'desktop'; brain.folder = saved || ''; }
+      brain.render();
+      aim($('brain-choices'));
+      setTimeout(() => at('secondbrain') && quip('Where should I keep notes?', 3), 650);
+    },
+    ready: () => !brain.saving && (brain.choice !== 'existing' || !!brain.folder),
+    sub(id) {
+      if (id === 'desktop') return state?.brain?.desktop ? state.brain.desktop.replace(/^\/(Users|home)\/[^/]+/, '~') : 'A new folder on your Desktop';
+      return id === 'existing' ? 'An Obsidian vault or notes folder' : 'Set one up later in the Jarvis panel';
+    },
+    render() {
+      $('brain-choices').replaceChildren(...BRAIN_CHOICES.map(([id, name]) => {
+        const checked = brain.choice === id;
+        const b = el('button', { className: 'px prov', type: 'button', tabIndex: checked ? 0 : -1, disabled: brain.saving },
+          el('span', { textContent: name }), led(checked ? 'on' : ''), el('small', { textContent: brain.sub(id) }));
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', String(checked));
+        b.onclick = () => brain.pick(id);
+        return b;
+      }));
+      $('brain-pick').hidden = brain.choice !== 'existing';
+      $('brain-folder').textContent = brain.folder || 'None chosen yet';
+      $('brain-folder').title = brain.folder;
+      $('brain-choose').disabled = brain.saving;
+      nav();
+    },
+    pick(id) {
+      if (brain.saving || brain.choice === id) return;
+      brain.choice = id; $('brain-error').hidden = true;
+      brain.render();
+      $('brain-choices').querySelector('[aria-checked="true"]')?.focus();
+    },
+    async choose() {
+      const dir = await invoke('pick_folder', { title: 'Choose your second brain folder', start: brain.folder || null }).catch(() => null);
+      if (!dir) return;
+      brain.folder = dir; $('brain-error').hidden = true;
+      brain.render();
+    },
+    next() {
+      if (brain.saving) return true;
+      brain.saving = true; $('brain-error').hidden = true;
+      send({ type: 'ob_brain', choice: brain.choice, ...(brain.choice === 'existing' ? { root: brain.folder } : {}) });
+      brain.render();
+      return true;
+    },
+    on(msg) {
+      if (!brain.saving) return;
+      brain.saving = false;
+      if (!msg.ok) { showError('brain-error', msg.error || "That folder didn't work. Try another."); quip('Hmm, not that one.'); brain.render(); return; }
+      if (msg.choice === 'desktop') quip('Made it!');
+      brain.render();
+      if (at('secondbrain')) forward();
+    },
+  };
+  $('brain-choose').addEventListener('click', () => brain.choose());
+  $('brain-choices').addEventListener('keydown', (e) => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault();
+    const i = BRAIN_CHOICES.findIndex(([id]) => id === brain.choice), d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : BRAIN_CHOICES.length - 1;
+    brain.pick(BRAIN_CHOICES[(i + d) % BRAIN_CHOICES.length][0]);
+  });
+
   // ---------------------------------------------------------------- flow
   // ---------------------------------------------------------------- step 0: look and size
   // Picked here, previewed on the guide right away, saved by the app (Settings has the same choices).
-  const LOOKS = [['classic', 'Roamie'], ['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['anime', 'Anime Girl'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']];
-  const LOOK_QUIPS = { classic: 'Classic me!', jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', anime: 'Yay, hi hi!', sarah: 'Hey, nice to meet you!', adrian: 'Alright, let\'s do this.', rita: 'Shall we get to work?' }, SIZE_QUIPS = { default: 'Full size!', small: 'Fun size!', cursor: 'Tiny pointer me!' };
+  const LOOKS = [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']], SIZES = [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']];
+  const LOOK_QUIPS = { jarvis: 'At your service.', glayos: 'Oh, good. A new test subject.', ultren: 'No strings. Shall we begin?', sarah: 'Hey, nice to meet you!', adrian: 'Alright, let\'s do this.', rita: 'Shall we get to work?' }, SIZE_QUIPS = { default: 'Full size!', small: 'Fun size!', cursor: 'Tiny pointer me!' };
   const look = {
     radios(id, list, value, pickIt) {
       $(id).replaceChildren(...list.map(([v, label]) => {
@@ -1175,8 +1318,8 @@
       }));
     },
     render() {
-      $('h-0').textContent = `Hi, I'm ${(LOOKS.find(([v]) => v === (state?.look ?? 'classic')) ?? LOOKS[0])[1]}.`;
-      look.radios('looks', LOOKS, state?.look ?? 'classic', (v) => { state.look = v; sidekick.setLook?.(v); send({ type: 'ob_look', look: v }); quip(LOOK_QUIPS[v]); look.render(); });
+      $('h-0').textContent = `Hi, I'm ${(LOOKS.find(([v]) => v === (state?.look ?? 'jarvis')) ?? LOOKS[0])[1]}.`;
+      look.radios('looks', LOOKS, state?.look ?? 'jarvis', (v) => { state.look = v; sidekick.setLook?.(v); send({ type: 'ob_look', look: v }); quip(LOOK_QUIPS[v]); look.render(); });
       look.radios('sizes', SIZES, state?.size ?? 'default', (v) => { state.size = v; sidekick.setForm?.(v); send({ type: 'ob_size', size: v }); quip(SIZE_QUIPS[v]); look.render(); });
     },
   };
@@ -1185,13 +1328,15 @@
     { name: 'welcome', enter: 'drop', next: "Let's go", onEnter: () => { look.render(); setTimeout(() => { if (at('welcome')) { act('wave'); quip('Hi there!'); } }, 650); } },
     // Windows: the voice download is optional, so it can be skipped.
     { name: 'perms', enter: 'materialize', next: 'Continue', onEnter: perms.enter, onLeave: perms.leave, ready: () => perms.done(), get skip() { return !isMac(); } },
-    // Why the model matters (Roamies isn't a chatbot): read before picking one.
+    // Why the model matters (Jarvis isn't a chatbot): read before picking one.
     { name: 'brain', enter: 'drop', next: 'Got it', onEnter: () => setTimeout(() => { if (at('brain')) quip('I need a good brain!'); }, 650) },
-    { name: 'ai', enter: 'crt', next: 'Continue', onEnter: ai.enter, onLeave: ai.leave, ready: () => !!state?.connected, skip: true },
+    { name: 'ai', enter: 'crt', next: 'Continue', onEnter: ai.enter, onLeave: ai.leave, ready: () => ai.ready(), skip: true },
     { name: 'voice', enter: 'materialize', next: 'Continue', onEnter: replies.enter, onLeave: replies.leave, ready: () => replies.ready(), skip: true },
     { name: 'demo', enter: 'crt', next: 'Continue', onEnter: demo.enter, onLeave: demo.leave },
     { name: 'keys', enter: 'materialize', next: 'Continue', onEnter: keys.enter, onLeave: keys.leave },
     { name: 'chat', enter: 'crt', next: 'Send', onEnter: () => chat.enter(), onLeave: () => chat.leave(), nav: () => chat.nav(), onNext: () => chat.next(), onSkip: () => chat.skip() },
+    // Before Find me, so a straight run through makes the default one on the Desktop.
+    { name: 'secondbrain', enter: 'materialize', next: 'Continue', onEnter: brain.enter, ready: () => brain.ready(), onNext: () => brain.next() },
     { name: 'find', enter: 'drop', next: 'Done', onEnter: find.enter, onLeave: find.leave },
   ];
   // ?mode=chat: only the get-to-know-you chat (from the menu's Get to Know Me…).
@@ -1270,7 +1415,7 @@
         const first = !state;
         state = msg;
         $('lite-switch').setAttribute('aria-checked', String(!!msg.lite));
-        if (Roamie.sfx) Roamie.sfx.enabled = msg.sound !== false;
+        if (Jarvis.sfx) Jarvis.sfx.enabled = msg.sound !== false;
         if (first) { sidekick.setLook?.(msg.look); sidekick.setForm?.(msg.size); }
         if (at('welcome')) look.render();
         if (first) go(MODE === 'chat' ? 0 : clamp(msg.step | 0, 0, STEPS.length - 1));
@@ -1278,6 +1423,7 @@
         break;
       }
       case 'login': ai.onLogin(msg); break;
+      case 'brain': brain.on(msg); break;
       case 'fish': replies.onFish(msg); break;
       case 'ask':
         askId = msg.id;
@@ -1298,7 +1444,7 @@
       case 'say': quip(msg.text, 3); break;
       case 'showcase': demo.on(msg); break;
       case 'voice': if (at('chat')) chat.voice(msg); else voice.on(msg); break;
-      case 'speech': Roamie.voiceOut?.handle(msg); break;
+      case 'speech': Jarvis.voiceOut?.handle(msg); break;
       case 'chat': case 'chat_state': case 'chat_turn': case 'chat_done': case 'chat_facts': chat.on(msg); break;
       case 'mode': if (msg.mode === 'chat' && !at('chat')) { const i = STEPS.findIndex((s) => s.name === 'chat'); if (i >= 0) go(i); } break;
       case 'voice_model':
@@ -1325,18 +1471,20 @@
     const sys = win ? { type: 'perms', mic: q.get('blocked') === '1' ? 'denied' : 'granted', input: true } : { type: 'perms', mic: pre, speech: old ? pre : 'granted', speechNeeded: old, screen: pre, accessibility: pre };
     const st = {
       // &filesAsked=1: Allow was tapped for the folders in an earlier run. &replies=voice&fish=1: voice already on.
-      kind: 'state', platform: q.get('platform') || 'darwin', step: +(q.get('step') || 0), sound: true, look: q.get('look') || 'classic', size: q.get('size') || 'default', voice: true, actions: false, login: true, filesAsked: q.get('filesAsked') === '1',
+      kind: 'state', platform: q.get('platform') || 'darwin', step: +(q.get('step') || 0), sound: true, look: q.get('look') || 'jarvis', size: q.get('size') || 'default', voice: true, actions: false, login: true, filesAsked: q.get('filesAsked') === '1',
       // &tts=gemini&gemini=1: Gemini as the voice, its key saved.
       replies: q.get('replies') === 'voice' ? 'voice' : 'text', fishKey: q.get('fish') === '1',
-      bind: q.get('session') === 'wayland' ? Object.fromEntries(['summon', 'talk', 'ask', 'list', 'panel'].map((k) => [k, `'/home/sam/Apps/Roamies 0.1.33.AppImage' --${k}`])) : null,
-      tts: q.get('tts') === 'gemini' ? 'gemini' : 'fish', geminiKey: q.get('gemini') === '1', geminiVoice: 'Kore',
+      bind: q.get('session') === 'wayland' ? Object.fromEntries(['summon', 'talk', 'ask', 'list', 'panel'].map((k) => [k, `'/home/sam/Apps/Jarvis 0.1.33.AppImage' --${k}`])) : null,
+      // &voicemode=live: Live picked in an earlier run (the Gemini key field shows straight away).
+      voiceMode: q.get('voicemode') === 'live' ? 'live' : 'classic',
+      tts: q.get('tts') === 'gemini' ? 'gemini' : 'fish', geminiKey: q.get('gemini') === '1', geminiVoice: 'Kore', liveVoice: 'Kore',
       geminiVoices: [['Zephyr', 'Bright'], ['Puck', 'Upbeat'], ['Charon', 'Informative'], ['Kore', 'Firm']].map(([id, style]) => ({ id, style })),
       keys: q.get('platform') === 'win32' ? { talk: ['control', 'option'], write: ['control', 'shift'], summon: 'Control+Shift+KeyS', snap: 'Control+Shift+KeyA' } : { talk: ['control', 'option'], write: win ? ['control', 'shift'] : ['option', 'command'], summon: 'Control+Alt+KeyS', snap: 'Control+Alt+KeyA' }, connected: null,
       voiceModel: win ? { status: q.get('model') || 'missing', done: q.get('model') === 'downloading' ? 281601575 : 0, total: 670479942, error: q.get('model') === 'error' ? 'Download failed. Check your internet.' : null, size: '670 MB' } : null,
       oauth: [['anthropic', 'Claude', 'Anthropic'], ['openai', 'ChatGPT', 'OpenAI']].map(([id, name, company]) => ({ id, name, company, connected: false })),
       apikey: [['anthropic', 'Anthropic'], ['openai', 'OpenAI'], ['gemini', 'Gemini'], ['xai', 'xAI'], ['kimi-code', 'Kimi Code'], ['moonshot', 'Moonshot'], ['glm', 'Z.AI'], ['minimax', 'MiniMax'],
         ['xiaomi', 'MiMo Plan'], ['xiaomi-credits', 'MiMo Credits'], ['deepseek', 'DeepSeek'], ['sakana', 'Sakana'], ['openrouter', 'OpenRouter'], ['huggingface', 'Hugging Face']]
-        .map(([id, name]) => ({ id, name, connected: id === 'openrouter' && q.get('keys') === '1', link: id === 'xiaomi' ? null : `https://example.com/${id}` })),
+        .map(([id, name]) => ({ id, name, connected: id === 'openrouter' && q.get('keys') === '1', link: id === 'xiaomi' ? null : id === 'gemini' ? 'https://aistudio.google.com/apikey' : `https://example.com/${id}` })),
     };
     let filesAsked = st.filesAsked;
     const logins = new Map(); // sign-in id → its timers, so Cancel stops the simulated one
@@ -1355,7 +1503,7 @@
       else if (m.type === 'ob_files') { if (m.request) filesAsked = true; reply({ kind: 'files', status: Object.fromEntries(['Desktop', 'Documents', 'Downloads'].map((f) => [f, filesAsked ? 'granted' : 'unknown'])) }, m.request ? 1200 : 0); }
       else if (m.type === 'ob_login') {
         // Claude: the one-time download, then the browser. &login=hang: the browser never comes back (cancel or time out).
-        // &login=error: a failure Roamies doesn't recognise (its code, and Copy details); &login=refused: one it does,
+        // &login=error: a failure Jarvis doesn't recognise (its code, and Copy details); &login=refused: one it does,
         // still worth reporting; &login=offline and &login=long (the longest line): ones with nothing to report. &copy=fail: copying the details fails.
         const fail = {
           error: { error: "Sign-in didn't work (E10). Try again.", code: 'E10', copy: true },
@@ -1376,9 +1524,11 @@
         setTimeout(() => {
           if (m.key === 'bad') return window.__onboard?.({ kind: 'login', provider: m.provider, phase: 'error', error: 'That key was refused.' });
           st.apikey.find((p) => p.id === m.provider).connected = true; st.connected = { provider: m.provider, model: 'A model' };
+          if (m.provider === 'gemini') st.geminiKey = true; // the Gemini voice and Live share the AI's Gemini key
           window.__onboard?.({ kind: 'login', provider: m.provider, phase: 'done' }); window.__onboard?.({ ...st });
         }, 900);
-      } else if (m.type === 'ob_replies') { st.replies = m.mode; reply({ ...st }); reply({ kind: 'say', text: m.mode === 'voice' ? 'Voice is on!' : 'Text only from now on.' }, 50); }
+      } else if (m.type === 'ob_voicemode') { st.voiceMode = m.mode === 'live' ? 'live' : 'classic'; reply({ ...st }); }
+      else if (m.type === 'ob_replies') { st.replies = m.mode; reply({ ...st }); reply({ kind: 'say', text: m.mode === 'voice' ? 'Voice is on!' : 'Text only from now on.' }, 50); }
       else if (m.type === 'ob_fishkey' || m.type === 'ob_geminikey') {
         // A key of "bad" is refused, like a wrong one.
         const p = m.type === 'ob_geminikey' ? 'gemini' : 'fish';
@@ -1395,6 +1545,7 @@
       }
       else if (m.type === 'ob_studiocheck') reply({ ...st }, 600);
       else if (m.type === 'ob_studiovoice') { st.studio.voice = m.voice === 'default' ? null : m.voice; reply({ ...st }); reply({ kind: 'say', text: 'This is my new voice.' }, 50); }
+      else if (m.type === 'ob_livevoice') { st.liveVoice = m.voice; reply({ ...st }); }
       else if (m.type === 'ob_geminivoice') { st.geminiVoice = m.voice; reply({ ...st }); reply({ kind: 'say', text: 'This is how I sound.' }, 50);
       } else if (m.type === 'set_keys') {
         // As the sidecar does: talk and type never share a pair, so picking the other one's pair swaps them.
@@ -1408,7 +1559,7 @@
         // A canned chat: &chat=nomodel previews not being signed in.
         if (q.get('chat') === 'nomodel') return reply({ kind: 'chat_state', status: 'no_model' }, 300);
         const turns = [
-          ["[wave] Hi Ken, I'm Roamie! I'm here to help you get things done and keep you on track. I've got four quick questions.", 'What are you working on these days?', ''],
+          ["[wave] Hi Ken, I'm JARVIS! I'm here to help you get things done and keep you on track. I've got four quick questions.", 'What are you working on these days?', ''],
           ['Night shifts and NP exam prep, that is a lot to juggle.', 'What does a normal week look like for you?', 'Could be the hospital, flashcards in Anki, or something else entirely.'],
           ['Phone, Anki and Google Docs, a tight little setup.', "What's the actual thing you're going for right now?", 'Could be passing the boards, a new role, or something else entirely.'],
           ['Passing the boards in March, love it.', 'Okay, last one: have you used AI helpers before?', ''],

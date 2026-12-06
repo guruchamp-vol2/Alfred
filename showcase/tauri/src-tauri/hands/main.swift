@@ -1,17 +1,17 @@
-// Hands helper for Roamies (macOS): lets the agent see one window or app, read its controls, and type,
-// press keys or click into it. One command per run; prints one JSON object. Runs as a child of Roamies,
-// so macOS attributes Screen Recording and Accessibility to Roamies.
+// Hands helper for Jarvis (macOS): lets the agent see one window or app, read its controls, and type,
+// press keys or click into it. One command per run; prints one JSON object. Runs as a child of Jarvis,
+// so macOS attributes Screen Recording and Accessibility to Jarvis.
 //
-//   roamies-hands windows                      visible windows, front to back
-//   roamies-hands capture <out.jpg> front|app:<name>|window:<id>|screen
-//   roamies-hands locate front|app:<name>|window:<id>   which window that is, without capturing (for the animation)
-//   roamies-hands select <out.png>             drag to choose an area (built-in macOS selection UI)
-//   roamies-hands ui front|app:<name>          the window's buttons, fields, etc. with ids
-//   roamies-hands act <json>                   {"app":"Brave","steps":[{"do":"focus","id":3},{"do":"type","text":"hi"}]}
-//   roamies-hands trusted [--prompt]           Accessibility permission status
-//   roamies-hands locate-control <target> <id>  where one control (from `ui`) is on screen, for pointing
-//   roamies-hands screencheck                  takes (and deletes) one test screenshot: {"seen": true|false}
-//   roamies-hands guide accessibility|screen [<Roamies.app>] [--preview]  drag-me-in panel under System Settings (until stdin closes)
+//   jarvis-hands windows                      visible windows, front to back
+//   jarvis-hands capture <out.jpg> front|app:<name>|window:<id>|screen
+//   jarvis-hands locate front|app:<name>|window:<id>   which window that is, without capturing (for the animation)
+//   jarvis-hands select <out.png>             drag to choose an area (built-in macOS selection UI)
+//   jarvis-hands ui front|app:<name>          the window's buttons, fields, etc. with ids
+//   jarvis-hands act <json>                   {"app":"Brave","steps":[{"do":"focus","id":3},{"do":"type","text":"hi"}]}
+//   jarvis-hands trusted [--prompt]           Accessibility permission status
+//   jarvis-hands locate-control <target> <id>  where one control (from `ui`) is on screen, for pointing
+//   jarvis-hands screencheck                  takes (and deletes) one test screenshot: {"seen": true|false}
+//   jarvis-hands guide accessibility|screen [<Jarvis.app>] [--preview]  drag-me-in panel under System Settings (until stdin closes)
 import AppKit
 import ApplicationServices
 import CoreGraphics
@@ -32,9 +32,9 @@ func fail(_ msg: String) -> Never { out(["ok": false, "error": msg]) }
 
 let me = ProcessInfo.processInfo.processIdentifier
 let myParent = getppid()
-// Never point at Roamies itself (its overlay windows cover every screen).
-func isRoamies(_ pid: pid_t) -> Bool {
-    pid == me || pid == myParent || NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.kenkai.roamies"
+// Never point at Jarvis itself (its overlay windows cover every screen).
+func isJarvis(_ pid: pid_t) -> Bool {
+    pid == me || pid == myParent || NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.erictech.jarvis"
 }
 
 // ---------- windows ----------
@@ -46,7 +46,7 @@ func windows() -> [Win] {
     return list.compactMap { w in
         guard (w[kCGWindowLayer as String] as? Int) == 0,
               let id = w[kCGWindowNumber as String] as? Int,
-              let pid = w[kCGWindowOwnerPID as String] as? Int32, !isRoamies(pid),
+              let pid = w[kCGWindowOwnerPID as String] as? Int32, !isJarvis(pid),
               let b = w[kCGWindowBounds as String] as? [String: Double],
               (b["Width"] ?? 0) > 80, (b["Height"] ?? 0) > 60 else { return nil }
         return Win(id: id, pid: pid, app: (w[kCGWindowOwnerName as String] as? String) ?? "?",
@@ -63,7 +63,7 @@ func appMatches(_ app: String, _ want: String) -> Bool {
     return a == w || a.contains(w) || w.contains(a)
 }
 
-/// Resolves a target to a window. "front" = the frontmost app that isn't Roamies.
+/// Resolves a target to a window. "front" = the frontmost app that isn't Jarvis.
 func resolve(_ target: String) -> Win? {
     let w = resolveWin(target)
     if BG, let w { bgPid = w.pid }
@@ -104,7 +104,7 @@ func shotArea(_ w: Win, _ all: [Win], _ px: [Int]) -> CGRect? {
 func resolveWin(_ target: String) -> Win? {
     let all = windows()
     if target == "front" {
-        if let f = NSWorkspace.shared.frontmostApplication, !isRoamies(f.processIdentifier), let w = mainWindow(all.filter { $0.pid == f.processIdentifier }) { return w }
+        if let f = NSWorkspace.shared.frontmostApplication, !isJarvis(f.processIdentifier), let w = mainWindow(all.filter { $0.pid == f.processIdentifier }) { return w }
         return all.first
     }
     if target.hasPrefix("window:"), let id = Int(target.dropFirst(7)) { return all.first { $0.id == id } }
@@ -300,38 +300,80 @@ func findText(_ app: AXUIElement, _ w: Win, _ query: String) -> [[String: Any]] 
 /// How text (lowercased, trimmed) holds the query: 0 the whole text, 1 a whole word or phrase in it, 2 only inside other
 /// words. Joined by . : _ / @ or \ isn't a word of its own: "speed" in a clip called "MTLSVideoP:speed.mp4" is part of a
 /// name. (\b fails when the text starts or ends with a symbol, like "$1,250".)
+/// Text as click_text compares it: lowercased, with "…" (one character) spelled as the three dots a model writes.
+func textFold(_ s: String) -> String { s.lowercased().replacingOccurrences(of: "\u{2026}", with: "...") }
+/// The ways the same words may be written on screen, for matching against pixels read as they are ("…" or "...").
+func dotSpellings(_ q: String) -> [String] {
+    var out = [q]
+    for alt in [q.replacingOccurrences(of: "...", with: "\u{2026}"), q.replacingOccurrences(of: "\u{2026}", with: "...")] where !out.contains(alt) { out.append(alt) }
+    return out
+}
 func matchScore(_ low: String, _ q: String) -> Int {
     if low == q { return 0 }
     let pat = "(?<![\\p{L}\\p{N}_./:@\\\\])\(NSRegularExpression.escapedPattern(for: q))(?![\\p{L}\\p{N}_])(?![./:@\\\\][\\p{L}\\p{N}])"
     return low.range(of: pat, options: .regularExpression) != nil ? 1 : 2
 }
 
+/// A dialog or sheet in front of a page or window. Chrome gives every ARIA role=dialog the AXApplicationDialog subrole,
+/// modal or not (a cookie banner, Gmail's compose pane), so one only hides what's under it unless it is modal.
+func isModal(_ role: String, _ subrole: String) -> Bool { role == "AXSheet" || subrole == "AXApplicationDialog" || subrole == "AXDialog" }
+struct TextRank { let score: Int; let dialog: Bool; let web: Bool; let area: CGFloat }
+/// Which of two text hits click_text takes first: the closer match, then one inside a dialog, then words in the page
+/// over the browser's own tabs and toolbar (a tab titled "Sign in"), then the smaller one.
+func textHitFirst(_ a: TextRank, _ b: TextRank) -> Bool {
+    a.score != b.score ? a.score < b.score : a.dialog != b.dialog ? a.dialog : a.web != b.web ? a.web : a.area < b.area
+}
+/// Text hits in click order, without those behind a dialog: a hit outside every dialog whose middle lies under one
+/// can't be clicked (a "Public" cell in the table behind YouTube Studio's visibility dialog).
+func rankTextHits<T>(_ hits: [(rank: TextRank, frame: CGRect, el: T)], dialogs: [CGRect]) -> [T] {
+    hits.filter { h in h.rank.dialog || !dialogs.contains { $0.contains(CGPoint(x: h.frame.midX, y: h.frame.midY)) } }
+        .sorted { textHitFirst($0.rank, $1.rank) }.map { $0.el }
+}
+/// The checkbox or radio a label only starts with (`boxLabelMatch`) is taken over the text click_text found only when
+/// nothing was found, or the text is outside the page or the dialog the box is in.
+func takeLooseBox(hit: (web: Bool, dialog: Bool)?, box: (web: Bool, dialog: Bool)) -> Bool {
+    guard let h = hit else { return true }
+    return (!h.web && box.web) || (!h.dialog && box.dialog)
+}
+/// Inside a dialog or sheet (see isModal).
+func inDialog(_ e: AXUIElement) -> Bool {
+    var cur: AXUIElement? = e
+    for _ in 0..<40 {
+        guard let c = cur else { return false }
+        if isModal(str(c, kAXRoleAttribute) ?? "", str(c, kAXSubroleAttribute) ?? "") { return true }
+        cur = attr(c, kAXParentAttribute).map { $0 as! AXUIElement }
+    }
+    return false
+}
+
 func findTextEls(_ app: AXUIElement, _ w: Win, _ query: String, hidden: Bool = false, limit: Int = 8) -> [(AXUIElement, [String: Any])] {
     guard let root = axWindow(app, w) else { return [] }
-    let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    let q = textFold(query.trimmingCharacters(in: .whitespacesAndNewlines))
     guard !q.isEmpty else { return [] }
     let win = CGRect(x: w.x, y: w.y, width: w.w, height: w.h)
-    var hits: [(score: Int, web: Bool, area: CGFloat, el: AXUIElement, item: [String: Any])] = []
-    var stack: [(AXUIElement, Int)] = [(root, 0)]
+    var hits: [(rank: TextRank, frame: CGRect, el: (AXUIElement, [String: Any]))] = []
+    var dialogs: [CGRect] = [] // what each dialog covers: a modal one (a sheet, aria-modal) the whole window
+    var stack: [(AXUIElement, Int, Bool)] = [(root, 0, false)]
     var visited = 0
-    while let (el, depth) = stack.popLast(), visited < 12000 {
+    while let (el, depth, inside) = stack.popLast(), visited < 12000 {
         visited += 1
-        let a = attrs(el, [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute, "AXPlaceholderValue", kAXChildrenAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXRoleAttribute])
+        let a = attrs(el, [kAXValueAttribute, kAXTitleAttribute, kAXDescriptionAttribute, "AXPlaceholderValue", kAXChildrenAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXRoleAttribute, kAXSubroleAttribute, "AXModal"])
+        let own = isModal(strOf(a[7]) ?? "", strOf(a[8]) ?? ""), dialog = inside || own
+        if own, let f = frameOf(a[5], a[6]) { dialogs.append(strOf(a[7]) == "AXSheet" || strOf(a[8]) == "AXDialog" || (a[9] as? Bool) == true ? win : f) }
         let texts = a[0..<4].compactMap { strOf($0) }
-        if let t = texts.first(where: { $0.lowercased().contains(q) }), let f = frameOf(a[5], a[6]), f.width > 1, f.height > 1, hidden || win.intersects(f) {
-            let low = t.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let t = texts.first(where: { textFold($0).contains(q) }), let f = frameOf(a[5], a[6]), f.width > 1, f.height > 1, hidden || win.intersects(f) {
+            let low = textFold(t.trimmingCharacters(in: .whitespacesAndNewlines))
             // A whole word: no letter or digit right before or after. (\\b fails when the text starts or ends with a symbol, like "$1,250".)
             let score = matchScore(low, q)
             let role = strOf(a[7]) ?? ""
-            hits.append((score, inWebPage(el), f.width * f.height, el, ["text": String(t.prefix(80)), "match": ["exact", "word", "partial"][score], "role": ROLE_NAME[role] ?? role.replacingOccurrences(of: "AX", with: "").lowercased(),
-                                                     "bounds": [Int(f.minX), Int(f.minY), Int(f.width), Int(f.height)]]))
+            hits.append((TextRank(score: score, dialog: dialog, web: inWebPage(el), area: f.width * f.height), f, (el, ["text": String(t.prefix(80)), "match": ["exact", "word", "partial"][score], "role": ROLE_NAME[role] ?? role.replacingOccurrences(of: "AX", with: "").lowercased(),
+                                                     "bounds": [Int(f.minX), Int(f.minY), Int(f.width), Int(f.height)]])))
         }
         if depth < 60, let kids = a[4] as? [AXUIElement] {
-            for k in kids.reversed() { stack.append((k, depth + 1)) }
+            for k in kids.reversed() { stack.append((k, depth + 1, dialog)) }
         }
     }
-    // Words on the page beat the same words in the browser's own tabs and toolbar (a tab titled "Sign in").
-    return hits.sorted { $0.score != $1.score ? $0.score < $1.score : $0.web != $1.web ? $0.web : $0.area < $1.area }.prefix(limit).map { ($0.el, $0.item) }
+    return Array(rankTextHits(hits, dialogs: dialogs).prefix(limit))
 }
 
 /// Activates what a piece of text belongs to: focuses a text field, else presses the element or the nearest
@@ -389,8 +431,17 @@ let FIELD_ROLES: Set<String> = ["AXTextField", "AXTextArea", "AXSearchField", "A
 let DROP_ROLES: Set<String> = ["AXPopUpButton", "AXComboBox", "AXMenuButton", "AXTextField", "AXButton"]
 func axRole(_ e: AXUIElement) -> String { str(e, kAXRoleAttribute) ?? "" }
 func fold(_ s: String) -> String {
-    s.lowercased().replacingOccurrences(of: "*", with: "").replacingOccurrences(of: ":", with: "")
+    // "…" (one character) on the page and "..." typed from a screenshot are the same words.
+    s.lowercased().replacingOccurrences(of: "\u{2026}", with: "...").replacingOccurrences(of: "*", with: "").replacingOccurrences(of: ":", with: "")
         .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
+}
+/// A checkbox or radio label that click_text's words name: the whole label, or its start as a whole word (a YouTube
+/// radio is named "Public Everyone can watch your video").
+func boxLabelMatch(_ label: String, _ q: String) -> Bool {
+    let l = fold(label), f = fold(q)
+    guard !f.isEmpty, l.hasPrefix(f) else { return false }
+    guard let next = l.dropFirst(f.count).first else { return true }
+    return !next.isLetter && !next.isNumber
 }
 
 /// The field a form label names: one whose own label or placeholder matches, else the field nearest the
@@ -442,6 +493,38 @@ func isEditable(_ e: AXUIElement?) -> Bool {
 func mayType(editable: Bool, focusRole: String?, clickedSpot: Bool) -> Bool {
     editable || (clickedSpot && (focusRole == nil || ["AXWindow", "AXApplication"].contains(focusRole!)))
 }
+
+/// A value shown inside quotes in an error, with its own double quotes made single: the sidecar's log takes out
+/// everything between quotes (loopguard.mjs errorText), and a quote inside one ("5' 11" tall") ended that early.
+func qt(_ v: Any?) -> String { (v.map { "\($0)" } ?? "").replacingOccurrences(of: "\"", with: "'") }
+
+/// Whether a click_at waits before the step after it: keys and typing do. A canvas page (Google Docs) moves its caret
+/// and focus a moment after the click, and keys sent at once went to where the caret was (the answer landed on the
+/// question's line, not the one below).
+func pauseAfterClick(next: String?) -> Bool { next == "key" || next == "type" }
+
+/// Only zero-width characters (and spaces): what a web document's hidden input holds. Google Docs types through a
+/// focused "Document content" text area that shows "\u{200B}\u{200B}" before and after typing; the text is on its canvas.
+func onlyInvisible(_ s: String) -> Bool {
+    let zw: Set<Unicode.Scalar> = ["\u{200B}", "\u{200C}", "\u{200D}", "\u{2060}", "\u{FEFF}"]
+    return s.unicodeScalars.contains { zw.contains($0) } && s.unicodeScalars.allSatisfy { zw.contains($0) || CharacterSet.whitespacesAndNewlines.contains($0) }
+}
+/// Whether typing reached the field, from its value before and after: it changed, or shows the text, or it's a web
+/// document's hidden input (nothing to read back there; the result shows on screen). A real field that still shows
+/// what it held (an app that dropped keys sent in the background) is a stop: a following Return would submit that.
+func typingTook(before: String, now: String, text: String) -> Bool {
+    now != before || fold(now).contains(fold(text).prefix(40)) || (onlyInvisible(before) && onlyInvisible(now))
+}
+
+enum TypeVerdict { case took, dropped, unconfirmed }
+/// Whether typed text landed, from the focused field's value before and after (nil: the field gives none to read).
+/// With nothing to read back it's unconfirmed: never reported as plain success.
+func typeVerdict(before: String?, now: String?, text: String) -> TypeVerdict {
+    guard let now else { return .unconfirmed }
+    return typingTook(before: before ?? "", now: now, text: text) ? .took : .dropped
+}
+/// The done line for typing that couldn't be read back; the sidecar keys its "check the screen" note on it.
+let TYPED_UNCONFIRMED = "typed text, but couldn't confirm the field took it (check the screen)"
 
 /// Puts the cursor in a field, replaces its text and reads back what it shows. Never types unless the field
 /// really has focus, so text can't land in some other field or set off page shortcuts.
@@ -832,7 +915,7 @@ func pixelsOf(_ win: Win?) -> (CGImage, CGRect)? {
         let d = CGDisplayBounds(CGMainDisplayID())
         return Shot.image(d).map { ($0, d) }
     }
-    let file = NSTemporaryDirectory() + "roamies-look-\(getpid()).png"
+    let file = NSTemporaryDirectory() + "jarvis-look-\(getpid()).png"
     defer { try? FileManager.default.removeItem(atPath: file) }
     guard run("/usr/sbin/screencapture", ["-x", "-o", "-t", "png", "-l", String(w.id), file]) == 0,
           let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, nil),
@@ -858,6 +941,7 @@ func ocrFind(_ win: Win?, _ needle: String, all: Bool) -> [[String: Any]] {
     for obs in req.results ?? [] {
         guard let cand = obs.topCandidates(1).first else { continue }
         let s = cand.string
+        for q in dotSpellings(q) {
         var from = s.startIndex
         while from < s.endIndex, let r = s.range(of: q, options: single ? [] : [.caseInsensitive], range: from ..< s.endIndex) {
             from = r.upperBound
@@ -873,6 +957,7 @@ func ocrFind(_ win: Win?, _ needle: String, all: Bool) -> [[String: Any]] {
             // Vision's box for one character is loose: fit it to the glyph's own pixels.
             if single, let tight = fitRect(in: img, area: area, guess: rect) { rect = tight }
             found.append((rect, s))
+        }
         }
     }
     found.sort { abs($0.0.minY - $1.0.minY) > 4 ? $0.0.minY < $1.0.minY : $0.0.minX < $1.0.minX }
@@ -912,13 +997,13 @@ func axApp(_ w: Win) -> AXUIElement {
 // which turned typed digits into Cmd+1… and switched browser tabs.
 let src = CGEventSource(stateID: .privateState)
 
-// Background mode (the default; ROAMIES_BG=0 turns it off). Roamies acts in an app without the user's cursor or
+// Background mode (the default; JARVIS_BG=0 turns it off). Jarvis acts in an app without the user's cursor or
 // keyboard focus, so they can keep working: keys and typing go straight to that app, shortcuts like Cmd+S press the
 // app's own menu item, clicks are accessibility presses on what's at the spot, scrolls are sent to the app.
 // A step that only works with the real cursor (date pickers, a field that didn't take the typing, a spot with nothing
 // pressable) borrows it: the app comes forward, the step runs, then the cursor goes back where it was and the user's
 // app comes back to the front.
-let BG = ProcessInfo.processInfo.environment["ROAMIES_BG"] != "0"
+let BG = ProcessInfo.processInfo.environment["JARVIS_BG"] != "0"
 var bgPid: pid_t? = nil
 var bgPoint = CGPoint.zero
 var fgActive = false
@@ -986,7 +1071,7 @@ var userBusy = false
 /// Gives the cursor and the front app back.
 func borrowEnd(_ saved: (CGPoint?, NSRunningApplication?), _ w: Win) {
     if let c = saved.0 { CGWarpMouseCursorPosition(c); CGAssociateMouseAndMouseCursorPosition(1) }
-    if let prev = saved.1, prev.processIdentifier != w.pid, !isRoamies(prev.processIdentifier) { prev.activate(options: []) }
+    if let prev = saved.1, prev.processIdentifier != w.pid, !isJarvis(prev.processIdentifier) { prev.activate(options: []) }
     progress(["ev": "return"])
 }
 /// Set when a borrowed step's app didn't come forward, so nothing was pressed: why, for that step's error.
@@ -1197,9 +1282,9 @@ func handsOff(_ pid: pid_t) -> String? {
 }
 
 // ---------- permission guide ----------
-// A small panel that sits under System Settings while a Privacy pane is open, holding Roamies' icon
+// A small panel that sits under System Settings while a Privacy pane is open, holding Jarvis' icon
 // so it can be dragged straight into the list (macOS sometimes leaves the app out). Lives until
-// stdin closes (Roamies quit or stopped it), Settings closes, or Accessibility is granted.
+// stdin closes (Jarvis quit or stopped it), Settings closes, or Accessibility is granted.
 
 enum Pal {
     static func c(_ hex: Int) -> NSColor {
@@ -1239,7 +1324,7 @@ final class GuideBack: NSView {
     override func draw(_ dirtyRect: NSRect) { drawFrame(bounds, frame: Pal.lineHi, fill: Pal.panel) }
 }
 
-/// Roamies' icon and name. Dragging it hands System Settings the app bundle, like dragging it from Finder.
+/// Jarvis' icon and name. Dragging it hands System Settings the app bundle, like dragging it from Finder.
 final class DragPill: NSView, NSDraggingSource {
     let url: URL
     let icon: NSImage
@@ -1251,7 +1336,7 @@ final class DragPill: NSView, NSDraggingSource {
         super.init(frame: frame)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("Roamies app. Drag into the list above.")
+        setAccessibilityLabel("Jarvis app. Drag into the list above.")
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
     required init?(coder: NSCoder) { nil }
@@ -1264,7 +1349,7 @@ final class DragPill: NSView, NSDraggingSource {
         drawFrame(bounds, frame: hot || dragging ? Pal.accent : Pal.lineHot, fill: Pal.bg)
         let side = bounds.height - 16
         icon.draw(in: NSRect(x: 10, y: 8, width: side, height: side), from: .zero, operation: .sourceOver, fraction: dragging ? 0.35 : 1, respectFlipped: true, hints: nil)
-        let label = NSAttributedString(string: "Roamies", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: Pal.ink])
+        let label = NSAttributedString(string: "Jarvis", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: Pal.ink])
         let sz = label.size()
         label.draw(at: NSPoint(x: 10 + side + 8, y: (bounds.height - sz.height) / 2))
     }
@@ -1332,12 +1417,12 @@ final class Guide: NSObject {
         title.frame = NSRect(x: textX, y: 14, width: w, height: 18)
         body.frame = NSRect(x: textX, y: 34, width: w, height: 34)
         for t in [title, body] { t.lineBreakMode = .byWordWrapping; back.addSubview(t) }
-        // The guide opens Settings directly (no macOS dialog), so Roamies usually isn't in the list yet.
+        // The guide opens Settings directly (no macOS dialog), so Jarvis usually isn't in the list yet.
         title.stringValue = hasPill ? "Drag me into the list above." : "Add me to the list above."
         body.stringValue = kind == "screen"
             ? "Use Screen & System Audio Recording, not the audio-only list."
-            : hasPill ? "Already there? Just switch me on." : "Press + under the list and pick Roamies."
-        panel.setAccessibilityLabel("Roamies permission guide")
+            : hasPill ? "Already there? Just switch me on." : "Press + under the list and pick Jarvis."
+        panel.setAccessibilityLabel("Jarvis permission guide")
     }
 
     /// The biggest System Settings window, in AppKit coordinates (origin bottom-left of the main screen).
@@ -1414,7 +1499,7 @@ func runGuide(_ rest: [String]) -> Never {
     let nsApp = NSApplication.shared
     nsApp.setActivationPolicy(.accessory)
     let guide = Guide(kind: kind, app: app, preview: preview)
-    // Roamies holds our stdin open; when it closes (stopped, or Roamies quit), go.
+    // Jarvis holds our stdin open; when it closes (stopped, or Jarvis quit), go.
     Thread { while FileHandle.standardInput.availableData.count > 0 {}; exit(0) }.start()
     Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in guide.tick() }
     guide.tick()
@@ -1426,7 +1511,7 @@ func runGuide(_ rest: [String]) -> Never {
 // The user's own API keys (Fish Audio) live in their login keychain: encrypted at rest, locked with their Mac
 // login, and readable without a prompt only by this signed helper. A secret comes in on stdin and goes out on
 // stdout, never in arguments (other processes can read those).
-let secretService = "com.kenkai.roamies"
+let secretService = "com.erictech.jarvis"
 func secretName(_ i: Int) -> String {
     guard args.count > i, args[i].range(of: "^[a-z0-9-]{1,40}$", options: .regularExpression) != nil else { fail("bad secret name") }
     return args[i]
@@ -1459,6 +1544,26 @@ case "--self-test":
     check("no typing in such an app without a click first", !mayType(editable: false, focusRole: "AXWindow", clickedSpot: false))
     check("no typing on a web page outside a field, even after a click", !mayType(editable: false, focusRole: "AXWebArea", clickedSpot: true))
     check("typing in a real text field", mayType(editable: true, focusRole: "AXTextField", clickedSpot: false))
+    // Regression (v0.2.9, Classic and Live, 2026-11-27): Google Docs types through a focused hidden "Document content"
+    // text area that only ever holds zero-width spaces, so "the field still shows \u{200B}\u{200B}" stopped every fill.
+    check("typing into a web document's hidden input counts", typingTook(before: "\u{200B}\u{200B}", now: "\u{200B}\u{200B}", text: "Eric Tech"))
+    // Regression (v0.2.10, Classic, 2026-11-27): YouTube Studio's empty reply box gave no value to read back, so the
+    // check was skipped, "typed text" was reported, Reply was clicked on an empty box and Jarvis said it had replied.
+    // str() reads an empty value as nil (see str), so an empty field, before or after typing, is nil here, never "".
+    check("a field with no value to read back is unconfirmed, not typed", typeVerdict(before: nil, now: nil, text: "Thank you for watching") == .unconfirmed)
+    check("a field that only shows its value after typing is checked from empty", typeVerdict(before: nil, now: "Thank you for watching", text: "Thank you for watching") == .took)
+    check("a field that still shows its old text after typing stops", typeVerdict(before: "old search", now: "old search", text: "new") == .dropped)
+    check("a label's … matches three typed dots", fold("Add a reply\u{2026}") == fold("Add a reply..."))
+    // Same session: click_text "Add a reply..." has to find the words when the page writes "Add a reply…".
+    check("click_text \"Add a reply...\" finds \"Add a reply…\"", textFold("Add a reply\u{2026}").contains(textFold("Add a reply...")) && matchScore(textFold("Add a reply\u{2026}"), textFold("Add a reply...")) == 0)
+    check("reading the screen tries both spellings of …", dotSpellings("Add a reply...").contains("Add a reply\u{2026}") && dotSpellings("Add a reply\u{2026}").contains("Add a reply...") && dotSpellings("Upload") == ["Upload"])
+    check("a field that kept its old text still stops", !typingTook(before: "old search", now: "old search", text: "new"))
+    check("a field that shows the typing counts", typingTook(before: "", now: "Eric Tech", text: "Eric Tech"))
+    // Review of #33: the pause before keys after a click_at was only for the OCR fallback's click; the model's own
+    // click_at on a Google Doc then "key down" lost the key the same way.
+    check("keys right after a click_at wait for the page", pauseAfterClick(next: "key") && pauseAfterClick(next: "type"))
+    check("other steps after a click_at don't", !pauseAfterClick(next: "click_text") && !pauseAfterClick(next: nil) && !pauseAfterClick(next: "wait"))
+    check("a quote inside an error's quoted value is made single", qt("5' 11\" tall") == "5' 11' tall" && qt(nil) == "")
     // Regression: click_text "Speed" (a tab CapCut hides from accessibility) clicked a clip named "MTLSVideoP:speed.mp4".
     check("a word inside a file name isn't a word match", matchScore("mtlsvideop:speed.mp4", "speed") == 2)
     check("so click_text won't click it", !clickMatch(["match": ["exact", "word", "partial"][matchScore("mtlsvideop:speed.mp4", "speed")]]))
@@ -1466,6 +1571,30 @@ case "--self-test":
     check("the whole label matches", matchScore("speed", "speed") == 0)
     check("a whole word in a label matches", matchScore("save changes", "save") == 1 && matchScore("speed:", "speed") == 1 && matchScore("next \u{2192}", "next") == 1)
     check("an amount with symbols matches", matchScore("total $1,250", "$1,250") == 1)
+    // Regression (YouTube Studio's visibility dialog): click_text "Public" never ticked the radio named "Public Everyone
+    // can watch your video", and a "Public" cell in the table behind the dialog could win on size.
+    check("a radio whose label starts with the word counts", boxLabelMatch("Public Everyone can watch your video", "public"))
+    check("the whole label still counts", boxLabelMatch("Remember me", "remember me"))
+    check("a label that only starts with the letters doesn't", !boxLabelMatch("Publicity settings", "public"))
+    check("nor one with the word later on", !boxLabelMatch("Make it public", "public"))
+    let behind = TextRank(score: 0, dialog: false, web: true, area: 400), inDlg = TextRank(score: 1, dialog: true, web: true, area: 9000)
+    let dlgBox = CGRect(x: 300, y: 200, width: 600, height: 400)
+    check("a hit in the dialog in front beats a closer match behind it", rankTextHits([(rank: behind, frame: CGRect(x: 400, y: 300, width: 40, height: 10), el: "cell"), (rank: inDlg, frame: CGRect(x: 320, y: 220, width: 90, height: 100), el: "radio")], dialogs: [dlgBox]) == ["radio"])
+    // A role=dialog that isn't modal (a cookie banner, Gmail's compose pane) only hides what's under it.
+    check("an exact match beside a non-modal dialog beats a looser one inside it", rankTextHits([(rank: inDlg, frame: CGRect(x: 320, y: 220, width: 90, height: 20), el: "banner"), (rank: behind, frame: CGRect(x: 10, y: 10, width: 40, height: 10), el: "link")], dialogs: [dlgBox]) == ["link", "banner"])
+    check("on equal words, the dialog's hit comes first", rankTextHits([(rank: TextRank(score: 0, dialog: false, web: true, area: 400), frame: CGRect(x: 10, y: 10, width: 40, height: 10), el: "page"), (rank: TextRank(score: 0, dialog: true, web: true, area: 9000), frame: CGRect(x: 320, y: 220, width: 90, height: 100), el: "dialog")], dialogs: [dlgBox]) == ["dialog", "page"])
+    let partials = (0..<9).map { (rank: TextRank(score: 2, dialog: true, web: true, area: 100), frame: CGRect(x: 320, y: 220 + $0 * 20, width: 90, height: 10), el: "partial\($0)") }
+    check("partial matches in a dialog never crowd out a whole one on the page", rankTextHits(partials + [(rank: behind, frame: CGRect(x: 10, y: 10, width: 40, height: 10), el: "help")], dialogs: [dlgBox]).prefix(8).first == "help")
+    // A checkbox or radio whose label only starts with the words: over a found text only when that text is outside the
+    // page or dialog the box is in (click_text "Sign up" presses "Sign up free", not "Sign up for our newsletter").
+    check("a loose box is taken when nothing was found", takeLooseBox(hit: nil, box: (web: true, dialog: false)))
+    check("but not over a button in the same page", !takeLooseBox(hit: (web: true, dialog: false), box: (web: true, dialog: false)))
+    check("nor over a text in the same dialog", !takeLooseBox(hit: (web: true, dialog: true), box: (web: true, dialog: true)))
+    check("it beats a text behind the dialog it's in", takeLooseBox(hit: (web: true, dialog: false), box: (web: true, dialog: true)))
+    check("and the browser's own tabs", takeLooseBox(hit: (web: false, dialog: false), box: (web: true, dialog: false)))
+    check("without a dialog, the smaller hit still wins", textHitFirst(TextRank(score: 0, dialog: false, web: true, area: 400), TextRank(score: 0, dialog: false, web: true, area: 9000)))
+    check("and a closer match still beats a looser one", textHitFirst(TextRank(score: 0, dialog: true, web: true, area: 9000), TextRank(score: 1, dialog: true, web: true, area: 400)))
+    check("a sheet or dialog subrole is a dialog in front", isModal("AXSheet", "") && isModal("AXGroup", "AXApplicationDialog") && isModal("AXWindow", "AXDialog") && !isModal("AXGroup", "AXDocument"))
     // Waits after a click or key end early once the page reacts, wherever they are; others always run in full.
     check("wait after a click, before a screenshot, can end early", reactWaits(["click_at", "wait", "take_screenshot"]) == [1])
     check("wait at the end after a key can end early", reactWaits(["fill", "key", "wait"]) == [2])
@@ -1520,13 +1649,13 @@ case "windows":
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
     out(["ok": true, "windows": windows().prefix(30).map { var i = winInfo($0); if $0.pid == front { i["frontApp"] = true }; return i }])
 
-// Where the user is right now, for each message's live state: the app in front (never Roamies), its focused
+// Where the user is right now, for each message's live state: the app in front (never Jarvis), its focused
 // window's title, and for a browser the page's address. Accessibility for the title and address; the window list
 // (title only with Screen Recording) as a fallback. Fast, read-only, never focuses anything.
 case "front":
     var o: [String: Any] = ["ok": true]
     let wins = windows()
-    let frontPid = NSWorkspace.shared.frontmostApplication.flatMap { isRoamies($0.processIdentifier) ? nil : $0.processIdentifier }
+    let frontPid = NSWorkspace.shared.frontmostApplication.flatMap { isJarvis($0.processIdentifier) ? nil : $0.processIdentifier }
     guard let pid = frontPid ?? wins.first?.pid, let app = NSRunningApplication(processIdentifier: pid) else { out(o) }
     o["app"] = app.localizedName ?? "?"
     if let b = app.bundleIdentifier { o["bundle"] = b }
@@ -1586,9 +1715,9 @@ case "capture":
         return CGImageDestinationFinalize(dst) ? [img.width, img.height] : nil
     }
     if target == "screen" {
-        // The main display without Roamies on it (shared/shot.swift); older macOS: screencapture, Roamies and all.
+        // The main display without Jarvis on it (shared/shot.swift); older macOS: screencapture, Jarvis and all.
         let px = Shot.capture(nil, to: file, png: false, maxPx: maxPx)
-        if px == nil { guard run("/usr/sbin/screencapture", ["-x", "-t", "jpg", file]) == 0 else { fail("Screen capture failed. Roamies may need Screen Recording permission.") } }
+        if px == nil { guard run("/usr/sbin/screencapture", ["-x", "-t", "jpg", file]) == 0 else { fail("Screen capture failed. Jarvis may need Screen Recording permission.") } }
         // Its bounds (points) let the caller map pixels back.
         let d = CGDisplayBounds(CGMainDisplayID())
         var o: [String: Any] = ["ok": true, "file": file, "what": "screen", "bounds": [Int(d.minX), Int(d.minY), Int(d.width), Int(d.height)]]
@@ -1597,7 +1726,7 @@ case "capture":
         out(o)
     }
     guard let w = resolve(target) else { fail("No matching window is open\(target.hasPrefix("app:") ? " for \(target.dropFirst(4))" : "").") }
-    guard run("/usr/sbin/screencapture", ["-x", "-o", "-t", "jpg", "-l", String(w.id), file]) == 0 else { fail("Window capture failed. Roamies may need Screen Recording permission.") }
+    guard run("/usr/sbin/screencapture", ["-x", "-o", "-t", "jpg", "-l", String(w.id), file]) == 0 else { fail("Window capture failed. Jarvis may need Screen Recording permission.") }
     var o: [String: Any] = ["ok": true, "file": file, "window": winInfo(w)]
     if let px = shrink() {
         o["pixels"] = px
@@ -1614,7 +1743,7 @@ case "select":
     out(ok ? ["ok": true, "file": args[1]] : ["ok": false, "cancelled": true])
 
 case "ui":
-    guard AXIsProcessTrusted() else { fail("Roamies needs Accessibility permission to read other apps.") }
+    guard AXIsProcessTrusted() else { fail("Jarvis needs Accessibility permission to read other apps.") }
     guard args.count >= 2, let w = resolve(args[1]) else { fail("No matching window is open.") }
     let uiApp = axApp(w)
     let items = walk(uiApp, w).map { $0.1 }
@@ -1624,7 +1753,7 @@ case "ui":
     out(["ok": true, "window": winInfo(w), "controls": items, "texts": pageText(uiApp, w, cap: 5000, scan: scan), "elsewhere": offscreenText(uiApp, w, cap: 4000, scan: scan), "note": items.isEmpty ? "This app shares no controls. Use a screenshot plus click at coordinates instead." : ""])
 
 case "locate-control":
-    guard AXIsProcessTrusted() else { fail("Roamies needs Accessibility permission to read other apps.") }
+    guard AXIsProcessTrusted() else { fail("Jarvis needs Accessibility permission to read other apps.") }
     guard args.count >= 3, let w = resolve(args[1]), let id = Int(args[2]) else { fail("usage: locate-control <target> <id>") }
     let items = walk(axApp(w), w)
     guard id >= 1, id <= items.count else { fail("No control \(id) in \(w.app). Read the window again.") }
@@ -1656,11 +1785,11 @@ case "ocr-find":
 case "find-text":
     // Looks through every window of the app ("app:X"), or every window on screen ("screen"), front to back,
     // because the text is often in a window that isn't the frontmost one.
-    guard AXIsProcessTrusted() else { fail("Roamies needs Accessibility permission to read other apps.") }
+    guard AXIsProcessTrusted() else { fail("Jarvis needs Accessibility permission to read other apps.") }
     guard args.count >= 3 else { fail("usage: find-text <target> <text>") }
     let t = args[1]
     var wins: [Win]
-    if t == "screen" { wins = windows().filter { !isRoamies($0.pid) } }
+    if t == "screen" { wins = windows().filter { !isJarvis($0.pid) } }
     else if t == "front", let f = resolve("front") { wins = windows().filter { $0.pid == f.pid } }
     else if t.hasPrefix("app:") { let name = String(t.dropFirst(4)); wins = windows().filter { appMatches($0.app, name) } }
     else if let w = resolve(t) { wins = [w] } else { wins = [] }
@@ -1684,7 +1813,7 @@ case "find-text":
     out(["ok": true, "matches": Array(ordered)])
 
 case "act":
-    guard AXIsProcessTrusted() else { fail("Roamies needs Accessibility permission to control other apps.") }
+    guard AXIsProcessTrusted() else { fail("Jarvis needs Accessibility permission to control other apps.") }
     guard args.count >= 2, let data = args[1].data(using: .utf8),
           let plan = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
           let steps = plan["steps"] as? [[String: Any]] else { fail("bad plan") }
@@ -1694,7 +1823,7 @@ case "act":
     if let name = handsOff(w.pid) {
         fail("Blocked for safety: I can point at things in \(name), but I never type or click in it. Show the user where to click instead.")
     }
-    // Bring the target app forward so keystrokes land there, not in Roamies (in background mode it stays behind).
+    // Bring the target app forward so keystrokes land there, not in Jarvis (in background mode it stays behind).
     let app = axApp(w)
     bgWin = w; bgApp = app; bgPid = w.pid
     // Keys and clicks go to whichever app is in front, so the target must really be there first.
@@ -1780,12 +1909,12 @@ case "act":
             guard let (e, info) = el(s) else { out(["ok": false, "error": "Step \(i + 1): no control with id \(s["id"] ?? "?"). Call read_window again.", "done": done]) }
             emitStep(i, what, e, label: (info["label"] as? String) ?? "", text: what == "set" ? s["text"] as? String : nil)
             if (what == "click" || what == "press_button"), risky((info["label"] as? String) ?? ""), (s["confirmed"] as? Bool) != true {
-                out(["ok": false, "error": "Stopped before clicking \"\(info["label"] ?? "")\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves.", "done": done])
+                out(["ok": false, "error": "Stopped before clicking \"\(qt(info["label"] ?? ""))\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves.", "done": done])
             }
             if what == "set", let text = s["text"] as? String {
                 // Native fields take the value directly; web page fields need real keystrokes or the page never sees it.
                 if !typeInto(app, e, text).ok {
-                    out(["ok": false, "error": "Step \(i + 1): couldn't put the cursor in \"\(info["label"] ?? "that field")\", so nothing was typed.", "done": done])
+                    out(["ok": false, "error": "Step \(i + 1): couldn't put the cursor in \"\(qt(info["label"] ?? "that field"))\", so nothing was typed.", "done": done])
                 }
                 done.append("set \(info["label"] ?? "field \(info["id"]!)")")
             } else if what == "focus" {
@@ -1813,12 +1942,14 @@ case "act":
             // Browser tabs are radio buttons too (a tab titled "Sign in"), so a box inside the web page comes first, and
             // one outside it only when the words aren't found in the page.
             let boxes = controls.filter { ["AXCheckBox", "AXRadioButton"].contains(axRole($0.0)) && fold(($0.1["label"] as? String) ?? "") == fold(q) && ($0.1["offscreen"] as? Bool) != true }
+            // Labels that only start with the words: taken when no whole-label text was found in the page first.
+            let loose = controls.filter { ["AXCheckBox", "AXRadioButton"].contains(axRole($0.0)) && boxLabelMatch(($0.1["label"] as? String) ?? "", q) && ($0.1["offscreen"] as? Bool) != true }
             if let box = boxes.first(where: { inWebPage($0.0) }) {
                 hit = (box.0, ["text": box.1["label"] ?? q])
             } else if let near = s["near"] as? String, !near.isEmpty {
                 // Many matches (a "Reply" under every post): the one that goes with the near text.
                 guard let a = anchorFrame(app, w, near) else {
-                    out(["ok": false, "error": "Step \(i + 1): no text \"\(near)\" on this page to find \"\(q)\" near.", "done": done])
+                    out(["ok": false, "error": "Step \(i + 1): no text \"\(qt(near))\" on this page to find \"\(qt(q))\" near.", "done": done])
                 }
                 let all = findTextEls(app, w, q, hidden: true, limit: 200).filter { clickMatch($0.1) }
                 let best = all.first?.1["match"] as? String
@@ -1829,6 +1960,7 @@ case "act":
             } else {
                 hit = findTextEls(app, w, q).first(where: { clickMatch($0.1) })
                 if let box = boxes.first, hit == nil || !inWebPage(hit!.0) { hit = (box.0, ["text": box.1["label"] ?? q]) }
+                else if let box = loose.first(where: { inWebPage($0.0) }) ?? loose.first, takeLooseBox(hit: hit.map { (web: inWebPage($0.0), dialog: inDialog($0.0)) }, box: (web: inWebPage(box.0), dialog: inDialog(box.0))) { hit = (box.0, ["text": box.1["label"] ?? q]) }
                 if hit == nil, !q.isEmpty, scrollToText(app, w, q) { hit = findTextEls(app, w, q).first(where: { clickMatch($0.1) }) }
                 // Not in the plan's window: an earlier step may have opened a new one (cmd+n, a dialog). Look there.
                 if hit == nil, !q.isEmpty {
@@ -1840,14 +1972,14 @@ case "act":
                 }
             }
             guard !q.isEmpty, let (e, info) = hit else {
-                out(["ok": false, "error": "Step \(i + 1): no visible text \"\(s["text"] ?? "")\" in \(w.app). Check the exact words with a screenshot or read_window.", "done": done])
+                out(["ok": false, "error": "Step \(i + 1): no visible text \"\(qt(s["text"] ?? ""))\" in \(w.app). Check the exact words with a screenshot or read_window.", "done": done])
             }
             if risky((info["text"] as? String) ?? q), (s["confirmed"] as? Bool) != true {
-                out(["ok": false, "error": "Stopped before clicking \"\(info["text"] ?? q)\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves.", "done": done])
+                out(["ok": false, "error": "Stopped before clicking \"\(qt(info["text"] ?? q))\": it could delete, pay, send or sign out, and the user hasn't said yes to that. Tell them, and let them click it themselves.", "done": done])
             }
             emitStep(i, "click_text", e, label: (info["text"] as? String) ?? q)
             if !pressText(e) {
-                guard let f = frame(e) else { out(["ok": false, "error": "Step \(i + 1): couldn't click \"\(q)\".", "done": done]) }
+                guard let f = frame(e) else { out(["ok": false, "error": "Step \(i + 1): couldn't click \"\(qt(q))\".", "done": done]) }
                 let p = CGPoint(x: f.midX, y: f.midY)
                 if let under = windows().first(where: { CGRect(x: $0.x, y: $0.y, width: $0.w, height: $0.h).contains(p) }), let name = handsOff(under.pid) {
                     out(["ok": false, "error": "Blocked for safety: that spot is on \(name), and I never click in it.", "done": done])
@@ -1869,15 +2001,21 @@ case "act":
             emitStep(i, "type", into, text: text)
             typeText(text)
             // Typing the app dropped (some ignore keys sent in the background) must stop here: a following
-            // Return would submit whatever the field held before.
-            if let into, let before, !text.isEmpty, axRole(into) != "AXSecureTextField", str(into, kAXSubroleAttribute) != "AXSecureTextField" {
+            // Return would submit whatever the field held before. A field with no value to read back can't be
+            // checked, so it's reported as unconfirmed instead of typed.
+            var unconfirmed = false
+            if !hidden, !text.isEmpty, into.map({ axRole($0) != "AXSecureTextField" && str($0, kAXSubroleAttribute) != "AXSecureTextField" }) ?? true {
                 Thread.sleep(forTimeInterval: 0.12)
-                let now = str(into, kAXValueAttribute) ?? before
-                if now == before, !fold(now).contains(fold(text).prefix(40)) {
-                    out(["ok": false, "error": "Step \(i + 1): typed, but the text field still shows \"\(now.prefix(80))\", so I stopped before the next step. Use {do:'fill', field, text} instead, or the open tool for a web address or a site's search results page.", "done": done])
+                let now = into.flatMap { str($0, kAXValueAttribute) }
+                switch typeVerdict(before: before, now: now, text: text) {
+                case .dropped:
+                    out(["ok": false, "error": "Step \(i + 1): typed, but the text field still shows \"\(qt((now ?? "").prefix(80)))\", so I stopped before the next step. Use {do:'fill', field, text} instead, or the open tool for a web address or a site's search results page.", "done": done])
+                case .unconfirmed: unconfirmed = true
+                case .took: break
                 }
             }
-            done.append(hidden ? "typed text (the app doesn't show its fields, so check the result on screen)" : "typed text")
+            let canvas = into.flatMap { str($0, kAXValueAttribute) }.map(onlyInvisible) ?? false
+            done.append(hidden ? "typed text (the app doesn't show its fields, so check the result on screen)" : canvas ? "typed text (a page drawn without readable text, so check the result on screen)" : unconfirmed ? TYPED_UNCONFIRMED : "typed text")
         case "fill":
             // A form field by its label, placeholder or id: put the cursor in it, replace its text, check it took.
             let text = s["text"] as? String ?? ""
@@ -1889,14 +2027,14 @@ case "act":
             var nearField: (AXUIElement, [String: Any])?
             if let near = s["near"] as? String, !near.isEmpty {
                 guard let a = anchorFrame(app, w, near) else {
-                    out(["ok": false, "error": "Step \(i + 1): no text \"\(near)\" on this page to find the field near.", "done": done])
+                    out(["ok": false, "error": "Step \(i + 1): no text \"\(qt(near))\" on this page to find the field near.", "done": done])
                 }
                 let q = fold(name)
                 let fields = walk(app, w, limit: 400).filter { c in FIELD_ROLES.contains(axRole(c.0)) && (q.isEmpty || [(c.1["label"] as? String) ?? "", str(c.0, "AXPlaceholderValue") ?? ""].map(fold).contains { $0.contains(q) }) }
                 nearField = nearestAfter(a, fields)
             }
             guard let (e, info) = nearField ?? el(s) ?? fieldFor(app, w, controls, name, roles: FIELD_ROLES) else {
-                out(["ok": false, "error": "Step \(i + 1): no text field called \"\(name)\" here. Check its label with read_window.", "done": done])
+                out(["ok": false, "error": "Step \(i + 1): no text field called \"\(qt(name))\" here. Check its label with read_window.", "done": done])
             }
             let label = (info["label"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? name
             emitStep(i, "fill", e, label: label, text: text)
@@ -1912,7 +2050,7 @@ case "act":
             var r = inBackground && isDate ? withRealCursor { typeInto(app, e, text) } ?? busy : typeInto(app, e, text)
             if inBackground, !userBusy, !took(r) { r = withRealCursor { typeInto(app, e, text) } ?? busy }
             if userBusy || wrongFront != nil { break }
-            if !r.ok { out(["ok": false, "error": "Step \(i + 1): couldn't put the cursor in \"\(label)\", so nothing was typed.", "done": done]) }
+            if !r.ok { out(["ok": false, "error": "Step \(i + 1): couldn't put the cursor in \"\(qt(label))\", so nothing was typed.", "done": done]) }
             let shows = r.shows.trimmingCharacters(in: .whitespacesAndNewlines)
             // Password fields show dots: the right number of them is a match. (They're secure fields, so the check
             // below never runs on them; this note is why.)
@@ -1925,9 +2063,9 @@ case "act":
                 var settable: DarwinBoolean = true
                 AXUIElementIsAttributeSettable(e, kAXValueAttribute as CFString, &settable)
                 if shows.isEmpty, !settable.boolValue || ((attr(e, "AXReadOnly") as? Bool) == true) {
-                    out(["ok": false, "error": "Step \(i + 1): \"\(label)\" can't be typed in; it opens a picker. Use click_text on it, then on the month arrows (e.g. 'Next Month') and the day (its label reads like 'Choose Monday, November 16th, 2026').", "done": done])
+                    out(["ok": false, "error": "Step \(i + 1): \"\(qt(label))\" can't be typed in; it opens a picker. Use click_text on it, then on the month arrows (e.g. 'Next Month') and the day (its label reads like 'Choose Monday, November 16th, 2026').", "done": done])
                 }
-                out(["ok": false, "error": "Step \(i + 1): typed into \"\(label)\" but it shows \"\(shows.prefix(80))\". If a cookie banner or pop-up covers the page, close it first (click_text its button), then fill again; otherwise check the field with read_window.", "done": done])
+                out(["ok": false, "error": "Step \(i + 1): typed into \"\(qt(label))\" but it shows \"\(qt(shows.prefix(80)))\". If a cookie banner or pop-up covers the page, close it first (click_text its button), then fill again; otherwise check the field with read_window.", "done": done])
             }
             done.append("\(label) = \"\(axRole(e) == "AXSecureTextField" ? "••••" : String(shows.prefix(60)))\"")
             controls = walk(app, w)
@@ -1942,12 +2080,12 @@ case "act":
             let pageDrops = controls.filter { ["AXPopUpButton", "AXComboBox"].contains(axRole($0.0)) && ($0.1["offscreen"] as? Bool) != true && inWebPage($0.0) }
             let only = pageDrops.count == 1 ? pageDrops.first : nil
             guard !option.isEmpty, let (e, info) = el(s) ?? fieldFor(app, w, controls, name, roles: DROP_ROLES) ?? only else {
-                out(["ok": false, "error": "Step \(i + 1): no dropdown called \"\(name)\" here, or no option given. Check with read_window.", "done": done])
+                out(["ok": false, "error": "Step \(i + 1): no dropdown called \"\(qt(name))\" here, or no option given. Check with read_window.", "done": done])
             }
             let label = (info["label"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? name
             emitStep(i, "choose", e, label: label, text: option)
             if risky(option), (s["confirmed"] as? Bool) != true {
-                out(["ok": false, "error": "Stopped before choosing \"\(option)\": it could delete, pay, send or sign out, and the user hasn't said yes to that.", "done": done])
+                out(["ok": false, "error": "Stopped before choosing \"\(qt(option))\": it could delete, pay, send or sign out, and the user hasn't said yes to that.", "done": done])
             }
             activate(e)
             Thread.sleep(forTimeInterval: 0.35)
@@ -1969,7 +2107,7 @@ case "act":
                 } else {
                     _ = pressKey("escape")
                     if let why = wrongFront { out(["ok": false, "error": "Step \(i + 1): \(why)", "done": done]) }
-                    out(["ok": false, "error": "Step \(i + 1): opened \"\(label)\" but no option \"\(option)\" showed up. Take a screenshot to see the choices.", "done": done])
+                    out(["ok": false, "error": "Step \(i + 1): opened \"\(qt(label))\" but no option \"\(qt(option))\" showed up. Take a screenshot to see the choices.", "done": done])
                 }
             }
             Thread.sleep(forTimeInterval: 0.45)
@@ -2050,8 +2188,13 @@ case "act":
             // Points relative to the window's top-left, or global screen points when "global" is set.
             guard let x = s["x"] as? Double, let y = s["y"] as? Double else { out(["ok": false, "error": "Step \(i + 1): click_at needs x and y", "done": done]) }
             let global = s["global"] as? Bool ?? false
-            emitStep(i, "click_at", nil, at: global ? CGPoint(x: x, y: y) : CGPoint(x: w.x + x, y: w.y + y))
-            click(global ? CGPoint(x: x, y: y) : CGPoint(x: w.x + x, y: w.y + y)); done.append("clicked at \(Int(x)),\(Int(y))")
+            let p = global ? CGPoint(x: x, y: y) : CGPoint(x: w.x + x, y: w.y + y)
+            emitStep(i, "click_at", nil, at: p)
+            // "real": that exact spot with the real cursor (words read off a canvas, like a Google Doc's page): a click
+            // without it presses the element there, which on a canvas isn't the spot.
+            if (s["real"] as? Bool) == true, inBackground { _ = withRealCursor { click(p) } } else { click(p) }
+            if pauseAfterClick(next: i + 1 < steps.count ? steps[i + 1]["do"] as? String : nil) { Thread.sleep(forTimeInterval: 0.3) }
+            done.append("clicked at \(Int(x)),\(Int(y))")
             clickedSpot = true
         case "wait":
             let secs = min(5, (s["seconds"] as? Double) ?? 0.5)
@@ -2106,7 +2249,7 @@ case "secret-set":
     if st == errSecItemNotFound {
         var add = secretQuery(name)
         add[kSecValueData as String] = data
-        add[kSecAttrLabel as String] = "Roamies (\(name))"
+        add[kSecAttrLabel as String] = "Jarvis (\(name))"
         st = SecItemAdd(add as CFDictionary, nil)
     }
     guard st == errSecSuccess else { fail("keychain save failed (\(st))") }
@@ -2120,7 +2263,7 @@ case "secret-delete":
 case "screencheck":
     // Screen Recording can read as allowed and still not work (say, before a relaunch), so take one real screenshot.
     guard CGPreflightScreenCaptureAccess() else { out(["ok": true, "seen": false]) }
-    let file = NSTemporaryDirectory() + "roamies-screencheck-\(me).jpg"
+    let file = NSTemporaryDirectory() + "jarvis-screencheck-\(me).jpg"
     let code = run("/usr/sbin/screencapture", ["-x", "-t", "jpg", file])
     let size = ((try? FileManager.default.attributesOfItem(atPath: file))?[.size] as? Int) ?? 0
     try? FileManager.default.removeItem(atPath: file)

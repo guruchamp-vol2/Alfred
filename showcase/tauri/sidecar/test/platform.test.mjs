@@ -1,7 +1,7 @@
 // What the model is told about each system, and which features each one gets. Run: npm test
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { canCircle, canSnap, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, samePair, seesPointer, writeChord, writeChords } from '../platform.mjs';
+import { canCircle, canSnap, hasHands, hasHotkeys, hasVoice, hasWakeWord, linuxSession, micTrouble, needsVoiceModel, platformLine, highlightChord, samePair, seesPointer, writeChord, writeChords } from '../platform.mjs';
 
 const win = platformLine('win32', { arch: 'x64', release: '10.0.22631' });
 assert.match(win, /^Platform: Windows 11 on x64\./);
@@ -27,12 +27,12 @@ assert.match(wl, /never waits for a click or hover/, 'Wayland: no waiting on wha
 assert.match(platformLine('linux', {}), /^Platform: Linux on x64, a desktop on Wayland\./, 'not told the session: the careful answer');
 
 // The session: what the app says, else the same signs it reads.
-assert.equal(linuxSession({ ROAMIES_SESSION: 'x11', WAYLAND_DISPLAY: 'wayland-0' }), 'x11', 'the app knows best');
-assert.equal(linuxSession({ ROAMIES_SESSION: 'wayland' }), 'wayland');
+assert.equal(linuxSession({ JARVIS_SESSION: 'x11', WAYLAND_DISPLAY: 'wayland-0' }), 'x11', 'the app knows best');
+assert.equal(linuxSession({ JARVIS_SESSION: 'wayland' }), 'wayland');
 assert.equal(linuxSession({ XDG_SESSION_TYPE: 'wayland' }), 'wayland');
 assert.equal(linuxSession({ WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' }), 'wayland');
 assert.equal(linuxSession({ XDG_SESSION_TYPE: 'x11', DISPLAY: ':0' }), 'x11');
-assert.equal(linuxSession({ ROAMIES_SESSION: 'nonsense' }), 'x11');
+assert.equal(linuxSession({ JARVIS_SESSION: 'nonsense' }), 'x11');
 
 // The pointer over other apps and global shortcuts: everywhere but Wayland.
 assert.ok(seesPointer('darwin') && seesPointer('win32') && seesPointer('linux', 'x11') && !seesPointer('linux', 'wayland') && !seesPointer('linux', ''));
@@ -46,8 +46,8 @@ assert.ok(hasWakeWord('darwin') && hasWakeWord('win32') && hasWakeWord('linux') 
 assert.ok(!hasHands('linux', '') && !canSnap('linux', '') && !canCircle('linux'));
 
 // Ask About an Area needs the helper's area selection: macOS, and Windows with the helper there.
-assert.ok(canSnap('darwin', '') && canSnap('win32', 'C:\\Roamies\\roamies-hands.exe'));
-assert.ok(!canSnap('win32', '') && !canSnap('linux', '/x/roamies-hands'));
+assert.ok(canSnap('darwin', '') && canSnap('win32', 'C:\\Jarvis\\jarvis-hands.exe'));
+assert.ok(!canSnap('win32', '') && !canSnap('linux', '/x/jarvis-hands'));
 assert.ok(hasHands('darwin', '') && hasHands('win32', 'x') && !hasHands('win32', ''));
 assert.ok(canCircle('darwin') && canCircle('win32') && !canCircle('linux'));
 
@@ -57,7 +57,7 @@ const names = execFileSync(process.execPath, ['--input-type=module', '-e', `
   const { createTools } = await import(${JSON.stringify(tools)});
   const noop = async () => {};
   const { tools } = createTools({ allowActions: () => false, ui: () => {}, ask: noop, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'T' });
-  console.log(tools.map((t) => t.name).join(','));`], { env: { ...process.env, ROAMIES_HANDS: 'fake-hands.mjs' }, encoding: 'utf8' }).trim().split(',');
+  console.log(tools.map((t) => t.name).join(','));`], { env: { ...process.env, JARVIS_HANDS: 'fake-hands.mjs' }, encoding: 'utf8' }).trim().split(',');
 for (const n of ['list_windows', 'read_window', 'act_in_app']) assert.ok(names.includes(n), `${n} is offered with the helper`);
 // The microphone: each reason the voice helper gives gets its own advice, not "I can't find a microphone".
 assert.match(micTrouble('darwin'), /^I can't find a microphone\. Plug one in and try again\.$/, 'the Mac helper sends no reason');
@@ -92,6 +92,24 @@ for (const p of ['darwin', 'win32', 'linux']) {
 }
 assert.ok(!writeChords('win32').some((c) => c.includes('command')) && !writeChords('linux').some((c) => samePair(c, ['option', 'shift'])), 'no Win key and no Alt+Shift on a PC');
 assert.ok(samePair(['a', 'b'], ['b', 'a']) && !samePair(['a', 'b'], ['a', 'c']) && !samePair(['a', 'a'], ['a', 'b']) && !samePair(null, ['a', 'b']));
+
+// The highlight keys (held to circle part of the screen): ⌃⌘ on a Mac, never the talk or type-to-ask pair. A clash
+// falls back to ⌥⇧, and when that is taken too there is no highlight. Off the Mac there is none yet.
+const CC = ['control', 'command'], OS = ['option', 'shift'];
+assert.deepEqual(highlightChord('darwin', TALK, ['option', 'command'], undefined), CC, 'the Mac default: Control+Command');
+assert.deepEqual(highlightChord('darwin', TALK, ['command', 'control'], undefined), OS, 'type-to-ask is ⌃⌘: falls back to ⌥⇧');
+assert.deepEqual(highlightChord('darwin', ['command', 'control'], ['option', 'command'], undefined), OS, 'talk is ⌃⌘: falls back to ⌥⇧');
+assert.equal(highlightChord('darwin', ['option', 'shift'], ['control', 'command'], undefined), null, 'both taken: no highlight');
+assert.deepEqual(highlightChord('darwin', TALK, null, undefined), CC, 'type-to-ask off: still ⌃⌘');
+assert.deepEqual(highlightChord('darwin', TALK, ['option', 'command'], ['shift', 'option']), OS, 'a saved pair is kept');
+assert.deepEqual(highlightChord('darwin', TALK, ['option', 'command'], ['option', 'control']), CC, 'saved as the talk pair: never both');
+assert.equal(highlightChord('darwin', TALK, ['option', 'command'], 'off'), null, "saved as 'off'");
+for (const bad of ['control+command', ['control'], ['command', 'hyper'], 7, null]) assert.deepEqual(highlightChord('darwin', TALK, ['option', 'command'], bad), CC, `bad saved value ${JSON.stringify(bad)}`);
+for (const p of ['win32', 'linux']) assert.equal(highlightChord(p, TALK, ['control', 'shift'], undefined), null, `${p}: no highlight keys yet`);
+for (const talk of writeChords('darwin')) for (const write of [...writeChords('darwin'), null]) {
+  const h = highlightChord('darwin', talk, write, undefined);
+  assert.ok(h === null || (!samePair(h, talk) && !samePair(h, write)), `never talk (${talk}) or type-to-ask (${write})`);
+}
 console.log('platform tests: passed');
 
 // Regression (#65): the type-to-ask tap can be turned off, and then no pair is taken.

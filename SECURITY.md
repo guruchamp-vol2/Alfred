@@ -1,16 +1,16 @@
 # Security policy
 
-Roamies reads your AI provider API keys and OAuth tokens from your machine (`~/.gg/auth.json`) and runs a
+Jarvis reads your AI provider API keys and OAuth tokens from your machine (`~/.gg/auth.json`) and runs a
 local agent that can take screenshots, read windows and read files, and, if you turn
 them on, click and type in other apps, write files and run commands. Security reports are taken seriously.
 
 ## Supported versions
 
-Only the latest release gets security fixes: [latest GitHub release](https://github.com/KenKaiii/Roamies/releases/latest).
+Only the latest release gets security fixes: [latest GitHub release](https://github.com/EricTechPro/jarvis/releases/latest).
 
 ## Reporting a vulnerability
 
-Please **do not open a public issue**. Report privately through [GitHub security advisories](https://github.com/KenKaiii/Roamies/security/advisories/new).
+Please **do not open a public issue**. Report privately through [GitHub security advisories](https://github.com/EricTechPro/jarvis/security/advisories/new).
 
 Include:
 
@@ -26,7 +26,7 @@ You'll get an acknowledgement within 7 days. Once a fix ships, the advisory will
 - the safety switches for writing files and running commands
 - the Tauri shell and its commands
 - the macOS helpers (voice and hands)
-- memory, settings and session files in `~/Roamies/Data/`
+- memory, settings and session files in `~/Jarvis/Data/`
 
 ## Out of scope
 

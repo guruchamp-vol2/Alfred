@@ -1,15 +1,16 @@
-// Skills: how-to memory, learned or installed from a link (a GitHub repo or folder, a skills.sh page, a SKILL.md). Each is ~/Roamies/Skills/<slug>/SKILL.md, with name and description up top
+// Skills: how-to memory, learned or installed from a link (a GitHub repo or folder, a skills.sh page, a SKILL.md). Each is ~/Jarvis/Skills/<slug>/SKILL.md, with name and description up top
 // (the agentskills / GG layout) and the steps below. Only the index (one line each) rides in the live state; the
 // steps are read with use_skill when one fits. Every save goes through checkSkill (safety.mjs) and loses its keys.
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { redactKeys } from './diagnostics.mjs';
-import { BLOCK, checkFetch, checkSkill } from './safety.mjs';
-import { roamiesRoot } from './store.mjs';
+import { BLOCK, checkFetch, checkRead, checkSkill } from './safety.mjs';
+import { jarvisRoot } from './store.mjs';
 
-export const SKILLS_DIR = path.join(roamiesRoot(), 'Skills');
+export const SKILLS_DIR = path.join(jarvisRoot(), 'Skills');
 export const MAX_SKILLS = 60, MAX_STEPS = 6000, MAX_DESC = 200;
 
 /** A name → its folder name: lower case, a-z 0-9 and dashes, at most 48 characters; '' when nothing is left. */
@@ -35,8 +36,13 @@ export function parseSkillFile(text, fallback = '') {
 export const skillText = ({ name, description, steps }) => `---\nname: ${JSON.stringify(oneLine(name, 60))}\ndescription: ${JSON.stringify(oneLine(description, MAX_DESC))}\n---\n\n${String(steps).trim()}\n`;
 
 const fileOf = (slug) => path.join(SKILLS_DIR, slug, 'SKILL.md');
-/** Every skill, newest change first: { slug, name, description, path, updatedAt }. */
-export function listSkills() {
+// Read-only skills from the second brain's <agents>/skills (secondbrain.mjs): listed after the user's own, all of them
+// (MAX_SKILLS caps only their own), by folder name; one with the same slug as their own is hidden. Never saved over or
+// removed here.
+// The folder, or a function giving it (the second brain's locations are looked at again when they change).
+let extraOf = () => '';
+export const setExtraSkillsDir = (dir) => { extraOf = typeof dir === 'function' ? dir : () => (dir ? String(dir) : ''); };
+function ownSkills() {
   let names = [];
   try { names = readdirSync(SKILLS_DIR); } catch { return []; }
   const out = [];
@@ -51,12 +57,58 @@ export function listSkills() {
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);
 }
-
-/** One skill by name or slug, with its steps; null when there's none. */
-export function readSkill(name) {
+function extraSkills(skip) {
+  const extraDir = extraOf() || '';
+  if (!extraDir) return [];
+  let names = [];
+  try { names = readdirSync(extraDir).sort(); } catch { return []; }
+  const out = [];
+  for (const folder of names) {
+    const slug = slugOf(folder);
+    if (folder.startsWith('.') || !slug || skip.has(slug)) continue;
+    const file = path.join(extraDir, folder, 'SKILL.md');
+    try {
+      const st = statSync(file);
+      if (!st.isFile() || st.size > MAX_SKILL_MD) continue;
+      const s = parseSkillFile(readFileSync(file, 'utf8'), folder);
+      skip.add(slug);
+      out.push({ slug, name: s.name, description: s.description, path: file, updatedAt: st.mtimeMs, readonly: true });
+    } catch {}
+  }
+  return out;
+}
+/** Every skill: the user's own (at most MAX_SKILLS), newest change first, then all the second brain's (readonly: true). */
+export function listSkills() {
+  const own = ownSkills().slice(0, MAX_SKILLS);
+  return [...own, ...extraSkills(new Set(own.map((s) => s.slug)))];
+}
+const findSkill = (slug) => listSkills().find((s) => s.slug === slug) ?? null;
+// A name that could lead out of a skills folder ('..', a slash, a hidden folder) is never a skill.
+const badName = (name) => { const n = String(name ?? '').trim(); return !n || n.startsWith('.') || /[/\\]|\.\./.test(n); };
+// The second brain's <skills>/<name>/SKILL.md by its folder name, found even when the index leaves it out: inside the
+// folder, a file, not too big, and nothing checkRead refuses. → { slug, path, readonly } or null.
+function extraByFolder(name) {
+  const dir = extraOf() || '', folder = String(name ?? '').trim();
+  if (!dir || badName(folder)) return null;
+  const root = path.resolve(dir), file = path.resolve(root, folder, 'SKILL.md');
+  if (!file.startsWith(root + path.sep) || checkRead(file, os.homedir()).level === BLOCK) return null;
+  try { const st = statSync(file); if (!st.isFile() || st.size > MAX_SKILL_MD) return null; } catch { return null; }
+  return { slug: folder, path: file, readonly: true };
+}
+// Where a skill is: their own of that slug, else the second brain's folder of that name, else the index's.
+function locate(name) {
+  if (badName(name)) return null;
   const slug = slugOf(name);
-  if (!slug || !existsSync(fileOf(slug))) return null;
-  try { return { slug, path: fileOf(slug), ...parseSkillFile(readFileSync(fileOf(slug), 'utf8'), slug) }; } catch { return null; }
+  if (!slug) return null;
+  if (existsSync(fileOf(slug))) return { slug, path: fileOf(slug) };
+  return extraByFolder(name) ?? findSkill(slug);
+}
+
+/** One skill by name, slug or (the second brain's) folder name, with its steps; null when there's none. */
+export function readSkill(name) {
+  const k = locate(name);
+  if (!k) return null;
+  try { return { slug: k.slug, path: k.path, ...parseSkillFile(readFileSync(k.path, 'utf8'), k.slug), ...(k.readonly ? { readonly: true } : {}) }; } catch { return null; }
 }
 
 /** Creates or replaces a skill. Throws (with a reason fit to pass on) when it's empty, too big, unsafe or one too many. */
@@ -71,7 +123,7 @@ export async function saveSkill({ name, description, steps }) {
   const v = checkSkill(`${name}\n${desc}\n${body}`);
   if (v.level === BLOCK) throw new Error(v.reason);
   const had = existsSync(fileOf(slug));
-  if (!had && listSkills().length >= MAX_SKILLS) throw new Error(`There are already ${MAX_SKILLS} skills, the most there can be. Remove one first.`);
+  if (!had && ownSkills().length >= MAX_SKILLS) throw new Error(`There are already ${MAX_SKILLS} skills, the most there can be. Remove one first.`);
   const file = fileOf(slug);
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${randomBytes(3).toString('hex')}.tmp`;
@@ -84,6 +136,7 @@ export async function saveSkill({ name, description, steps }) {
 export async function deleteSkill(name) {
   const s = readSkill(name);
   if (!s) return null;
+  if (s.readonly) throw new Error(`${s.slug} is a skill from your second brain folder, so it can't be removed here; change it in ${path.dirname(s.path)}.`);
   await fs.rm(path.dirname(s.path), { recursive: true, force: true });
   return s;
 }
@@ -132,7 +185,7 @@ export async function httpGet(url, { json = false, limit = MAX_SKILL_MD * 4, tim
   for (let hop = 0; hop < 4; hop++) {
     const v = await checkFetch(at);
     if (v.level === BLOCK) throw new Error(v.reason);
-    const res = await fetch(at, { redirect: 'manual', signal: AbortSignal.timeout(timeout), headers: { 'user-agent': 'Roamies', accept: json ? 'application/vnd.github+json' : 'text/plain, text/markdown, */*' } });
+    const res = await fetch(at, { redirect: 'manual', signal: AbortSignal.timeout(timeout), headers: { 'user-agent': 'Jarvis', accept: json ? 'application/vnd.github+json' : 'text/plain, text/markdown, */*' } });
     if (res.status >= 300 && res.status < 400 && res.headers.get('location')) { at = new URL(res.headers.get('location'), at).href; continue; }
     if (res.status === 404) throw new Error(`Nothing at ${at} (404).`);
     if (res.status === 403 || res.status === 429) throw new Error('GitHub is limiting requests right now; try again in a few minutes.');
@@ -229,7 +282,7 @@ export async function installSkill(sk) {
   const slug = slugOf(sk.slug);
   if (!slug) throw new Error('That skill has no name.');
   const had = existsSync(fileOf(slug));
-  if (!had && listSkills().length >= MAX_SKILLS) throw new Error(`There are already ${MAX_SKILLS} skills, the most there can be. Remove one first.`);
+  if (!had && ownSkills().length >= MAX_SKILLS) throw new Error(`There are already ${MAX_SKILLS} skills, the most there can be. Remove one first.`);
   const dest = path.join(SKILLS_DIR, slug), tmp = path.join(SKILLS_DIR, `.${slug}.${process.pid}.${randomBytes(3).toString('hex')}`);
   await fs.mkdir(tmp, { recursive: true, mode: 0o700 });
   try {
@@ -245,9 +298,12 @@ export async function installSkill(sk) {
   return { slug, path: fileOf(slug), created: !had };
 }
 
+// A skill's folder: the user's own, or the second brain's one (by folder name or slug), as readSkill finds it.
+const skillRoot = (slug) => { const k = locate(slug); return k ? path.dirname(k.path) : path.join(SKILLS_DIR, slugOf(slug)); };
+
 /** The other files in a skill's folder (relative paths), for use_skill to mention. */
 export function skillFiles(slug) {
-  const root = path.join(SKILLS_DIR, slugOf(slug)), out = [];
+  const root = skillRoot(slug), out = [];
   const walk = (dir, pre) => {
     let es = [];
     try { es = readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -259,7 +315,7 @@ export function skillFiles(slug) {
 
 /** One file from a skill's folder, by its relative path; null when there's none (or it leads outside the folder). */
 export function readSkillFile(slug, rel) {
-  const root = path.join(SKILLS_DIR, slugOf(slug)), to = path.resolve(root, String(rel ?? ''));
+  const root = skillRoot(slug), to = path.resolve(root, String(rel ?? ''));
   if (!to.startsWith(root + path.sep)) return null;
   try { return readFileSync(to, 'utf8'); } catch { return null; }
 }

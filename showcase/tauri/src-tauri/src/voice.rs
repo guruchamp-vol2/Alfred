@@ -11,18 +11,18 @@ static SUMMON_ID: AtomicU32 = AtomicU32::new(0);
 /// Id of the registered "ask about an area" hotkey.
 static SNAP_ID: AtomicU32 = AtomicU32::new(0);
 static LIST_ID: AtomicU32 = AtomicU32::new(0);
-/// Id of the Esc hotkey, held only while the Roamie is on screen (0 when it isn't).
+/// Id of the Esc hotkey, held only while Jarvis is on screen (0 when it isn't).
 static ESC_ID: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
     // The hotkey manager must live on the main thread; it also owns the current show/hide hotkey.
     static HOTKEYS: RefCell<Option<(global_hotkey::GlobalHotKeyManager, [Option<global_hotkey::hotkey::HotKey>; 3])>> = const { RefCell::new(None) };
-    // The overlays that have the Roamie (or its card, or its ask field) on screen right now.
+    // The overlays that have Jarvis (or its card, or its ask field) on screen right now.
     static ESC_UP: RefCell<std::collections::HashSet<String>> = RefCell::new(std::collections::HashSet::new());
 }
 
 pub(crate) fn voice_binary() -> Option<PathBuf> {
-    helper_binary("roamies-voice")
+    helper_binary("jarvis-voice")
 }
 
 pub(crate) fn start_voice(app: &AppHandle) {
@@ -37,12 +37,16 @@ pub(crate) fn start_voice(app: &AppHandle) {
     let chord = app.state::<TalkChord>().0.lock().unwrap().join(",");
     let mut cmd = Command::new(bin);
     cmd.arg("--chord").arg(chord);
+    if cfg!(target_os = "macos") {
+        let highlight = app.state::<HighlightChord>().0.lock().unwrap().join(",");
+        cmd.arg("--highlight").arg(if highlight.is_empty() { "off".to_owned() } else { highlight });
+    }
     if let Some(dir) = app.state::<VoiceModel>().0.lock().unwrap().clone() {
         cmd.arg("--model").arg(dir);
     }
-    // Debug builds: ROAMIES_TEST_AUDIO=<wav> stands in for the microphone, to test talking with no mic (CI, Docker).
+    // Debug builds: JARVIS_TEST_AUDIO=<wav> stands in for the microphone, to test talking with no mic (CI, Docker).
     #[cfg(debug_assertions)]
-    if let Some(wav) = std::env::var_os("ROAMIES_TEST_AUDIO") {
+    if let Some(wav) = std::env::var_os("JARVIS_TEST_AUDIO") {
         cmd.arg("--test-audio").arg(wav);
     }
     let mut child = match hide_console(&mut cmd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(log_stdio("sidekick-voice.log")).spawn() {
@@ -59,6 +63,12 @@ pub(crate) fn start_voice(app: &AppHandle) {
     thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             let Ok(msg) = serde_json::from_str::<Value>(&line) else { continue };
+            // Live mode: mic frames (25-50 a second) and the call's tap go straight to the sidecar from this thread,
+            // not through the main thread or the setup guide.
+            if let Some(m) = live_line(&msg) {
+                to_sidecar(&app, &m);
+                continue;
+            }
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || handle_voice(&app2, msg));
         }
@@ -172,7 +182,7 @@ pub(crate) fn set_hotkey(slot: usize, accel: &str) -> Result<(), String> {
             return Ok(());
         }
         if keys.iter().enumerate().any(|(i, k)| i != slot && k.map(|c| c.id()) == Some(new.id())) {
-            return Err("already used by the other Roamies shortcut".to_string());
+            return Err("already used by the other Jarvis shortcut".to_string());
         }
         if let Some(old) = current {
             let _ = manager.unregister(old);
@@ -193,9 +203,9 @@ pub(crate) fn set_hotkey(slot: usize, accel: &str) -> Result<(), String> {
     })
 }
 
-/// Esc stops the Roamie's answer, or sends it away when it's idle (overlay host.js decides which). Global, so it
-/// works without clicking the Roamie first; that means other apps don't get Esc meanwhile, so it's held only
-/// while some overlay has the Roamie on screen. Must run on the main thread.
+/// Esc stops Jarvis's answer, or sends it away when it's idle (overlay host.js decides which). Global, so it
+/// works without clicking Jarvis first; that means other apps don't get Esc meanwhile, so it's held only
+/// while some overlay has Jarvis on screen. Must run on the main thread.
 pub(crate) fn set_esc(app: &AppHandle, label: &str, on: bool) {
     use global_hotkey::hotkey::{Code, HotKey};
     let any = ESC_UP.with(|up| {
@@ -234,6 +244,37 @@ pub(crate) fn set_esc(app: &AppHandle, label: &str, on: bool) {
     });
 }
 
+/// Helper lines that go straight to the sidecar: `pcm` (16 kHz 16-bit mono, base64) becomes `live_pcm`;
+/// `live_toggle` (a tap of the talk chord: open or hang up the call), `live_wake` (the wake word: open one),
+/// `live_open` (the highlight keys held in Live: open the call so it listens), `live_cancel` (that hold was a shortcut:
+/// hang up the call it opened), `live_look` (a circle drawn with the
+/// highlight keys in Live, with the circled area) and `highlight` (a Classic circle with no words yet, with its area)
+/// pass as is; and `sleep` (the Mac is going to sleep) becomes `system_sleep`.
+fn live_line(msg: &Value) -> Option<Value> {
+    match msg.get("type").and_then(Value::as_str) {
+        Some("pcm") => Some(json!({ "type": "live_pcm", "data": msg.get("data") })),
+        Some("live_toggle") => Some(json!({ "type": "live_toggle" })),
+        // The wake word heard in Live mode with no call open: the sidecar opens one.
+        Some("live_wake") => Some(json!({ "type": "live_wake" })),
+        Some("live_open") => Some(json!({ "type": "live_open" })),
+        // That hold was a shortcut after all: the sidecar hangs up the call it opened.
+        Some("live_cancel") => Some(json!({ "type": "live_cancel" })),
+        // A circle drawn with the highlight keys in a call: the circled shot goes in as a look.
+        Some("live_look") => Some(json!({ "type": "live_look", "area": msg.get("area") })),
+        // Classic: a circle with nothing said yet; the sidecar listens for the question about it.
+        Some("highlight") => Some(json!({ "type": "highlight", "area": msg.get("area") })),
+        // The Mac is going to sleep: the sidecar hangs up an open Live call.
+        Some("sleep") => Some(json!({ "type": "system_sleep" })),
+        _ => None,
+    }
+}
+
+/// The sidecar's keybinds: the highlight pair for the voice helper (macOS), or none when it is off or missing.
+pub(crate) fn highlight_mods(msg: &Value) -> Vec<String> {
+    let mods: Vec<String> = msg.get("highlight").and_then(Value::as_array).map(|m| m.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    if mods.len() == 2 { mods } else { Vec::new() }
+}
+
 fn handle_voice(app: &AppHandle, msg: Value) {
     let mut ui = msg.clone();
     ui["kind"] = json!("voice");
@@ -241,7 +282,7 @@ fn handle_voice(app: &AppHandle, msg: Value) {
         to_sidekick_buddy(app, &msg);
         return;
     }
-    // A click in another app while a drawing is up (see watch_clicks); not one on Roamies' own cards.
+    // A click in another app while a drawing is up (see watch_clicks); not one on Jarvis' own cards.
     if msg.get("type").and_then(Value::as_str) == Some("click") {
         if !crate::OVERLAY_HOT.load(Ordering::Relaxed) {
             to_sidecar(app, &json!({ "type": "user_click", "x": msg.get("x"), "y": msg.get("y"), "role": msg.get("role"), "app": msg.get("app"), "acts": msg.get("acts") }));
@@ -297,5 +338,68 @@ fn handle_voice(app: &AppHandle, msg: Value) {
             to_sidecar(app, &m);
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_mic_frames_go_to_the_sidecar_as_live_pcm() {
+        let msg = json!({ "type": "pcm", "data": "AQACAA==" });
+        assert_eq!(live_line(&msg), Some(json!({ "type": "live_pcm", "data": "AQACAA==" })));
+    }
+
+    #[test]
+    fn sleep_goes_to_the_sidecar_as_system_sleep() {
+        assert_eq!(live_line(&json!({ "type": "sleep" })), Some(json!({ "type": "system_sleep" })));
+    }
+
+    #[test]
+    fn a_live_tap_goes_to_the_sidecar() {
+        assert_eq!(live_line(&json!({ "type": "live_toggle" })), Some(json!({ "type": "live_toggle" })));
+    }
+
+    #[test]
+    fn a_live_wake_goes_to_the_sidecar() {
+        assert_eq!(live_line(&json!({ "type": "live_wake" })), Some(json!({ "type": "live_wake" })));
+    }
+
+    #[test]
+    fn a_live_circle_goes_to_the_sidecar_with_its_area() {
+        let area = json!({ "file": "/tmp/sidekick-marked-1.png", "rect": [0, 0, 320, 220], "strokes": [[[1, 2]]] });
+        assert_eq!(live_line(&json!({ "type": "live_look", "area": area })), Some(json!({ "type": "live_look", "area": area })));
+    }
+
+    #[test]
+    fn a_highlight_hold_in_live_opens_the_call() {
+        assert_eq!(live_line(&json!({ "type": "live_open" })), Some(json!({ "type": "live_open" })));
+    }
+
+    #[test]
+    fn a_highlight_hold_that_was_a_shortcut_cancels_the_call_it_opened() {
+        assert_eq!(live_line(&json!({ "type": "live_cancel" })), Some(json!({ "type": "live_cancel" })));
+    }
+
+    #[test]
+    fn a_classic_highlight_with_no_words_goes_to_the_sidecar_with_its_area() {
+        let area = json!({ "file": "/tmp/sidekick-marked-2.png", "rect": [0, 0, 320, 220], "strokes": [[[1, 2]]] });
+        assert_eq!(live_line(&json!({ "type": "highlight", "area": area })), Some(json!({ "type": "highlight", "area": area })));
+    }
+
+    #[test]
+    fn the_keybinds_highlight_pair_goes_to_the_helper() {
+        let on = json!({ "type": "keybinds", "talk": ["control", "option"], "highlight": ["control", "command"] });
+        assert_eq!(highlight_mods(&on), vec!["control".to_owned(), "command".to_owned()]);
+        // Off (both fallbacks taken), missing (not a Mac) or not a pair: no highlight keys.
+        for off in [json!({ "highlight": null }), json!({}), json!({ "highlight": ["control"] }), json!({ "highlight": "control+command" })] {
+            assert!(highlight_mods(&off).is_empty(), "{off}");
+        }
+    }
+
+    #[test]
+    fn other_helper_lines_take_the_usual_path() {
+        assert_eq!(live_line(&json!({ "type": "final", "text": "hi" })), None);
     }
 }
