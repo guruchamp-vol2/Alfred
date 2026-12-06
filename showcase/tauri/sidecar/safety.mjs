@@ -484,6 +484,8 @@ export function checkOpen(target, home, { executable = false } = {}) {
   if (scheme && !/^[a-z]:\\/i.test(t)) {
     if (scheme === 'http' || scheme === 'https' || scheme === 'mailto') return verdict(SAFE);
     if (scheme === 'ms-settings') return verdict(SAFE); // a page of Windows Settings, nothing that runs (#81)
+    // A search, song, album, playlist, artist or podcast page in the Spotify app (music_control): nothing that runs.
+    if (scheme === 'spotify' && /^spotify:(search|track|album|playlist|artist|show|episode):[^\s"'<>`&|;]{1,200}$/i.test(t)) return verdict(SAFE);
     return verdict(BLOCK, `I only open web and mail links, not ${scheme}: links.`);
   }
   if (/^[~/.]/.test(t) || /^[a-z]:\\/i.test(t)) {

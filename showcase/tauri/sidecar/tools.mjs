@@ -12,6 +12,7 @@ import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, sho
 import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, riskyKind } from './safety.mjs';
 import { CAMERA_OFF, CAMERA_PURPOSES, MEMORY_OFF, ago, cameraNote } from './camera.mjs';
 import { TRIGGER_KINDS } from './habits.mjs';
+import { GAMES, OUTFITS, OUTFIT_WORDS, RPS, RPS_FROM_HAND, playGame } from './fun.mjs';
 import { AIR_ACTIONS, AIR_COLORS, AIR_MODES, AIR_OFF, AIR_SOLIDS, AIR_WIDTHS, GESTURES, GESTURE_ACTIONS, GESTURE_WORDS, gestureText } from './air.mjs';
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson, wholeLines } from './draw.mjs';
 import { plain } from './intro.mjs';
@@ -1282,6 +1283,115 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
         const r = await kit.meeting.stop();
         if (!r) return 'No meeting is being recorded.';
         return `Stopped after ${r.minutes} min. Notes: ${r.file}\nTranscript (what the speech model wrote out; mistakes are likely):\n${clip(r.text || '(nothing was heard)', 60_000)}\n\nNow sum it up in a few sentences, then call meeting_notes with action summary and your summary (## Decisions, ## Action items with who and when). Offer to remember any action item with a date as a commitment.`;
+      },
+    },
+    {
+      name: 'play_game',
+      description: 'Games with real randomness (never make up a roll or a flip yourself): coin (flip), dice (sides, count), number (1 to max), pick (one of options), rps (rock paper scissors: choice is what they played; leave it out with hand true to read their hand through hand tracking: fist rock, open hand paper, peace sign scissors). Say the result in character, with a bit of fun.',
+      parameters: z.object({ game: z.enum(GAMES), sides: z.number().int().optional(), count: z.number().int().optional(), max: z.number().int().optional(), options: z.array(z.string().max(80)).max(50).optional(), choice: z.enum(RPS).optional(), hand: z.boolean().optional() }),
+      execute: async (a) => {
+        if (a.game === 'rps' && !a.choice && a.hand) {
+          if (!air?.on?.()) return 'Hand tracking is off, so I can\'t see their hand. Ask them to say rock, paper or scissors instead.';
+          const shape = await air.pose?.();
+          if (shape == null) return 'Hand tracking isn\'t running or no hand is in view. Start it (hand_tracking start, mode gestures), count "rock, paper, scissors, shoot!", then call this again with hand true.';
+          const choice = RPS_FROM_HAND[shape];
+          if (!choice) return `Their hand looks like ${shape.replace(/_/g, ' ')}, which isn't rock (fist), paper (open hand) or scissors (peace sign). Ask them to show it again.`;
+          return playGame({ ...a, choice });
+        }
+        return playGame(a);
+      },
+    },
+    {
+      name: 'quiz',
+      description: 'A quiz that keeps score: action start (topic, total questions, default 5; from their notes is fine: read them first), answer (correct: whether their last answer was right), score, end. You ask the questions one at a time and judge the answers; this keeps the count.',
+      parameters: z.object({ action: z.enum(['start', 'answer', 'score', 'end']), topic: z.string().max(80).optional(), total: z.number().int().optional(), correct: z.boolean().optional() }),
+      execute: async ({ action, topic, total, correct }) => {
+        if (!kit?.quiz) return 'The quiz is not available here.';
+        if (action === 'start') return kit.quiz.start(topic, total);
+        if (action === 'answer') return kit.quiz.answer(!!correct);
+        return action === 'score' ? kit.quiz.score() : kit.quiz.end();
+      },
+    },
+    {
+      name: 'drawing_game',
+      description: 'Drawing games with hand tracking. challenge: you pick a secret word (this tool does, fairly) and they draw it in the air against the clock (seconds, default 60); tell them the word and the time, start hand tracking in draw mode. judge: when they say done, this returns their drawing and the word: say how close it is, kindly, with the time they took. guess: they draw anything and you guess it (this returns their drawing).',
+      parameters: z.object({ action: z.enum(['challenge', 'judge', 'guess']), seconds: z.number().int().optional() }),
+      execute: async ({ action, seconds }) => {
+        if (!kit?.drawGame) return 'Drawing games are not available here.';
+        if (!air?.on?.()) return 'Drawing games need hand tracking: tell them to turn on "Use the camera" and "Hand tracking" on the General page.';
+        if (action === 'challenge') {
+          const c = kit.drawGame.challenge(seconds);
+          await air.run({ action: 'clear' }).catch(() => {});
+          await air.run({ action: 'start', mode: 'draw' });
+          return `The word to draw is "${c.word}". Tell them, and that they have ${c.seconds} seconds (pinch to draw); then they say "done" and you call drawing_game with action judge.`;
+        }
+        const look = await air.run({ action: 'look' });
+        if (typeof look === 'string') return look;
+        if (action === 'guess') return { content: [{ type: 'text', text: 'Their drawing. Guess what it is in a few words, playfully; if you can\'t tell, make your best two guesses.' }, look.content[1]] };
+        const j = kit.drawGame.judge();
+        if (!j) return 'There is no challenge running. Start one with action challenge.';
+        return { content: [{ type: 'text', text: `The word was "${j.word}", and they took ${j.secs} seconds. Look at their drawing and say how well it shows a ${j.word}, kindly and with fun (a score out of 10 is fine).` }, look.content[1]] };
+      },
+    },
+    {
+      name: 'avatar_outfit',
+      description: `Dress yourself up on screen: outfit ${OUTFITS.map((o) => `${o} (${OUTFIT_WORDS[o]})`).join(', ')}. For "put on a hat", "wear a crown", "take it off" (none).`,
+      parameters: z.object({ outfit: z.enum(OUTFITS) }),
+      execute: async ({ outfit }) => {
+        if (!kit?.outfit) return 'Outfits are not available here.';
+        kit.outfit.set(outfit);
+        return outfit === 'none' ? 'Took it off.' : `You're now wearing ${OUTFIT_WORDS[outfit]}.`;
+      },
+    },
+    {
+      name: 'ambient_mode',
+      description: 'Ambient mode: after 5 minutes with no key or mouse, a large quiet clock with the date and the next thing due shows at the top of the screen, gone as soon as they are back. on true or false.',
+      parameters: z.object({ on: z.boolean() }),
+      execute: async ({ on }) => {
+        if (!kit?.ambient) return 'Ambient mode is not available here.';
+        kit.ambient.set(on);
+        return on ? 'Ambient mode is on: the clock shows after 5 minutes away from the keyboard.' : 'Ambient mode is off.';
+      },
+    },
+    {
+      name: 'settings_backup',
+      description: 'Back up their Jarvis settings to a file (Documents, Jarvis backups; never keys, tokens or the phone pairing), or restore from one (the newest backup unless they give a path). Restoring changes settings, so it asks first.',
+      parameters: z.object({ action: z.enum(['backup', 'restore']), path: z.string().optional() }), executionMode: 'sequential',
+      execute: async ({ action, path: p }, ctx) => {
+        if (!kit?.backup) return 'Backups are not available here.';
+        if (action === 'backup') { if (!allowActions()) throw new Error(actionsOff); return `Saved the settings to ${await kit.backup.save()}. Keys and passwords aren't in it: they stay in the system's key store.`; }
+        const file = p ? allowed(checkRead(at(p), HOME)) : await kit.backup.latest();
+        if (!file) return 'There is no backup yet. Make one first (action backup).';
+        const changes = await kit.backup.read(file);
+        const n = Object.keys(changes).length;
+        if (!n) return 'That backup has the same settings as now. Nothing to change.';
+        if (!(await confirm(`Restore ${n} setting${n === 1 ? '' : 's'} from ${path.basename(file)}?`, ctx))) throw new Error(`${userName} said no, so nothing changed.`);
+        kit.backup.apply(changes);
+        return `Restored ${n} setting${n === 1 ? '' : 's'} from ${file}.`;
+      },
+    },
+    {
+      name: 'music_control',
+      description: `Music on this computer: pause, resume, next, previous, volume_up, volume_down, status (what is playing: works with Spotify, a browser tab, Media Player...), or play (query: a song, artist, album, playlist or mood; app spotify (default) or youtube). Play opens the search in that app; ${HANDS_OK ? 'then start the top result with act_in_app (click its play button) and check it plays.' : 'then they press play.'}`,
+      parameters: z.object({ action: z.enum(['play', 'pause', 'resume', 'next', 'previous', 'volume_up', 'volume_down', 'status']), query: z.string().max(120).optional(), app: z.enum(['spotify', 'youtube']).optional() }),
+      execute: async ({ action, query, app }) => {
+        if (!kit?.music) return 'Music control is not available here.';
+        if (action === 'play') {
+          const q = String(query ?? '').trim();
+          if (!q) { const r = await kit.music.media('play'); return r === 'played' ? 'Playing.' : 'Nothing to play. Say what to play.'; }
+          const url = app === 'youtube' ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}` : `spotify:search:${encodeURIComponent(q)}`;
+          allowed(checkOpen(url, HOME));
+          openUrl(url);
+          return `Opened ${app === 'youtube' ? 'YouTube' : 'Spotify'}'s search for "${q}".${HANDS_OK ? ` Now start the top result: act_in_app on ${app === 'youtube' ? 'the browser' : 'Spotify'}, click_text the first result (or its play button), then check something is playing (music_control status).` : ' They press play on the result they want.'}${app === 'youtube' ? '' : ' If Spotify isn\'t installed, nothing opens: offer YouTube instead.'}`;
+        }
+        if (action === 'status') { const r = await kit.music.media('status'); return { playing: 'Something is playing.', paused: 'Music is paused.', none: 'Nothing is playing (no media app open).' }[r] ?? "I can't tell what's playing on this computer."; }
+        if (action === 'pause') return { paused: 'Paused.', idle: 'Nothing was playing.', none: 'Nothing is playing.' }[await kit.music.media('pause')] ?? "I couldn't pause it.";
+        if (action === 'resume') return (await kit.music.media('play')) === 'played' ? 'Playing again.' : "I couldn't resume it.";
+        const key = { next: 'next', previous: 'prev', volume_up: 'volume_up', volume_down: 'volume_down' }[action];
+        const r = await kit.music.press(key);
+        if (r?.ok === false) return `That didn't work: ${r.error ?? 'that key is not here'}.`;
+        if (action.startsWith('volume')) { for (let i = 0; i < 4; i++) await kit.music.press(key); return action === 'volume_up' ? 'Turned it up.' : 'Turned it down.'; }
+        return action === 'next' ? 'Skipped to the next one.' : 'Back to the previous one.';
       },
     },
     {

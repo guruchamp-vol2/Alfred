@@ -51,6 +51,7 @@ import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { createCamera, createSightings } from './camera.mjs';
 import { GESTURES, GESTURE_ACTIONS, GESTURE_DEFAULTS, createAir, gestureMap, saveDrawing } from './air.mjs';
 import { saveScan } from './scan.mjs';
+import { OUTFITS, createDrawingGame, createQuiz, latestBackup, readBackup, saveBackup } from './fun.mjs';
 import { WHISPER_MODES, cleanLanguage, createMeeting, createWordFixes, speakVolume, translateLine, whisperLine, whisperNow } from './voicekit.mjs';
 import { AWAY_ACTIONS, BREAK_MINUTES, GUARD_ACTIONS, createPresence, presenceSettings } from './presence.mjs';
 import { media } from './media.mjs';
@@ -151,6 +152,8 @@ const DEFAULT_LOOK = 'jarvis';
 const DEFAULTS = {
   provider: null, model: null, sound: true, allowActions: false, skipAllow: false, voice: true,
   camera: false, // look_through_camera may take a photo (camera.mjs); off until the user turns it on (General page)
+  outfit: 'none', // what the avatar wears (fun.mjs OUTFITS)
+  ambient: false, // ambient mode: a quiet clock after 5 minutes away from the keyboard
   whisper: 'off', // whisper mode (voicekit.mjs): off, on, or night (10 pm to 7 am)
   translateTo: '', // translation mode: the language replies are translated into, '' when off
   screenTime: false, // which app is in front and for how long (habits.mjs): app names and minutes only, on this computer
@@ -793,7 +796,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
   camera: { on: () => !!config.camera, shot: (o) => camera.shot(o), memory: () => !!config.camera && !!config.cameraMemory, sightings, saveScan: (jpeg, w, h) => saveScan(jpeg, { dir: SCANS, home: HOME, w, h, readOnly: rawDirs() }) },
-  kit: { wakeWord: (n) => voiceKit.wakeWord(n), fixes: { list: () => voiceKit.fixes.list(), add: (h, m) => voiceKit.fixes.add(h, m), remove: (h) => voiceKit.fixes.remove(h) }, whisper: { get: () => voiceKit.whisper.get(), set: (m) => voiceKit.whisper.set(m) }, translate: { get: () => voiceKit.translate.get(), set: (t) => voiceKit.translate.set(t) }, meeting: { start: (t) => voiceKit.meeting.start(t), stop: () => voiceKit.meeting.stop(), state: () => voiceKit.meeting.state() } },
+  kit: { wakeWord: (n) => voiceKit.wakeWord(n), fixes: { list: () => voiceKit.fixes.list(), add: (h, m) => voiceKit.fixes.add(h, m), remove: (h) => voiceKit.fixes.remove(h) }, whisper: { get: () => voiceKit.whisper.get(), set: (m) => voiceKit.whisper.set(m) }, translate: { get: () => voiceKit.translate.get(), set: (t) => voiceKit.translate.set(t) }, meeting: { start: (t) => voiceKit.meeting.start(t), stop: () => voiceKit.meeting.stop(), state: () => voiceKit.meeting.state(), summary: (t) => meeting.summary(t) }, get quiz() { return funKit.quiz; }, get drawGame() { return funKit.drawGame; }, outfit: { get: () => funKit.outfit.get(), set: (o) => funKit.outfit.set(o) }, ambient: { get: () => funKit.ambient.get(), set: (on) => funKit.ambient.set(on) }, backup: { save: () => funKit.backup.save(), latest: () => funKit.backup.latest(), read: (f) => funKit.backup.read(f), apply: (c) => funKit.backup.apply(c) }, music: { media: (v) => funKit.music.media(v), press: (k) => funKit.music.press(k) } },
   air: { on: airOn, run: (a) => air.run(a), pose: () => air.pose(), gestures: { get: () => gestureMap(config.gestures), set: (g, a) => setGesture(g, a), reset: () => { config.gestures = { ...GESTURE_DEFAULTS }; saveConfig(); air.gesturesChanged(); panel(); } } },
   phone: { sendFile: (p, c) => phone.sendFile(p, c), alert: (k, v) => alerts.add(k, v), notify: (t) => phone.notify(t) },
   desk: { health: () => deskKit.health(), screenTime: { on: () => deskKit.screenTime.on(), report: (r) => deskKit.screenTime.report(r) }, triggers: { add: (t) => deskKit.triggers.add(t), list: () => deskKit.triggers.list(), cancel: (id) => deskKit.triggers.cancel(id) }, clip: { on: () => deskKit.clip.on(), list: (q, n) => deskKit.clip.list(q, n), copy: (t) => deskKit.clip.copy(t) }, tidy: { downloads: () => deskKit.tidy.downloads(), plan: (d) => deskKit.tidy.plan(d), text: (m) => deskKit.tidy.text(m), apply: (d, m) => deskKit.tidy.apply(d, m), undo: (d) => deskKit.tidy.undo(d) } },
@@ -961,6 +964,43 @@ const voiceKit = {
   translate: { get: () => config.translateTo || '', set: (to) => { config.translateTo = cleanLanguage(to); saveConfig(); agentStale = true; panel(); return config.translateTo; } },
   meeting: { start: (t) => meeting.start(t).finally(() => panel()), stop: () => meeting.stop().finally(() => panel()), state: () => meeting.state() },
 };
+// The fun side (fun.mjs): a quiz that keeps score, the drawing game, outfits, ambient mode and settings backups.
+const quiz = createQuiz(), drawGame = createDrawingGame();
+const BACKUPS = path.join(documentsDir(HOME), 'Jarvis backups');
+const AMBIENT_SECS = 300;
+let ambientShown = false, ambientFast = null;
+function nextDueText() {
+  const now = Date.now(), c = openCommitments().filter((x) => x.due && x.due > now).sort((a, b) => a.due - b.due)[0];
+  return c ? `${c.text} · ${fmtWhen(c.due)}` : '';
+}
+// Shown after 5 minutes idle; while it's up, a quick check every 3 s hides it as soon as they're back.
+function ambientTick(idle) {
+  if (!config.ambient || idle == null) { if (ambientShown) ambientHide(); return; }
+  if (!ambientShown && idle >= AMBIENT_SECS) {
+    ambientShown = true;
+    ui({ kind: 'ambient', on: true, next: nextDueText() });
+    ambientFast = setInterval(() => idleSeconds().then((s) => { if (s != null && s < 5) ambientHide(); }).catch(() => {}), 3000);
+    ambientFast.unref?.();
+  }
+}
+function ambientHide() { ambientShown = false; clearInterval(ambientFast); ambientFast = null; ui({ kind: 'ambient', on: false }); }
+const funKit = {
+  quiz, drawGame,
+  outfit: { get: () => config.outfit || 'none', set: (o) => { config.outfit = OUTFITS.includes(o) ? o : 'none'; saveConfig(); ui({ kind: 'outfit', outfit: config.outfit }); panel(); } },
+  ambient: { get: () => !!config.ambient, set: (on) => { config.ambient = !!on; saveConfig(); if (!on && ambientShown) ambientHide(); panel(); } },
+  backup: {
+    save: () => saveBackup(config, { dir: BACKUPS, home: HOME, readOnly: rawDirs(), version: VERSION }),
+    latest: () => latestBackup(BACKUPS),
+    read: async (f) => { const all = await readBackup(f, config); return Object.fromEntries(Object.entries(all).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(config[k]))); },
+    apply: (changes) => {
+      Object.assign(config, changes); saveConfig(); agentStale = true;
+      voiceConfig(); menu();
+      ui({ kind: 'sound', on: config.sound }); ui({ kind: 'volume', v: speakVol() / 100 }); ui({ kind: 'look', look: config.look ?? DEFAULT_LOOK }); ui({ kind: 'outfit', outfit: config.outfit || 'none' });
+      logLine('settings_restored', { n: Object.keys(changes).length });
+    },
+  },
+  music: { media: (v) => media(v), press: (k) => press(k) },
+};
 const triggers = createTriggers({
   file: path.join(DATA_DIR, 'triggers.json'),
   fire: async (t) => { logLine('trigger_fired', { kind: t.kind }); say(`Reminder: ${t.text}`, 'happy'); phone.notify(`⏰ Reminder: ${t.text}`).catch(() => {}); },
@@ -971,8 +1011,9 @@ setInterval(async () => {
   lastSample = t;
   try {
     const need = await triggers.needs();
-    const idle = config.screenTime || need.back ? await idleSeconds().catch(() => null) : null;
+    const idle = config.screenTime || need.back || config.ambient ? await idleSeconds().catch(() => null) : null;
     if (need.back) await triggers.idle(idle);
+    ambientTick(idle);
     if (!config.screenTime && !need.app) return;
     const f = await frontData().catch(() => null);
     if (need.app && f?.app) await triggers.front(f.app);
@@ -2850,7 +2891,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures) }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures) }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, outfit: config.outfit || 'none', outfits: OUTFITS }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -3237,6 +3278,20 @@ async function onMenu(id, via) {
     config.watch = !config.watch; saveConfig(); menu();
     if (watchOn()) { presence.start(); say("I'll keep an eye out while you work: just a face check twice a second, seen on this computer only. The camera light stays on.", 'happy'); }
     else { presence.stop(); say("Stopped watching. The camera's off.", 'happy'); }
+  } else if (id === 'ambient') {
+    funKit.ambient.set(!config.ambient); menu();
+  } else if (id.startsWith('outfit_') && OUTFITS.includes(id.slice(7))) {
+    funKit.outfit.set(id.slice(7)); menu();
+  } else if (id === 'backup') {
+    funKit.backup.save().then((f) => { panelNote(`Settings saved to ${f}`); say('Backed up your settings. Keys and passwords stay out of it.', 'happy'); }, (e) => say(`I couldn't back up the settings: ${e.message}`, 'concerned'));
+  } else if (id === 'restore') {
+    (async () => {
+      const f = await funKit.backup.latest();
+      if (!f) return say('There is no backup yet. Press Back up first.', 'concerned');
+      const changes = await funKit.backup.read(f), n = Object.keys(changes).length;
+      if (!n) return say('Your settings already match the newest backup.', 'happy');
+      funKit.backup.apply(changes); panelNote(`Restored ${n} setting${n === 1 ? '' : 's'} from ${f}`); say(`Restored ${n} setting${n === 1 ? '' : 's'} from your newest backup.`, 'happy');
+    })().catch((e) => say(`I couldn't restore the settings: ${e.message}`, 'concerned'));
   } else if (id.startsWith('whisper_') && WHISPER_MODES.includes(id.slice(8))) {
     voiceKit.whisper.set(id.slice(8)); menu();
   } else if (id === 'translatestop') {
@@ -3637,6 +3692,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     ui({ kind: 'sound', on: config.sound });
     ui({ kind: 'keep_replies', on: !!config.keepReplies });
     ui({ kind: 'volume', v: speakVol() / 100 });
+    ui({ kind: 'outfit', outfit: config.outfit || 'none' });
     notchUi();
     ui({ kind: 'size', size: sizeNow() });
     ui({ kind: 'look', look: config.look ?? DEFAULT_LOOK });

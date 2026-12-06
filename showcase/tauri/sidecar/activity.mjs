@@ -25,6 +25,13 @@ export function describe(name, args = {}) {
     case 'camera_memory': { const t = String(args.thing ?? 'it').slice(0, 40); return args.seen_where ? [`Noting where ${t} is`, `Noted where ${t} is`] : [`Remembering where ${t} was`, `Remembered where ${t} was`]; }
     case 'hand_tracking': { const a = String(args.action ?? ''); const m = { start: ['Starting hand tracking', 'Started hand tracking'], stop: ['Stopping hand tracking', 'Stopped hand tracking'], tidy: ['Cleaning up your drawing', 'Cleaned up your drawing'], describe: ['Looking at your drawing', 'Looked at your drawing'], save: ['Saving your drawing', 'Saved your drawing'], add: [`Adding a ${String(args.shape ?? 'shape').slice(0, 12)}`, `Added a ${String(args.shape ?? 'shape').slice(0, 12)}`], make3d: ['Turning your drawing 3D', 'Turned your drawing 3D'] }[a]; return m ?? ['Changing your drawing', 'Changed your drawing']; }
     case 'health_check': return ['Checking everything', 'Checked everything'];
+    case 'play_game': return [`Playing ${{ coin: 'heads or tails', dice: 'dice', number: 'a number game', pick: 'pick one', rps: 'rock paper scissors' }[args.game] ?? 'a game'}`, `Played ${{ coin: 'heads or tails', dice: 'dice', number: 'a number game', pick: 'pick one', rps: 'rock paper scissors' }[args.game] ?? 'a game'}`];
+    case 'quiz': return args.action === 'start' ? [`Starting a quiz${args.topic ? ` on ${short(args.topic)}` : ''}`, 'Started a quiz'] : ['Keeping score', 'Kept score'];
+    case 'drawing_game': return args.action === 'challenge' ? ['Picking a word to draw', 'Picked a word to draw'] : ['Looking at your drawing', 'Looked at your drawing'];
+    case 'avatar_outfit': return args.outfit === 'none' ? ['Changing back', 'Changed back'] : ['Dressing up', 'Dressed up'];
+    case 'ambient_mode': return [args.on ? 'Turning on ambient mode' : 'Turning off ambient mode', args.on ? 'Ambient mode on' : 'Ambient mode off'];
+    case 'settings_backup': return args.action === 'restore' ? ['Restoring your settings', 'Restored your settings'] : ['Backing up your settings', 'Backed up your settings'];
+    case 'music_control': return args.action === 'play' && args.query ? [`Finding ${short(args.query)}`, `Found ${short(args.query)}`] : ['Controlling the music', 'Controlled the music'];
     case 'set_wake_word': return ['Changing the wake word', 'Changed the wake word'];
     case 'misheard_words': return args.action === 'list' ? ['Checking misheard words', 'Checked misheard words'] : ['Fixing a misheard word', 'Fixed a misheard word'];
     case 'whisper_mode': return [args.mode === 'off' ? 'Speaking up again' : 'Whispering', args.mode === 'off' ? 'Speaking up again' : 'Whisper mode on'];

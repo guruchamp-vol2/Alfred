@@ -184,6 +184,23 @@ everything stays on your computer.
 - **Strict focus:** during a focus block, a distracting window is minimised straight away instead of a nudge
 - **Briefing weather:** with the morning briefing on, set your city and the briefing ends with today's weather
 
+## Fun and extras
+
+- **Games:** "flip a coin", "roll two dice", "pick a number to 100", "pick pizza or sushi". The results come from real
+  randomness, not the model. **Rock paper scissors:** say your move, or start hand tracking and show a fist, an open
+  hand or a peace sign to the camera
+- **Quiz:** "quiz me on capitals" or "quiz me from my notes". Jarvis asks, you answer, and it keeps the score
+- **Drawing game:** "give me something to draw" (Jarvis picks a word and times you while you draw in the air, then
+  scores it), or "guess what I'm drawing"
+- **Outfits:** "put on a crown". Crown, top hat, party hat, Santa hat, cap, glasses, bow tie, headphones or halo, or
+  pick one on the Appearance page
+- **Music:** "play lofi on Spotify" opens Spotify's search and starts the top result. "Pause", "next song", "turn it
+  up" work with whatever is playing (Spotify, a browser tab, Media Player). "Play it on YouTube" uses YouTube instead
+- **Ambient mode** (Routines): after five minutes away from the keyboard, a quiet clock with the date and your next
+  reminder shows at the top of the screen, gone as soon as you're back
+- **Settings backup:** **Back up settings** (General › Help) saves your settings to **Documents › Jarvis backups**,
+  without keys, passwords or your phone pairing. **Restore settings** brings back the newest one
+
 ## Phone link
 
 Message Jarvis from your phone through your own Discord or Telegram bot. Turn on **Phone link** on the panel's General

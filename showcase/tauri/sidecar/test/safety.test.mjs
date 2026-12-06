@@ -81,6 +81,9 @@ cases('open', (t) => checkOpen(t, HOME), [
   ['~/Downloads/x.dmg', BLOCK], ['~/Downloads/setup.msi', BLOCK], ['~/Desktop/Shortcut.lnk', BLOCK], ['~/Desktop/a.hta', BLOCK], ['/bin/zsh', BLOCK], ['/usr/bin/python3', BLOCK], ['~/.ssh', BLOCK], ['../../bin/sh', BLOCK], ['', BLOCK],
   // A Windows Settings page opens (#81); other Windows links still don't.
   ['ms-settings:personalization-background', SAFE], ['ms-windows-store://pdp/?productid=x', BLOCK], ['ms-msdt:/id x', BLOCK], ['search-ms:query=x', BLOCK],
+  // Spotify pages open in the Spotify app (music_control); anything else spotify: doesn't.
+  ['spotify:search:lofi%20beats', SAFE], ['spotify:track:4uLU6hMCjMI75M1A2tKUQC', SAFE], ['spotify:playlist:37i9dQZF1DXcBWIGoYBM5M', SAFE],
+  ['spotify:', BLOCK], ['spotify:login:x', BLOCK], ['spotify:search:a b', BLOCK], ['spotify:search:x&calc', BLOCK], ['spotify:track:x;rm', BLOCK],
 ]);
 
 assert.equal(checkOpen('~/tools/runme', HOME, { executable: true }).level, BLOCK, 'executable files without an extension');

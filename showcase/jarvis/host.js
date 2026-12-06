@@ -637,6 +637,8 @@
     if (m.kind === 'sound') { if (Jarvis.sfx) Jarvis.sfx.enabled = m.on; return; }
     if (m.kind === 'keep_replies') { Jarvis.keepReplies = !!m.on; return; }
     if (m.kind === 'size') { for (const t of Jarvis.tiles ?? []) t.creature.setForm?.(m.size); return; }
+    if (m.kind === 'outfit') { for (const t of Jarvis.tiles ?? []) t.creature.setOutfit?.(m.outfit); return; } // avatar_outfit
+    if (m.kind === 'ambient') { Jarvis.ambient?.handle(m); return; } // the idle clock (ambient.js)
     if (m.kind === 'look') {
       for (const t of Jarvis.tiles ?? []) t.creature.setLook?.(m.look);
       field.setAttribute('aria-label', `Message for ${NAMES[m.look] ?? NAMES.jarvis}`);

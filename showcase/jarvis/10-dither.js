@@ -54,6 +54,9 @@
       const drawn = (l) => (l === 'jarvis' ? Jarvis.jarvis : Jarvis.people?.[l]);
       const pickLook = (l) => (drawn(l) ? l : drawn('jarvis') ? 'jarvis' : 'classic');
       let look = pickLook(typeof location !== 'undefined' ? new URLSearchParams(location.search).get('look') : null);
+      // An outfit drawn on top in the same pixels (avatar_outfit): a hat, glasses, a bow tie, headphones or a halo.
+      const OUTFITS = ['none', 'crown', 'top_hat', 'party_hat', 'santa_hat', 'cap', 'glasses', 'bow_tie', 'headphones', 'halo'];
+      let outfit = 'none';
       const jst = { spin: 0, dt: 0.016 };
       // Each hand springs to its pose in the body's own space (o: its offset from the body), so it moves with the body
       // however fast that goes, and only eases between poses. x, y: where that puts it now.
@@ -118,6 +121,67 @@
           if ((xx * xx) / (rx * rx + 0.5) + (yy * yy) / (ry * ry + 0.5) <= 1) put(cx + xx, cy + yy, lvl);
       };
 
+      // Outfits, in grid cells around the body: s is the body's radius in cells, top its top row.
+      const drawOutfit = (bx, by) => {
+        const s = R / P, cx = Math.round(bx / P), top = Math.round((by - R) / P), hi = L, lo = Math.max(1, L - 3);
+        const row = (x0, x1, y, l) => { for (let x = Math.round(x0); x <= Math.round(x1); x++) put(x, Math.round(y), l); };
+        const fill = (x0, y0, x1, y1, l) => { for (let y = Math.round(y0); y <= Math.round(y1); y++) row(x0, x1, y, l); };
+        const w = Math.max(3, Math.round(s * 0.55)), h = Math.max(2, Math.round(s * 0.4));
+        const ring = (x, y, rx, ry, l, from = 0, to = Math.PI * 2) => {
+          const n = Math.max(16, Math.round((rx + ry) * 4));
+          for (let i = 0; i <= n; i++) { const a = from + ((to - from) * i) / n; put(Math.round(x + Math.cos(a) * rx), Math.round(y + Math.sin(a) * ry), l); }
+        };
+        switch (outfit) {
+          case 'crown':
+            fill(cx - w, top - 1, cx + w, top, hi);
+            for (const k of [-1, 0, 1]) { const x = cx + k * w; fill(x - (k ? 0 : 1), top - 1 - h, x + (k ? 0 : 1), top - 2, hi); put(x, top - 2 - h, lo); }
+            break;
+          case 'top_hat':
+            fill(cx - w * 1.35, top - 1, cx + w * 1.35, top, hi);
+            fill(cx - w * 0.8, top - 1 - h * 2.2, cx + w * 0.8, top - 2, hi);
+            row(cx - w * 0.8, cx + w * 0.8, top - 2, lo);
+            break;
+          case 'party_hat': {
+            const H = Math.round(h * 2.6);
+            for (let i = 0; i <= H; i++) { const half = w * 0.9 * (1 - i / H); row(cx - half, cx + half, top - 1 - i, i % 3 === 1 ? lo : hi); }
+            disc(cx, top - 2 - H, 1, 1, hi);
+            break;
+          }
+          case 'santa_hat': {
+            const H = Math.round(h * 2.2);
+            for (let i = 0; i <= H; i++) { const half = w * (1 - i / H), lean = Math.round((i / H) ** 2 * w * 0.9); row(cx - half + lean, cx + half + lean, top - 2 - i, lo); }
+            fill(cx - w * 1.1, top - 1, cx + w * 1.1, top, hi);
+            disc(cx + Math.round(w * 0.9), top - 3 - H, 1, 1, hi);
+            break;
+          }
+          case 'cap':
+            for (let i = 0; i <= h; i++) { const half = w * Math.sqrt(1 - (i / (h + 1)) ** 2); row(cx - half, cx + half, top - i, hi); }
+            row(cx + w * 0.4, cx + w * 1.8, top, hi); row(cx + w * 0.6, cx + w * 1.7, top + 1, lo);
+            break;
+          case 'glasses': {
+            const cy = Math.round((by - R * 0.12) / P), gap = Math.max(3, Math.round(s * 0.42)), rx = Math.max(2, Math.round(s * 0.24)), ry = Math.max(2, Math.round(s * 0.2));
+            ring(cx - gap, cy, rx, ry, hi); ring(cx + gap, cy, rx, ry, hi);
+            row(cx - gap + rx, cx + gap - rx, cy - 1, hi);
+            break;
+          }
+          case 'bow_tie': {
+            const y = Math.round((by + R * 0.92) / P), t = Math.max(2, Math.round(s * 0.28));
+            for (let d = 1; d <= t; d++) { fill(cx - d, y - d * 0.7, cx - d, y + d * 0.7, hi); fill(cx + d, y - d * 0.7, cx + d, y + d * 0.7, hi); }
+            disc(cx, y, 1, 1, lo);
+            break;
+          }
+          case 'headphones': {
+            const ry = Math.round(s * 1.08), rx = Math.round(s * 1.02), cy = Math.round(by / P);
+            ring(cx, cy, rx, ry, hi, Math.PI * 1.05, Math.PI * 1.95);
+            disc(cx - rx, cy, Math.max(1, Math.round(s * 0.18)), Math.max(2, Math.round(s * 0.3)), hi);
+            disc(cx + rx, cy, Math.max(1, Math.round(s * 0.18)), Math.max(2, Math.round(s * 0.3)), hi);
+            break;
+          }
+          case 'halo':
+            ring(cx, top - Math.max(2, Math.round(h * 0.9)), w, Math.max(1, Math.round(w * 0.28)), hi);
+            break;
+        }
+      };
       const eyesPixel = (cx, cy) => {
         // Smaller minimums for the small form, so its face isn't all eyes.
         const sm = form === 'small';
@@ -593,6 +657,8 @@
         morph,
         get look() { return look; },
         setLook(l) { look = pickLook(l); jst.spin = 0; jst.tail = null; },
+        get outfit() { return outfit; },
+        setOutfit(o) { outfit = OUTFITS.includes(o) ? o : 'none'; },
         resize(env) {
           lastEnv = env;
           const S = Jarvis.unit(env);
@@ -829,6 +895,7 @@
           }
           plug?.gridUnder?.(env);
           drawHands(bx, by);
+          if (outfit !== 'none' && form !== 'cursor') drawOutfit(bx, by);
           mask = null;
           for (const q of parts) {
             const gx = Math.round(q.x / P), gy = Math.round(q.y / P);
