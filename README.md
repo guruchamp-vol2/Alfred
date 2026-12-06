@@ -125,6 +125,29 @@ anywhere in what you say, so it may wake by mistake now and then.
 
 While a live conversation is on, the wake word waits: the conversation listens after every reply by itself.
 
+## Your desk
+
+These live on the panel's **Abilities** page, under **Routines**. Each one is off until you turn it on, and
+everything stays on your computer.
+
+- **Health check:** press **Check everything**, or ask "is everything working?". Jarvis checks sign-in, voice, the
+  microphone, the wake word, the camera, the phone link, the internet, disk space and app control, then says what's
+  wrong and how to fix it
+- **Screen time:** which app was in front, and for how long (app names and minutes only, no window titles or web
+  addresses; time away from the keyboard isn't counted; kept 30 days in `Data/screentime.json`). Ask "what was my
+  screen time today?", "yesterday" or "this week". **Clear screen time** forgets it
+- **Reminders for a moment:** "remind me to log my hours when I open Chrome", "remind me to drink water when I'm back
+  at my desk" (after five minutes away, or when the camera sees you come back). Each one goes off once, out loud and
+  on your phone if the phone link is on
+- **Clipboard history:** the last 50 texts you copied, in memory only, so they're gone when Jarvis quits. Things that
+  look like passwords, keys or tokens are never kept. Ask "what did I copy earlier about the invoice?" or "copy the
+  second one back"
+- **Tidy my Downloads:** loose files go into Pictures, Documents, Videos, Music, Archives, Installers, Code and Other
+  folders. You say yes to the plan first. Nothing is deleted or overwritten, files from the last five minutes and
+  downloads still going stay put, and "undo the tidy" puts everything back. Works on any folder you name
+- **Strict focus:** during a focus block, a distracting window is minimised straight away instead of a nudge
+- **Briefing weather:** with the morning briefing on, set your city and the briefing ends with today's weather
+
 ## Phone link
 
 Message Jarvis from your phone through your own Discord or Telegram bot. Turn on **Phone link** on the panel's General

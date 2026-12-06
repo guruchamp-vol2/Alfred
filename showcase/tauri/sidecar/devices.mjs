@@ -213,6 +213,93 @@ export function createAlerts({ sense, notify, now = () => Date.now(), log = () =
   };
 }
 
+// ---------------------------------------------------------------- the front window, idle time
+const USER32 = 'Add-Type -Name U -Namespace W -MemberDefinition \'[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c); [StructLayout(LayoutKind.Sequential)] public struct L { public uint s; public uint t; } [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref L l);\'';
+/** Minimises the window in front (strict focus mode). */
+export async function minimizeFront({ platform = process.platform, run = runProgram } = {}) {
+  if (platform === 'win32') return run('powershell.exe', [...PS, `${USER32}; [void][W.U]::ShowWindow([W.U]::GetForegroundWindow(), 6)`]);
+  if (platform === 'darwin') return run('osascript', ['-e', 'tell application "System Events" to set visible of first application process whose frontmost is true to false']);
+  return { ok: false, error: 'not here yet' };
+}
+/** Seconds since the last key press or mouse move (Windows), or null. */
+export async function idleSeconds({ platform = process.platform, run = runProgram } = {}) {
+  if (platform === 'win32') {
+    const r = await run('powershell.exe', [...PS, `${USER32}; $l = New-Object W.U+L; $l.s = 8; [void][W.U]::GetLastInputInfo([ref]$l); [int](([Environment]::TickCount - $l.t) / 1000)`]);
+    const n = Number(String(r.out).trim());
+    return r.ok && Number.isFinite(n) && n >= 0 ? n : null;
+  }
+  if (platform === 'darwin') {
+    const r = await run('sh', ['-c', "ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF/1000000000); exit}'"]);
+    const n = Number(String(r.out).trim());
+    return r.ok && Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- clipboard history
+export const CLIP_KEEP = 50;
+/** Text that looks like a password, key or token: never kept in the history. */
+export function looksSecret(t) {
+  const s = String(t ?? '').trim();
+  if (!s || s.length > CLIP_MAX) return true;
+  if (/^(sk|pk|rk|ghp|gho|xox[abp]|AKIA|AIza)[-_A-Za-z0-9]{10,}$/.test(s)) return true; // API keys
+  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(s)) return true;
+  if (/^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(s)) return true; // a JWT
+  // One "word" of 12 to 128 characters mixing cases, digits and symbols: a password or a token.
+  // Web addresses, email addresses and file paths (C:\..., /..., ~/...) aren't.
+  const plain = /^https?:\/\//i.test(s) || /^[\w.+-]+@[\w-]+\.[\w.]+$/.test(s) || /^([A-Za-z]:)?[\\/~]/.test(s);
+  if (!/\s/.test(s) && s.length >= 12 && s.length <= 128 && !plain) {
+    const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(s)).length;
+    if (kinds >= 3) return true;
+  }
+  return false;
+}
+/**
+ * The clipboard's last CLIP_KEEP texts, in memory only (never written to disk), newest first; secrets skipped.
+ * read(): the clipboard now (clipGet). Polls every `every` ms while on.
+ */
+export function createClipHistory({ read = () => clipGet(), every = 2000, now = () => Date.now(), setIntervalImpl = setInterval, clearIntervalImpl = clearInterval } = {}) {
+  let items = [], timer = null, last = null, busy = false;
+  const take = (t) => {
+    if (t == null || t === last) return;
+    last = t;
+    if (looksSecret(t)) return;
+    items = [{ text: t, at: now() }, ...items.filter((x) => x.text !== t)].slice(0, CLIP_KEEP);
+  };
+  return {
+    on: () => !!timer,
+    start() {
+      if (timer) return;
+      timer = setIntervalImpl(async () => { if (busy) return; busy = true; try { take(await read()); } catch { /* clipboard busy */ } finally { busy = false; } }, every);
+      timer?.unref?.();
+    },
+    stop() { clearIntervalImpl(timer); timer = null; items = []; last = null; },
+    take, // for tests
+    list: (query = '', n = 10) => {
+      const q = String(query).toLowerCase();
+      return items.filter((x) => !q || x.text.toLowerCase().includes(q)).slice(0, Math.max(1, Math.min(CLIP_KEEP, n)));
+    },
+    clear() { items = []; },
+  };
+}
+
+/** Windows: one PowerShell process that prints the clipboard's text (base64, one line) each time it changes, so the
+ *  history doesn't start a new process every few seconds. onText(text). Returns { stop }. */
+export function watchClipboard(onText, { spawnImpl = spawn } = {}) {
+  const loop = '$p = $null; while ($true) { try { $t = Get-Clipboard -Raw -ErrorAction Stop } catch { $t = $null }; if ($t -ne $null -and $t -ne $p) { $p = $t; [Console]::Out.WriteLine([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$t))); [Console]::Out.Flush() }; Start-Sleep -Milliseconds 1500 }';
+  const child = spawnImpl('powershell.exe', [...PS, loop], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  let buf = '';
+  child.stdout?.on('data', (d) => {
+    buf += String(d);
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (line) { try { onText(Buffer.from(line, 'base64').toString('utf8')); } catch { /* bad line */ } }
+    }
+  });
+  return { stop() { try { child.kill(); } catch { /* gone */ } } };
+}
+
 /** Notices the computer waking: a timer that should tick every `every` ms finds a much longer gap. */
 export function createWakeWatch({ onWake, every = 30_000, now = () => Date.now(), setIntervalImpl = setInterval }) {
   let last = now();

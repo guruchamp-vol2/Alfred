@@ -53,6 +53,11 @@ import { createAir, saveDrawing } from './air.mjs';
 import { AWAY_ACTIONS, BREAK_MINUTES, createPresence, presenceSettings } from './presence.mjs';
 import { media } from './media.mjs';
 import { PIN_RE, pinHash } from './phone.mjs';
+import { SAMPLE_MS, createScreenTime, createTriggers } from './habits.mjs';
+import { healthSay, healthText, runHealth } from './health.mjs';
+import { applyTidy, planText, planTidy, undoTidy } from './tidy.mjs';
+import { createClipHistory, idleSeconds, minimizeFront, watchClipboard } from './devices.mjs';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { battery, clipGet, clipSet, createAlerts, createKeepAwake, createWakeWatch, downloads, power, runProgram, running as runningApps, wakeCards, wakeText } from './devices.mjs';
 import { APP_NAMES, PHONE_APPS, createPhone, discordInvite, discordTransport, phoneBrief, phoneSecret, readForPhone, saveUnique, telegramTransport } from './phone.mjs';
 import { handoffNote } from './quote.mjs';
@@ -144,6 +149,10 @@ const DEFAULT_LOOK = 'jarvis';
 const DEFAULTS = {
   provider: null, model: null, sound: true, allowActions: false, skipAllow: false, voice: true,
   camera: false, // look_through_camera may take a photo (camera.mjs); off until the user turns it on (General page)
+  screenTime: false, // which app is in front and for how long (habits.mjs): app names and minutes only, on this computer
+  clipHistory: false, // the last 50 copied texts, in memory only (devices.mjs)
+  focusStrict: false, // focus mode minimises a distracting window instead of only nudging
+  briefCity: '', // the morning briefing's weather
   phoneFull: false, // full control from the phone (screen, apps, power), approved with a PIN; needs phonePinSet
   phoneHello: true, // message the phone when the computer starts or wakes
   phone: false, // the phone link (phone.mjs): a paired chat's messages start background agents; off until set up
@@ -764,6 +773,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   camera: { on: () => !!config.camera, shot: () => camera.shot(), memory: () => !!config.camera && !!config.cameraMemory, sightings },
   air: { on: airOn, run: (a) => air.run(a) },
   phone: { sendFile: (p, c) => phone.sendFile(p, c), alert: (k, v) => alerts.add(k, v), notify: (t) => phone.notify(t) },
+  desk: { health: () => deskKit.health(), screenTime: { on: () => deskKit.screenTime.on(), report: (r) => deskKit.screenTime.report(r) }, triggers: { add: (t) => deskKit.triggers.add(t), list: () => deskKit.triggers.list(), cancel: (id) => deskKit.triggers.cancel(id) }, clip: { on: () => deskKit.clip.on(), list: (q, n) => deskKit.clip.list(q, n), copy: (t) => deskKit.clip.copy(t) }, tidy: { downloads: () => deskKit.tidy.downloads(), plan: (d) => deskKit.tidy.plan(d), text: (m) => deskKit.tidy.text(m), apply: (d, m) => deskKit.tidy.apply(d, m), undo: (d) => deskKit.tidy.undo(d) } },
   // web_search's side search runs on the chat's own Anthropic sign-in; other providers use the keyless engines.
   sideSearch: async () => {
     if (config.provider !== 'anthropic') return null;
@@ -895,6 +905,98 @@ async function phoneKey(key) {
   } catch (e) { say(`That ${name} bot token didn't work: ${e.message}`, 'concerned'); }
   panel();
 }
+// ---------- the desk (batch 2): screen time, reminders for a moment, clipboard history, tidying, the health check ----------
+const screenTime = createScreenTime({ file: path.join(DATA_DIR, 'screentime.json') });
+const triggers = createTriggers({
+  file: path.join(DATA_DIR, 'triggers.json'),
+  fire: async (t) => { logLine('trigger_fired', { kind: t.kind }); say(`Reminder: ${t.text}`, 'happy'); phone.notify(`⏰ Reminder: ${t.text}`).catch(() => {}); },
+});
+let lastSample = Date.now();
+setInterval(async () => {
+  const t = Date.now(), dt = Math.min(60, (t - lastSample) / 1000);
+  lastSample = t;
+  try {
+    const need = await triggers.needs();
+    const idle = config.screenTime || need.back ? await idleSeconds().catch(() => null) : null;
+    if (need.back) await triggers.idle(idle);
+    if (!config.screenTime && !need.app) return;
+    const f = await frontData().catch(() => null);
+    if (need.app && f?.app) await triggers.front(f.app);
+    if (config.screenTime && f?.app && (idle == null || idle < 300)) await screenTime.add(f.app, dt);
+  } catch (e) { logLine('desk_error', { error: String(e?.message ?? e).slice(0, 120) }); }
+}, SAMPLE_MS).unref?.();
+setInterval(() => screenTime.save(), 5 * 60_000).unref?.();
+const clipHistory = createClipHistory();
+let clipWatch = null;
+function clipSync() {
+  const want = !!config.clipHistory;
+  if (process.platform === 'win32') {
+    if (want && !clipWatch) clipWatch = watchClipboard((t) => clipHistory.take(t));
+    if (!want && clipWatch) { clipWatch.stop(); clipWatch = null; clipHistory.clear(); }
+  } else if (want) clipHistory.start(); else clipHistory.stop();
+}
+setTimeout(clipSync, 4000).unref?.();
+// The overlay answers a few questions only it can (the camera and mic list, for the health check).
+const pageWaits = new Map();
+let pageN = 0;
+function askPage(kind, ms = 4000) {
+  const id = `pg${++pageN}`;
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { pageWaits.delete(id); resolve(null); }, ms);
+    pageWaits.set(id, (m) => { clearTimeout(t); pageWaits.delete(id); resolve(m); });
+    ui({ kind, id });
+  });
+}
+function voiceLogTail() {
+  try { return readFileSync(path.join(LOG_DIR, 'sidekick-voice.log'), 'utf8').split(/\r?\n/).slice(-80); } catch { return []; }
+}
+async function healthCheck() {
+  const probes = [
+    { name: 'Sign-in', run: () => ([...signedIn.values()].some(Boolean) ? { ok: true, detail: 'signed in to a model' } : { ok: false, detail: 'no model signed in', fix: 'Sign in on the Model page.' }) },
+    { name: 'Voice', run: () => (!VOICE_OK ? { ok: null, detail: 'not on this computer' } : !config.voice ? { ok: null, detail: 'off' }
+      : voiceReady() ? { ok: true, detail: 'on, speech model ready' } : { ok: false, detail: `speech model ${voiceModel.status}`, fix: 'Let the voice model finish downloading (Listening page).' }) },
+    { name: 'Microphone', run: () => {
+      if (!VOICE_OK || !config.voice) return { ok: null, detail: 'voice is off' };
+      const tail = voiceLogTail().reverse();
+      const bad = tail.findIndex((l) => /couldn't open the mic|audio stream:|no_input|blocked/i.test(l)), good = tail.findIndex((l) => /microphone on|wake: listening/.test(l));
+      if (good >= 0 && (bad < 0 || good < bad)) return { ok: true, detail: `working${config.micBoost ? `, boost +${config.micBoost} dB` : ''}` };
+      if (bad >= 0) return { ok: false, detail: tail[bad].replace(/^\[voice\]\s*/, '').slice(0, 120), fix: 'Check the mic in Windows Settings > Privacy > Microphone, and the mic picked on the Listening page.' };
+      return { ok: null, detail: 'not used yet' };
+    } },
+    { name: 'Wake word', run: () => (!WAKE_OK ? { ok: null, detail: 'not on this computer' } : config.wakeWord ? { ok: true, detail: `on, sensitivity ${wakeSens()}${live.on ? ' (waiting: live conversation)' : ''}` } : { ok: null, detail: 'off' }) },
+    { name: 'Camera', run: async () => {
+      if (!config.camera) return { ok: null, detail: 'off' };
+      const r = await askPage('health_page');
+      if (!r) return { ok: false, detail: 'the overlay did not answer', fix: 'Restart Jarvis.' };
+      return r.cams > 0 ? { ok: true, detail: `${r.cams} camera${r.cams === 1 ? '' : 's'} found` } : { ok: false, detail: 'no camera found', fix: 'Plug one in, or allow camera access in Windows Settings > Privacy > Camera.' };
+    } },
+    { name: 'Phone link', run: () => {
+      if (!config.phone) return { ok: null, detail: 'off' };
+      const st = phone.state();
+      if (st.error) return { ok: false, detail: st.error, fix: 'Check the bot token (General page, Phone link).' };
+      if (!st.paired) return { ok: false, detail: 'not paired', fix: 'Get a code on the General page and send it to your bot.' };
+      return { ok: true, detail: `paired with ${st.pairedName || 'your phone'}${phoneFull() ? ', full control on' : ''}` };
+    } },
+    { name: 'Internet', run: async () => { await dnsLookup('api.anthropic.com'); return { ok: true, detail: 'online' }; } },
+    { name: 'Disk space', run: async () => {
+      const st = await fs.statfs(DATA_DIR);
+      const gb = (Number(st.bavail) * Number(st.bsize)) / 2 ** 30;
+      return gb < 2 ? { ok: false, detail: `${gb.toFixed(1)} GB free`, fix: 'Free up some space.' } : { ok: true, detail: `${gb.toFixed(0)} GB free` };
+    } },
+    { name: 'App control', run: () => (HANDS_OK ? { ok: true, detail: 'helper found' } : { ok: null, detail: 'not on this computer' }) },
+    { name: 'Battery', run: async () => { const b = await battery(); return b ? { ok: b.percent > 10 || b.charging ? true : false, detail: `${b.percent}%${b.charging ? ', charging' : ''}`, fix: b.percent <= 10 && !b.charging ? 'Plug it in.' : '' } : { ok: null, detail: 'no battery' }; } },
+  ];
+  const results = await runHealth(probes);
+  logLine('health', { bad: results.filter((r) => r.ok === false).map((r) => r.name) });
+  return results;
+}
+const deskKit = {
+  health: async () => healthText(await healthCheck()),
+  screenTime: { on: () => !!config.screenTime, report: (r) => screenTime.report(r) },
+  triggers: { add: (t) => triggers.add(t), list: () => triggers.list(), cancel: (id) => triggers.cancel(id) },
+  clip: { on: () => !!config.clipHistory, list: (q, n) => clipHistory.list(q, n), copy: (t) => clipSet(t) },
+  tidy: { downloads: () => downloadsDir(HOME), plan: (d) => planTidy(d), text: planText, apply: (d, m) => applyTidy(d, m, { home: HOME, readOnly: rawDirs() }), undo: (d) => undoTidy(d) },
+};
 // Booting up: when Jarvis starts (Open at Login starts it with the computer) and when the computer wakes, the phone hears.
 const hello = (text, wait) => { if (config.phone && config.phoneHello !== false) setTimeout(() => phone.notify(text).catch(() => {}), wait).unref?.(); };
 if (config.phone) setTimeout(() => phone.start().then((ok) => { if (ok) hello("💻 Your computer is on and I'm ready. Send help to see what I can do.", 5000); }).catch((e) => console.error('phone', e)), 3000).unref?.();
@@ -1810,7 +1912,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const soon = frontSoon; frontSoon = null;
     frontNow = await frontWithin(soon && Date.now() - soon.at < 8000 ? soon.p : whereNow());
     // The first spoken request of the day carries the morning briefing (brief.mjs).
-    const brief = intro ? null : briefNote({ on: !!config.morningBrief, lastDay: config.briefDay, byVoice, todoist: !!config.briefTodoist, canRead: HANDS_OK, name: userName });
+    const brief = intro ? null : briefNote({ on: !!config.morningBrief, lastDay: config.briefDay, byVoice, todoist: !!config.briefTodoist, canRead: HANDS_OK, name: userName, city: config.briefCity || '' });
     if (brief) { config.briefDay = brief.day; saveConfig(); logLine('brief', { todoist: !!config.briefTodoist && HANDS_OK }); }
     const onScreen = [takeQuizNote(), ink.listNote()].filter(Boolean).join(' '); // a quiz's score, lists changed on their cards
     // They spoke first: untold news rides along with their message, so it's never announced separately afterwards.
@@ -2408,7 +2510,12 @@ async function focusTick() {
     return;
   }
   // A nudge waits while a conversation is going on; the next look decides again.
-  if (r.nudge && nudgeNow({ busy, queued, saidPending, voice: voiceBusy, onboarding, loggingIn })) {
+  if (r.nudge && config.focusStrict) {
+    // Strict: the distracting window goes away at once (minimised, nothing closed), with a short line.
+    logLine('focus', { strict: true });
+    minimizeFront().catch(() => {});
+    if (nudgeNow({ busy, queued, saidPending, voice: voiceBusy, onboarding, loggingIn })) say(`Back to it! I put ${r.nudge} away for now.`, 'happy');
+  } else if (r.nudge && nudgeNow({ busy, queued, saidPending, voice: voiceBusy, onboarding, loggingIn })) {
     logLine('focus', { nudge: true });
     const left = Math.max(1, Math.round((b.until - Date.now()) / 60_000));
     enqueue(`(System, not ${userName}: they're in a focus block${b.task ? ` on ${b.task}` : ''} with ${left} min left, but have been on ${r.nudge} for a bit. Nudge them back playfully in one short sentence, in character: teasing, never scolding. Start with the [remind] tag.)`);
@@ -2689,7 +2796,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state() }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state() }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -3099,6 +3206,17 @@ async function onMenu(id, via) {
     config.phone = !config.phone; saveConfig(); menu();
     if (!config.phone) { phone.stop(); say("Phone link's off. I won't read messages from your phone.", 'happy'); }
     else if (config.phoneBot) phone.start().then(() => { if (!phone.state().paired) phone.newCode(); }).catch((e) => console.error('phone', e));
+  } else if (id === 'screentime') {
+    config.screenTime = !config.screenTime; saveConfig(); panel();
+  } else if (id === 'screentimeclear') {
+    screenTime.clear().then(() => say('Screen time cleared.', 'happy'));
+  } else if (id === 'cliphistory') {
+    config.clipHistory = !config.clipHistory; saveConfig(); clipSync(); panel();
+  } else if (id === 'focusstrict') {
+    config.focusStrict = !config.focusStrict; saveConfig(); panel();
+  } else if (id === 'healthcheck') {
+    say('Checking everything…', 'thinking');
+    healthCheck().then((r) => { say(healthSay(r), r.some((x) => x.ok === false) ? 'concerned' : 'happy'); panelNote(healthText(r), r.some((x) => x.ok === false)); }).catch((e) => say(`The check failed: ${e.message}`, 'concerned'));
   } else if (id === 'phonefull') {
     if (!config.phonePinSet) { say('Set a PIN first (Full control, Set PIN).', 'concerned'); panel(); return; }
     config.phoneFull = !config.phoneFull; saveConfig(); panel();
@@ -3435,6 +3553,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if (m.type === 'panel_fishvoice' && typeof m.id === 'string') setFishVoice(m.id.slice(0, 300));
   else if (m.type === 'panel_phonekey' && typeof m.key === 'string') phoneKey(m.key.slice(0, 200));
+  else if (m.type === 'panel_briefcity' && typeof m.city === 'string') { config.briefCity = m.city.replace(/[^\p{L}\p{N} ,.'-]/gu, '').trim().slice(0, 60); saveConfig(); panel(); }
   else if (m.type === 'panel_phonepin' && typeof m.pin === 'string') {
     const pin = m.pin.trim();
     if (!PIN_RE.test(pin)) say('A phone PIN is 4 to 8 digits.', 'concerned');
@@ -3515,6 +3634,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'air_state') { const why = air.onState(m); if (why) say(why, 'concerned'); panel(); }
   else if (m.type === 'air_shapes') air.onShapes(m);
   else if (m.type === 'audio_wav') audioWaits.get(m.id)?.(m);
+  else if (m.type === 'health_page') pageWaits.get(m.id)?.(m);
+  else if (m.type === 'presence' && m.event === 'back') { triggers.back().catch(() => {}); presence.event(m).catch((e) => console.error('presence', e)); }
   else if (m.type === 'presence') presence.event(m).then(() => { if (m.event === 'error') panel(); }).catch((e) => console.error('presence', e));
   else if (m.type === 'quiz_done') onQuizDone(String(m.part), Array.isArray(m.picks) ? m.picks.slice(0, 12).map((v) => (Number.isInteger(v) ? v : -1)) : []);
   else if (m.type === 'ink_cleared') { inkGone = true; ink.cleared(); endShowcase('gone'); }

@@ -613,6 +613,8 @@
     if (m.kind === 'camera_snap') { snapCamera(m); return; } // never queued: the sidecar is waiting for it
     if (m.kind === 'air' || m.kind === 'air_do') { Jarvis.air?.handle(m); return; } // hand tracking (air.js)
     if (m.kind === 'presence') { Jarvis.presence?.handle(m); return; } // watching while they work (presence.js)
+    // The health check: how many cameras and mics this page can see (names aren't sent).
+    if (m.kind === 'health_page') { (navigator.mediaDevices?.enumerateDevices?.() ?? Promise.resolve([])).then((ds) => send({ type: 'health_page', id: m.id, cams: ds.filter((d) => d.kind === 'videoinput').length, mics: ds.filter((d) => d.kind === 'audioinput').length })).catch(() => send({ type: 'health_page', id: m.id, cams: 0, mics: 0 })); return; }
     if (m.kind === 'decode_audio') { Jarvis.decodeAudio?.handle(m); return; } // a voice message from the phone (decode.js)
     if (held) { held.q.push(m); return; }
     if (m.kind === 'notch') { if (Jarvis.notch) { Jarvis.notch.enabled = !!m.on; if (m.style) Jarvis.notch.style = m.style; if (!m.on) Jarvis.notch.close(); else sendJarvisAway(); } return; }

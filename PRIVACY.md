@@ -115,10 +115,17 @@ and stays on your computer:
 | `Data/logs/`             | activity logs: tool names, timings, errors and short snippets of tool results (such as a line of window or page text); text you type into apps or files is reduced to its length; kept 7 days. The app's own logs (`sidekick.log`, `sidekick-voice.log`, `sidekick-guide.log`) are here too |
 | `Data/usage.jsonl`       | token counts and timings only, never content                                       |
 | `Data/jobs.json`         | your scheduled jobs (never synced to another computer)                             |
+| `Data/screentime.json`   | screen time, if you turn it on: app names and seconds per day, kept 30 days         |
+| `Data/triggers.json`     | reminders waiting for a moment ("when I open Chrome"), until they go off           |
 | `Data/mcp.json`          | your connections; their keys and tokens are kept with your other keys, not here   |
 | `Data/models/`           | the speech model, on Linux (on Windows it's in `%LOCALAPPDATA%\Jarvis\models`)    |
 | `Skills/`                | the skills Jarvis learned or you installed, one folder each with its `SKILL.md`   |
 | `Agents/`                | what background agents made                                                         |
+
+**Clipboard history** (off until you turn it on) is kept in memory only: never written to disk, never sent
+anywhere unless you ask Jarvis about it, and gone when you turn it off or quit. Text that looks like a password,
+key or token is skipped. **Tidy** writes a `Jarvis tidy log.json` in the tidied folder so undo knows where each
+file came from.
 
 Your AI sign-ins are in `~/.gg/auth.json` (on Windows, `%USERPROFILE%\.gg\auth.json`), shared with GG Coder.
 

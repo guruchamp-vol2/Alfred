@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
 import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, riskyKind } from './safety.mjs';
 import { CAMERA_OFF, CAMERA_PURPOSES, MEMORY_OFF, ago, cameraNote } from './camera.mjs';
+import { TRIGGER_KINDS } from './habits.mjs';
 import { AIR_ACTIONS, AIR_COLORS, AIR_MODES, AIR_OFF, AIR_SOLIDS, AIR_WIDTHS } from './air.mjs';
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson, wholeLines } from './draw.mjs';
 import { plain } from './intro.mjs';
@@ -341,7 +342,7 @@ export function oneYesNoAtATime(ask) {
 
 // Shown when a step needs the real mouse or keyboard (the hands helper waits for the user to let go first).
 export const BORROW_NOTE = 'Hands off the mouse and keyboard for a second. I need them.';
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null }) {
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -1203,6 +1204,72 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
         if (!phone?.alert) throw new Error('The phone link is not set up. Tell them to turn it on on the General page.');
         if (kind === 'message') return (await phone.notify(String(value ?? ''))) ? 'Sent to their phone.' : 'The phone link is off or not paired.';
         return phone.alert(kind, value);
+      },
+    },
+    {
+      name: 'health_check',
+      description: `Check every part of Jarvis (sign-in, voice and mic, camera, phone link, internet, disk, helpers) when ${userName} asks if everything works, or something seems broken. Returns what's wrong and how to fix it; tell them the problems first, briefly.`,
+      parameters: z.object({}),
+      execute: async () => (desk?.health ? desk.health() : 'The health check is not available here.'),
+    },
+    {
+      name: 'screen_time',
+      description: 'How long each app was in front on this computer (kept on this computer, app names only): range today, yesterday or week. Needs Screen time turned on (Routines, on the Abilities page).',
+      parameters: z.object({ range: z.enum(['today', 'yesterday', 'week']).optional() }),
+      execute: async ({ range }) => {
+        if (!desk?.screenTime) return 'Screen time is not available here.';
+        if (!desk.screenTime.on()) return 'Screen time is off. Tell them to turn it on under Routines on the Abilities page (it keeps app names and minutes only, on this computer).';
+        return desk.screenTime.report(range ?? 'today');
+      },
+    },
+    {
+      name: 'remind_when',
+      description: `A reminder for a moment instead of a time: when: open_app ("remind me to log my hours when I open Chrome": app Chrome) or back_at_desk ("when I get back to my desk", after 5 minutes away). action add (text, when, app), list, or cancel (id). For a time, use remember_commitment instead.`,
+      parameters: z.object({ action: z.enum(['add', 'list', 'cancel']), text: z.string().max(200).optional(), when: z.enum(TRIGGER_KINDS).optional(), app: z.string().max(60).optional(), id: z.number().int().optional() }),
+      execute: async ({ action, text, when, app, id }) => {
+        if (!desk?.triggers) return 'These reminders are not available here.';
+        if (action === 'list') { const l = await desk.triggers.list(); return l.length ? l.join('\n') : 'None waiting.'; }
+        if (action === 'cancel') return (await desk.triggers.cancel(id)) ? `Cancelled #${id}.` : `There's no #${id}.`;
+        return desk.triggers.add({ text, kind: when, app });
+      },
+    },
+    {
+      name: 'clipboard_history',
+      description: 'What was copied lately (the last 50 texts, kept in memory on this computer only; passwords and keys are never kept). action list (n, query to search) or copy (index from list: puts that one back on the clipboard). Needs Clipboard history turned on (Routines, on the Abilities page).',
+      parameters: z.object({ action: z.enum(['list', 'copy']), query: z.string().max(100).optional(), n: z.number().int().optional(), index: z.number().int().optional() }),
+      execute: async ({ action, query, n, index }) => {
+        if (!desk?.clip) return 'Clipboard history is not available here.';
+        if (!desk.clip.on()) return 'Clipboard history is off. Tell them to turn it on under Routines on the Abilities page.';
+        const items = desk.clip.list(query ?? '', action === 'copy' ? 50 : n ?? 10);
+        if (action === 'copy') {
+          const it = items[(index ?? 1) - 1];
+          if (!it) return `There's no item ${index}. List them first.`;
+          await desk.clip.copy(it.text);
+          return `Put item ${index} back on the clipboard: "${it.text.slice(0, 80)}${it.text.length > 80 ? '…' : ''}"`;
+        }
+        if (!items.length) return query ? `Nothing copied lately matches "${query}".` : 'Nothing copied yet since it was turned on.';
+        return items.map((x, i) => `${i + 1}. ${x.text.replace(/\s+/g, ' ').slice(0, 160)}${x.text.length > 160 ? '…' : ''}`).join('\n');
+      },
+    },
+    {
+      name: 'tidy_folder',
+      description: 'Tidy a folder (their Downloads unless they name another): loose files go into Pictures, Documents, Videos, Music, Archives, Installers, Code and Other folders inside it. Nothing is deleted or overwritten, they say yes once to the plan, and undo puts it all back. action tidy or undo; folder optional.',
+      parameters: z.object({ action: z.enum(['tidy', 'undo']).optional(), folder: z.string().optional() }), executionMode: 'sequential',
+      execute: async ({ action, folder }, ctx) => {
+        if (!allowActions()) throw new Error(actionsOff);
+        if (!desk?.tidy) return 'Tidying is not available here.';
+        const dir = expand(folder ? at(folder) : desk.tidy.downloads());
+        allowed(checkRead(dir, HOME));
+        if (action === 'undo') {
+          const r = await desk.tidy.undo(dir);
+          return r.none ? 'There is no tidy to undo in that folder.' : `Put ${r.back} file${r.back === 1 ? '' : 's'} back.${r.skipped.length ? ` Left ${r.skipped.length} where they are (moved or renamed since).` : ''}`;
+        }
+        const moves = await desk.tidy.plan(dir);
+        if (!moves.length) return `${dir} is already tidy (files from the last 5 minutes are left alone).`;
+        const what = desk.tidy.text(moves);
+        if (!(await confirm(`Tidy ${path.basename(dir)}? ${what}. Nothing is deleted, and it can be undone.`, ctx))) throw new Error(`${userName} said no, so nothing moved.`);
+        const r = await desk.tidy.apply(dir, moves);
+        return `Tidied ${dir}: moved ${r.moved} (${what}).${r.skipped.length ? ` Skipped ${r.skipped.length}: ${r.skipped.slice(0, 5).join(', ')}.` : ''} Say "undo the tidy" to put it back.`;
       },
     },
     {
