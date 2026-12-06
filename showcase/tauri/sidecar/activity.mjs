@@ -25,6 +25,12 @@ export function describe(name, args = {}) {
     case 'camera_memory': { const t = String(args.thing ?? 'it').slice(0, 40); return args.seen_where ? [`Noting where ${t} is`, `Noted where ${t} is`] : [`Remembering where ${t} was`, `Remembered where ${t} was`]; }
     case 'hand_tracking': { const a = String(args.action ?? ''); const m = { start: ['Starting hand tracking', 'Started hand tracking'], stop: ['Stopping hand tracking', 'Stopped hand tracking'], tidy: ['Cleaning up your drawing', 'Cleaned up your drawing'], describe: ['Looking at your drawing', 'Looked at your drawing'], save: ['Saving your drawing', 'Saved your drawing'], add: [`Adding a ${String(args.shape ?? 'shape').slice(0, 12)}`, `Added a ${String(args.shape ?? 'shape').slice(0, 12)}`], make3d: ['Turning your drawing 3D', 'Turned your drawing 3D'] }[a]; return m ?? ['Changing your drawing', 'Changed your drawing']; }
     case 'health_check': return ['Checking everything', 'Checked everything'];
+    case 'set_wake_word': return ['Changing the wake word', 'Changed the wake word'];
+    case 'misheard_words': return args.action === 'list' ? ['Checking misheard words', 'Checked misheard words'] : ['Fixing a misheard word', 'Fixed a misheard word'];
+    case 'whisper_mode': return [args.mode === 'off' ? 'Speaking up again' : 'Whispering', args.mode === 'off' ? 'Speaking up again' : 'Whisper mode on'];
+    case 'translate_mode': return [/^off$/i.test(args.to ?? '') ? 'Stopping translation' : `Translating into ${short(String(args.to ?? ''))}`, /^off$/i.test(args.to ?? '') ? 'Stopped translating' : 'Translation on'];
+    case 'meeting_notes': return args.action === 'start' ? ['Starting meeting notes', 'Recording the meeting'] : args.action === 'stop' ? ['Stopping meeting notes', 'Saved the meeting notes'] : args.action === 'summary' ? ['Saving the summary', 'Saved the summary'] : ['Checking the meeting notes', 'Checked the meeting notes'];
+    case 'gesture_shortcuts': return args.action === 'list' ? ['Checking your gestures', 'Checked your gestures'] : ['Setting a gesture', 'Set a gesture'];
     case 'screen_time': return ['Looking at your screen time', 'Looked at your screen time'];
     case 'remind_when': return args.action === 'add' ? ['Setting a reminder', 'Set a reminder'] : ['Looking at your reminders', 'Looked at your reminders'];
     case 'clipboard_history': return args.action === 'copy' ? ['Copying it back', 'Copied it back'] : ['Looking at what you copied', 'Looked at what you copied'];

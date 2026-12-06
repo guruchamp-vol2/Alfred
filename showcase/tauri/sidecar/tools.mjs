@@ -342,7 +342,7 @@ export function oneYesNoAtATime(ask) {
 
 // Shown when a step needs the real mouse or keyboard (the hands helper waits for the user to let go first).
 export const BORROW_NOTE = 'Hands off the mouse and keyboard for a second. I need them.';
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null }) {
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -1226,6 +1226,62 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
         if (!phone?.alert) throw new Error('The phone link is not set up. Tell them to turn it on on the General page.');
         if (kind === 'message') return (await phone.notify(String(value ?? ''))) ? 'Sent to their phone.' : 'The phone link is off or not paired.';
         return phone.alert(kind, value);
+      },
+    },
+    {
+      name: 'set_wake_word',
+      description: 'Change the wake word\'s name: "Hey <name>" instead of "Hey Jarvis" ("call yourself Friday", "change the wake word to Nova"). One word of 4 to 20 letters; "Jarvis" puts it back. Your own name and look stay the same.',
+      parameters: z.object({ name: z.string().max(40) }),
+      execute: async ({ name }) => (kit?.wakeWord ? kit.wakeWord(name) : 'The wake word can\'t be changed here.'),
+    },
+    {
+      name: 'misheard_words',
+      description: 'Words the speech recognition keeps getting wrong when they talk ("you keep hearing Travis when I say Jarvis", "it writes Claude as cloud"): add (heard: what it writes, meant: what they said) and it is fixed in everything they say from then on, list, or remove (heard). Whole words, any case.',
+      parameters: z.object({ action: z.enum(['add', 'list', 'remove']), heard: z.string().max(60).optional(), meant: z.string().max(60).optional() }),
+      execute: async ({ action, heard, meant }) => {
+        if (!kit?.fixes) return 'Not available here.';
+        if (action === 'add') return kit.fixes.add(heard, meant);
+        if (action === 'remove') return (await kit.fixes.remove(heard)) ? `Removed "${heard}".` : `"${heard}" isn't on the list.`;
+        const l = await kit.fixes.list();
+        return l.length ? l.map((f) => `"${f.heard}" → "${f.meant}"`).join('\n') : 'No words on the list yet.';
+      },
+    },
+    {
+      name: 'whisper_mode',
+      description: 'Whisper mode: replies are spoken at a third of the volume and kept short and calm. mode on (always), night (10 pm to 7 am) or off. For "whisper", "be quiet, the baby is asleep", "night mode".',
+      parameters: z.object({ mode: z.enum(['off', 'on', 'night']) }),
+      execute: async ({ mode }) => {
+        if (!kit?.whisper) return 'Not available here.';
+        kit.whisper.set(mode);
+        return mode === 'off' ? 'Whisper mode is off: back to the normal volume.' : mode === 'night' ? 'Whisper mode is on at night, from 10 pm to 7 am.' : 'Whisper mode is on.';
+      },
+    },
+    {
+      name: 'translate_mode',
+      description: 'Translation mode: from now on, everything they say is translated into the language `to` and spoken (and what someone says in that language is translated back). to: a language name ("Spanish", "Japanese"), or "off" to stop. For "translate everything I say into French", "be my interpreter". For one sentence, just translate it instead.',
+      parameters: z.object({ to: z.string().max(30) }),
+      execute: async ({ to }) => {
+        if (!kit?.translate) return 'Not available here.';
+        const lang = kit.translate.set(to);
+        return lang ? `Translation mode is on: into ${lang}. Translate what they say next; it stays on until they say stop.` : 'Translation mode is off.';
+      },
+    },
+    {
+      name: 'meeting_notes',
+      description: 'Meeting notes: records the microphone and writes out what is said, on this computer, into a markdown file (their notes folder\'s Meetings folder, or Documents, Jarvis meetings). action start (title optional), status, stop (returns the transcript: then sum it up for them, decisions and action items with who and when, and save that with action summary), or summary (text: your summary, put at the top of the notes). Only what the mic hears: in a video call, the other side is heard only through speakers, not headphones.',
+      parameters: z.object({ action: z.enum(['start', 'stop', 'status', 'summary']), title: z.string().max(60).optional(), text: z.string().max(20_000).optional() }), executionMode: 'sequential',
+      execute: async ({ action, title, text }) => {
+        if (!kit?.meeting) return 'Meeting notes are not available here.';
+        if (action === 'start') {
+          if (!allowActions()) throw new Error(actionsOff);
+          const r = await kit.meeting.start(title ?? '');
+          return r.already ? `Already recording: ${r.file}` : `Recording the meeting. The notes go to ${r.file}, written out every 30 seconds. Say "stop the meeting notes" when it's over.`;
+        }
+        if (action === 'status') { const s = kit.meeting.state(); return s.on ? `Recording since ${new Date(s.started).toLocaleTimeString()}, ${s.lines} parts written out so far, into ${s.file}.` : 'Not recording.'; }
+        if (action === 'summary') return `Added the summary to ${await kit.meeting.summary(text)}.`;
+        const r = await kit.meeting.stop();
+        if (!r) return 'No meeting is being recorded.';
+        return `Stopped after ${r.minutes} min. Notes: ${r.file}\nTranscript (what the speech model wrote out; mistakes are likely):\n${clip(r.text || '(nothing was heard)', 60_000)}\n\nNow sum it up in a few sentences, then call meeting_notes with action summary and your summary (## Decisions, ## Action items with who and when). Offer to remember any action item with a date as a commitment.`;
       },
     },
     {

@@ -144,6 +144,23 @@ anywhere in what you say, so it may wake by mistake now and then.
 
 While a live conversation is on, the wake word waits: the conversation listens after every reply by itself.
 
+### More voice
+
+- **Your own wake word:** say "change your wake word to Friday" (or **Change** next to Wake word name). One word, 4 to
+  20 letters
+- **Words I mishear:** "you keep hearing Travis when I say Jarvis". From then on that word is fixed in everything you
+  say. Ask "what words do you fix?" to see the list; **Clear** on the Listening page forgets them
+- **Whisper mode:** "whisper mode" or "night mode". Replies are spoken at a third of the volume and kept short.
+  **At night** turns it on from 10 pm to 7 am (Speaking page)
+- **Translation:** "translate everything I say into Spanish". Jarvis speaks the translation of each thing you say,
+  and translates replies in Spanish back, until you say "stop translating"
+- **Meeting notes:** "take meeting notes" (or **Start** under Routines). Jarvis records the microphone and writes it
+  out on your computer every 30 seconds into a note: your notes folder's **Meetings** folder, or **Documents ›
+  Jarvis meetings**. Say "stop the meeting notes" and Jarvis sums it up (decisions and action items) at the top of the
+  note. It only hears what your mic hears: on a call with headphones, only your side
+
+Jarvis can't recognise your voice from other people's: that needs a speaker-recognition model it doesn't have yet.
+
 ## Your desk
 
 These live on the panel's **Abilities** page, under **Routines**. Each one is off until you turn it on, and

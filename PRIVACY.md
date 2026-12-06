@@ -117,10 +117,15 @@ and stays on your computer:
 | `Data/jobs.json`         | your scheduled jobs (never synced to another computer)                             |
 | `Data/screentime.json`   | screen time, if you turn it on: app names and seconds per day, kept 30 days         |
 | `Data/triggers.json`     | reminders waiting for a moment ("when I open Chrome"), until they go off           |
+| `Data/wordfixes.json`    | words the speech model mishears and what you meant                                 |
 | `Data/mcp.json`          | your connections; their keys and tokens are kept with your other keys, not here   |
 | `Data/models/`           | the speech model, on Linux (on Windows it's in `%LOCALAPPDATA%\Jarvis\models`)    |
 | `Skills/`                | the skills Jarvis learned or you installed, one folder each with its `SKILL.md`   |
 | `Agents/`                | what background agents made                                                         |
+
+**Meeting notes** record your microphone only while they run (the mic is in use, like a call). The sound is written
+out by the speech model on your computer 30 seconds at a time and then dropped; only the words are kept, in a note in
+your notes folder or Documents. When you ask for a summary, the transcript goes to the model you picked.
 
 **Clipboard history** (off until you turn it on) is kept in memory only: never written to disk, never sent
 anywhere unless you ask Jarvis about it, and gone when you turn it off or quit. Text that looks like a password,

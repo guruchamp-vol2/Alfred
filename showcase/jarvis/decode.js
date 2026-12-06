@@ -43,5 +43,5 @@
       send({ type: 'audio_wav', id: m.id, error: String(e?.message ?? e).slice(0, 200) });
     }
   }
-  R.decodeAudio = { handle: decode, wav };
+  R.decodeAudio = { handle: decode, wav, b64: toB64 };
 })();
