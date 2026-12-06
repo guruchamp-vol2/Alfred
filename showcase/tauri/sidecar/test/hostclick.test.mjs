@@ -51,3 +51,23 @@ console.log('host click-through tests: passed');
   assert.ok(!calls.some(([c, a]) => c === 'sidecar_send' && a.msg.id === 'stop'));
   console.log('host hide-stops-voice tests: passed');
 }
+
+// Regression (#165): with the capsule on, the summon keys brought the capsule out while a Jarvis left by the cursor
+// stayed, so both showed. Turning the capsule on sends it away too.
+{
+  let hidden = 0, hellos = 0;
+  const agent = window.Jarvis.tiles[0].creature.agent; // host.js keeps the first one it found
+  Object.assign(agent, { visible: true, hide: () => { hidden++; agent.visible = false; } });
+  window.Jarvis.voiceOut = { playing: () => false, stop: noop };
+  window.Jarvis.notch = { enabled: false, active: false, hello: () => { hellos++; window.Jarvis.notch.active = true; }, close: noop };
+  window.__jarvisHost({ kind: 'notch', on: true });
+  assert.equal(hidden, 1, 'turning the capsule on sends Jarvis away');
+  agent.visible = true;
+  window.__jarvisHost({ kind: 'summon' });
+  assert.equal(hellos, 1, 'the capsule comes out');
+  assert.equal(agent.visible, false, 'and Jarvis goes');
+  window.__jarvisHost({ kind: 'notch', on: false });
+  assert.equal(hidden, 2, 'turning it off leaves Jarvis alone');
+  delete window.Jarvis.notch;
+  console.log('host capsule-summon tests: passed');
+}

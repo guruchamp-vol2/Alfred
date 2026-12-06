@@ -13,7 +13,7 @@ assert.equal(DEFAULT_VOICE, '2680da81de8348a68e1f4dbaa79272f1');
 assert.equal(voices.jarvis, 'e13fa398a7f445a685316a3de6089ce7');
 // Regression: the old blob spoke with JARVIS's voice (the default was JARVIS's ID).
 assert.equal(new Set([DEFAULT_VOICE, ...Object.values(voices).filter(Boolean)]).size, 7, 'every look has its own voice');
-assert.ok(!/config\.fishVoice/.test(side), 'a saved fishVoice (the old JARVIS default) is never used');
+assert.ok(!/config\.fishVoice\b/.test(side), 'a saved fishVoice (the old JARVIS default) is never used');
 assert.equal(voices.sarah, '933563129e564b19a115bedd57b7406a');
 assert.equal(voices.adrian, 'bf322df2096a46f18c579d0baa36f41d');
 assert.equal(voices.rita, '84aadb575ed74e9aa44ba7ab8619d1a1');
@@ -101,3 +101,6 @@ assert.match(side, /look: DEFAULT_LOOK, introDone/, 'a fresh install starts as J
 assert.match(side, /if \(!LOOKS\.some\(\(\[id\]\) => id === config\.look\)\) config\.look = DEFAULT_LOOK;/, 'a gone look falls back to JARVIS');
 assert.ok(!/'anime'|Anime Girl/.test(side + guide + src('../../../panel/panel.js') + src('../../../jarvis/host.js') + src('../../../jarvis/people.js')), 'Anime Girl is gone');
 assert.equal(window.Jarvis.people.anime, undefined);
+// A Fish voice ID the user pasted for a look wins over the look's own (#133), and only through fishVoiceId.
+assert.match(side, /const lookVoice = \(\) => config\.fishVoices\?\.\[config\.look\] \?\? \(LOOKS/);
+assert.match(side, /const id = raw == null \? null : fishVoiceId\(raw\);/);

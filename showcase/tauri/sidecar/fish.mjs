@@ -16,9 +16,19 @@ export const FISH_CHOICES = [
   { id: 'drama-3', name: 'Drama 3', perM: 50, promo: { perM: 10, until: '2026-12-01T08:00:00Z' } },
   { id: 's2.1-pro', name: 'S2.1 Pro', perM: 15 },
 ];
+// Long replies (#222): how long a reply gets, in UTF-8 bytes (what Fish bills by), before the rest of it goes on in the
+// cheaper model picked for long replies. A spoken reply is about 200 characters (1 to 3 short sentences).
+export const FISH_LONG_AFTERS = [200, 400, 800];
 // Jarvis's own voice (the default look); JARVIS's is in sidekick.mjs LOOKS.
 export const DEFAULT_VOICE = '2680da81de8348a68e1f4dbaa79272f1';
 export const RATE = 44100;
+// A voice the user picked on fish.audio (#133): its 32-character ID, or a fish.audio link with one in it. null if neither.
+export function fishVoiceId(s) {
+  const t = String(s ?? '').trim();
+  if (/^[0-9a-f]{32}$/i.test(t)) return t.toLowerCase();
+  const m = /^https:\/\/(?:www\.)?fish\.audio\/(?:[a-z-]+\/)*([0-9a-f]{32})(?:[/?#]|$)/i.exec(t);
+  return m ? m[1].toLowerCase() : null;
+}
 
 // The voice's settings: balanced latency measured as fast as "low" (~0.4 s) with better quality. Loudness isn't
 // normalized: that flattened a whisper and a shout to the same level (1-8 dB apart; 10-28 dB without it, no clipping).
@@ -28,12 +38,25 @@ export const startRequest = (voice, rate = RATE) => ({
   prosody: { speed: 1, volume: 0, normalize_loudness: false },
 });
 
+// Where Fish Audio keys are made.
+export const FISH_KEYS_PAGE = 'fish.audio/app/api-keys';
+/** Is this a Fish Audio voice ID rather than a key? A voice's 32-character ID looks just like a key, and its page is
+ *  public: a rejected "key" that names a voice was copied from the wrong place. Never throws. */
+export async function isFishVoice(id, { fetchImpl = fetch, timeout = 5000 } = {}) {
+  const t = String(id ?? '').trim();
+  if (!/^[0-9a-f]{32}$/i.test(t)) return false;
+  try {
+    const r = await fetchImpl(`${FISH_API}/model/${t.toLowerCase()}`, { signal: AbortSignal.timeout(timeout) });
+    return r.status === 200;
+  } catch { return false; }
+}
+
 /** Is the key good, and is there credit for the production model? Never throws. */
 export async function fishAccount(key, { fetchImpl = fetch, timeout = 6000 } = {}) {
   try {
     const r = await fetchImpl(`${FISH_API}/wallet/self/api-credit`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(timeout) });
-    if (r.status === 401 || r.status === 403) return { ok: false, reason: 'key' };
-    if (!r.ok) return { ok: false, reason: 'network' };
+    if (r.status === 401 || r.status === 403) return { ok: false, reason: 'key', status: r.status };
+    if (!r.ok) return { ok: false, reason: 'network', status: r.status };
     const j = await r.json().catch(() => ({}));
     const credit = Number.parseFloat(j.credit);
     return { ok: true, credit: Number.isFinite(credit) ? credit : null };

@@ -10,6 +10,11 @@
   const invoke = TAURI ?? preview();
   const send = (msg) => invoke('sidecar_send', { msg }).catch(() => {});
   const hide = () => invoke('panel_hide').catch(() => {});
+  // The scale the page really draws at (Windows' text size and zoom count too), so the window fits it (#215).
+  let dprSent = 0;
+  const sendScale = () => { if (TAURI && devicePixelRatio !== dprSent) { dprSent = devicePixelRatio; invoke('panel_scale', { dpr: dprSent }).catch(() => { dprSent = 0; }); } };
+  sendScale();
+  addEventListener('resize', sendScale);
   // An action from the menu's list. away: it happens on the desktop, so the panel steps aside first.
   const act = (id, away = false) => { if (away) hide(); send({ type: 'menu', id }); };
 
@@ -184,7 +189,7 @@
     return new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   };
   const REDUCED = matchMedia('(prefers-reduced-motion: reduce)');
-  const tokens = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+  const tokens = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
   // Why pick each voice model: a line under the choice, and more in its tooltip with the cost.
   const WHY = { 'drama-3': 'More emotion. Slower, and costs more.', 's2.1-pro': 'Natural pace. Less emotion, costs less.' };
   const WHY_LONG = {
@@ -213,7 +218,7 @@
     const s = state.status;
     $('led').className = `led${s.state === 'ready' ? ' on' : s.state === 'busy' ? ' busy' : ''}`;
     const now = $('now');
-    now.replaceChildren(el('b', { textContent: s.text }), state.model ? ` · ${state.model.name}` : s.state === 'off' ? ' · Sign in on the Model page' : '');
+    now.replaceChildren(el('b', { textContent: s.text }), state.hybrid?.active ? ` · ${modelName(state.hybrid.active)} (for this job)` : state.model ? ` · ${state.model.name}` : s.state === 'off' ? ' · Sign in on the Model page' : '');
     now.title = now.textContent;
     $('ver').textContent = `v${state.version}`;
     updateButton();
@@ -254,6 +259,9 @@
     quitB.setAttribute('aria-pressed', 'true'); quitB.setAttribute('aria-label', 'Confirm: quit Jarvis');
     quitTimer = setTimeout(unarmQuit, 4000);
   });
+  const closeB = $('head-close');
+  closeB.innerHTML = pix('x');
+  closeB.addEventListener('click', hide);
   function mark(page, why) {
     const b = $(`nav-${page}`);
     b.classList.toggle('flag', !!why);
@@ -366,8 +374,41 @@
           state.snap ?? mac ? btn('Ask about an area', () => act('snap', true), { k: 'snap' }) : null,
           state.busy ? btn('Stop', () => act('stop'), { k: 'stop' }) : btn('New chat', () => act('new'), { k: 'new', disabled: !state.canNew, aria: 'Start a new conversation' }),
           mac ? null : btn(`Show ${state.name}`, () => act('show', true), { k: 'show' }))),
-      recentList(),
+      state.recentActivity === false ? null : recentList(),
+      usageGroup(),
     ].flat();
+  }
+  // Tokens used over time: today's input, output and cache hits, the last week as bars, and the 7- and 30-day
+  // totals. From usage.jsonl in the data folder, which only ever holds counts and timings.
+  function usageGroup() {
+    const u = state.usage ?? state.usageTotals?.month;
+    if (!u || (!u.requests && !u.tokens)) return null;
+    const card = (name, value) => el('div', { className: 'usage-card' },
+      el('span', { className: 'k', textContent: name }),
+      el('span', { className: 'v', textContent: value }));
+    const days = (state.usageHistory ?? []).slice(-7);
+    const max = Math.max(1, ...days.map((d) => d.tokens));
+    const week = state.usageTotals?.week, month = state.usageTotals?.month;
+    const totals = week && month ? `7 days ${tokens(week.tokens)} · 30 days ${tokens(month.tokens)}` : state.usage ? 'Today' : '30 days';
+    // The week as one row of short columns, so Recent keeps its room on Home; each day's count is in its tooltip.
+    const day = (d) => {
+      const name = new Date(`${d.day}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short' }), said = `${name}: ${tokens(d.tokens)} tokens`;
+      const bar = el('span', { className: 'usage-bar' });
+      bar.style.height = d.tokens ? `${Math.max(8, Math.round((d.tokens / max) * 100))}%` : '0';
+      return el('li', { className: 'usage-day', 'data-tip': said },
+        el('span', { className: 'usage-track', 'aria-hidden': 'true' }, bar),
+        el('span', { className: 'd', 'aria-hidden': 'true', textContent: name.slice(0, 2) }),
+        el('span', { className: 'sr-only', textContent: said }));
+    };
+    return el('div', { className: 'group usage-group' },
+      el('div', { className: 'usage-row' },
+        el('div', { className: 'ghead' }, el('h2', { textContent: 'Tokens' }), el('p', { textContent: totals })),
+        days.some((d) => d.tokens) ? el('ul', { className: 'usage-week', 'aria-label': 'Tokens used each day, last 7 days' }, days.map(day)) : null),
+      el('div', { className: 'usage-cards' },
+        card('Input', tokens(u.input)),
+        card('Output', tokens(u.out)),
+        card('Cache hits', tokens(u.cacheRead)),
+        card('Requests', String(u.requests))));
   }
   function recentList() {
     const { box, nav } = paged('recent', state.recent, (r) => el('li', { className: `item ${r.kind}` },
@@ -376,7 +417,7 @@
       el('span', { className: 'meta', textContent: ago(r.at) })), { label: 'Recent' });
     return [
       el('div', { className: 'group paged' }, el('div', { className: 'ghead' }, el('h2', { textContent: 'Recent' })), box),
-      foot(state.usage ? el('p', { className: 'usage', textContent: `Today: ${state.usage.requests} request${state.usage.requests === 1 ? '' : 's'} · ${tokens(state.usage.tokens)} tokens` }) : null, nav),
+      foot(null, nav),
     ];
   }
 
@@ -527,19 +568,24 @@
   // Settings, one page per concern.
   const SIZE_TIPS = { default: 'My full size.', small: 'Half my size, so I take less of your screen.', cursor: 'I become a little arrow pointer, like your cursor.' };
   // The runnable models, one optgroup per signed-in provider, values 'provider:modelId'; `current` is the selected one ('' for none).
-  const modelOptgroups = (current) => state.providers.filter((p) => p.on).map((p) => el('optgroup', { label: p.label },
-    p.models.map((m) => el('option', { value: `${p.id}:${m.id}`, textContent: m.name, selected: `${p.id}:${m.id}` === current }))));
+  // text: also the models that can't see images, in their own group per provider (subagents only).
+  const modelOptgroups = (current, text = false) => state.providers.filter((p) => p.on).flatMap((p) => [
+    el('optgroup', { label: p.label }, p.models.map((m) => el('option', { value: `${p.id}:${m.id}`, textContent: m.name, selected: `${p.id}:${m.id}` === current }))),
+    text && p.textModels?.length ? el('optgroup', { label: `${p.label}, text only` },
+      p.textModels.map((m) => el('option', { value: `${p.id}:${m.id}`, textContent: m.name, selected: `${p.id}:${m.id}` === current }))) : null,
+  ].filter(Boolean));
   // The model a 'provider:modelId' names (undefined when it isn't listed), and its display name (the raw id when it isn't).
   const findModel = (v) => {
     const i = v.indexOf(':');
-    return i < 0 ? undefined : state.providers.find((p) => p.id === v.slice(0, i))?.models.find((x) => x.id === v.slice(i + 1));
+    const p = i < 0 ? null : state.providers.find((x) => x.id === v.slice(0, i)), id = v.slice(i + 1);
+    return p ? p.models.find((x) => x.id === id) ?? p.textModels?.find((x) => x.id === id) : undefined;
   };
   const modelName = (v) => findModel(v)?.name ?? v;
   // A model select with a first option `first` (value ''), for the value `current`; onpick gets the select element.
-  const modelSelect = (aria, k, current, first, onpick) => el('span', { className: 'px field select' },
+  const modelSelect = (aria, k, current, first, onpick, text = false) => el('span', { className: 'px field select' },
     el('select', { 'aria-label': aria, 'data-k': k, on: { change: (e) => onpick(e.target) } },
       el('option', { value: '', textContent: first, selected: !current }),
-      modelOptgroups(current)));
+      modelOptgroups(current, text)));
   // Effort: how hard a model thinks before it answers. A model's `levels` are the thinking levels it supports (none: it
   // can't think). The stops are Off, then those levels; the automatic value ('') starts at the app default, 'low'.
   const EFFORT_NAMES = { off: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra', max: 'Max', ultra: 'Ultra' };
@@ -664,7 +710,7 @@
     : [el('option', { value: '', disabled: true, textContent: `Codex unavailable: ${cx?.reason ?? 'not checked yet.'}` })]);
   // A subagent's engine and model in one pick: a signed-in provider's model (API or Claude Code), or Codex.
   const crewSelect = (c, first, cx) => {
-    const sel = modelSelect(`${c.label} engine and model`, `crew_${c.id}`, c.value, first, (x) => act(`crew_${c.id}:${x.value}`));
+    const sel = modelSelect(`${c.label} engine and model`, `crew_${c.id}`, c.value, first, (x) => act(`crew_${c.id}:${x.value}`), true);
     sel.querySelector('select').append(codexOptgroup(cx, c.value));
     return sel;
   };
@@ -776,6 +822,22 @@
     ];
   }
   const TTS_NAMES = { fish: 'Fish Audio', gemini: 'Gemini', voicestudio: 'VoiceStudio' };
+  // How loud I am: my voice and my sounds together (#136). Moving it shows the level; letting go saves it.
+  function volumeRow() {
+    const said = el('p', { className: 'why', 'aria-hidden': 'true' });
+    const show = (n) => {
+      const t = n === 0 ? 'Muted' : `${n}%`;
+      range.style.setProperty('--p', n / 100);
+      range.setAttribute('aria-valuetext', t);
+      said.textContent = t;
+    };
+    const range = el('input', {
+      type: 'range', className: 'effort-range', min: 0, max: 100, step: 5, value: state.volume ?? 100, 'data-k': 'volume', 'aria-label': 'Volume',
+      on: { input: (e) => show(Number(e.target.value)), change: (e) => act(`volume:${e.target.value}`) },
+    });
+    show(Number(range.value));
+    return el('div', { className: 'effort' }, el('p', { className: 'sub', textContent: 'Volume' }), range, said);
+  }
   function speakingPage() {
     // The service that speaks, each with its own key: Fish Audio's voice is the look's and it has models to pick
     // from; Gemini has a list of voices and two models; VoiceStudio runs on this computer and needs no key.
@@ -791,6 +853,7 @@
           if (x === 'voice' && !hasKey) { ui.key = tts; render(`key-${tts}`); note(`Add a ${T} key to hear me talk.`); return; }
           act(`replies:${x}`);
         }, 'replies', { text: 'I answer in writing only.', voice: `I say my answers out loud too, in the voice below${hasKey ? '' : `. Needs a ${T} key`}.` }),
+        volumeRow(),
         el('p', { className: 'sub', textContent: 'Voice provider' }),
         picks('Voice provider', Object.entries(TTS_NAMES), tts, (x) => {
           if (x !== 'voicestudio' && !state[`${x}Key`]) { ui.key = x; note(`Add a ${TTS_NAMES[x]} key to hear me talk.`); } // its key field opens with it
@@ -818,6 +881,8 @@
           picks('Voice model', state.fishModels.map((c) => [c.id, c.name]), state.fishModel, (x) => act(`fishmodel:${x}`), 'fishmodel',
             Object.fromEntries(state.fishModels.map((c) => [c.id, `${WHY_LONG[c.id] ?? ''} ${price(c)}`.trim()]))),
           el('p', { className: `why${state.fishFree ? ' late' : ''}`, textContent: state.fishFree ? "No credit left, so it's on Fish's free tier" : WHY[state.fishModel] ?? '' }),
+          fishLongRows(),
+          fishVoiceRow(),
         ) : null,
         local ? null : el('div', { className: 'setting' },
           el('span', {}, `${T} key`, el('small', { textContent: shared ? 'Shared with the Model page' : hasKey ? `Saved in ${where()}` : 'Needed for spoken replies' })),
@@ -825,6 +890,40 @@
             link(ui.key === tts ? 'Cancel' : shared ? 'Use another' : hasKey ? 'Change' : 'Add', () => toggleKey(tts), { k: `addkey:${tts}`, aria: hasKey ? `Change the ${T} key` : `Add a ${T} key` }),
             hasKey && !shared && ui.key !== tts ? armed('Remove', 'Confirm', `${tts}key-remove`, `${tts}key_remove`, `Remove the ${T} key`) : null)),
         local ? null : keyForm(tts, T, (key) => send({ type: `panel_${tts}key`, key }))),
+      group('On screen', 'How long my replies stay up.', null,
+        toggle('Keep replies up', state.keepReplies ? 'They stay until you click them or press Esc.' : 'They go once you’ve had time to read them.', state.keepReplies, () => act('keepreplies'), 'keepreplies')),
+    ];
+  }
+  // Long replies (#222): past a length, the rest of a reply goes on in a cheaper model, and replies I start myself
+  // (reminders, agent reports) can be in it all the way. Offered while there's a model cheaper than the one picked.
+  // Lengths are UTF-8 bytes, which Fish bills by: the same as characters for English.
+  function fishLongRows() {
+    const all = state.fishModels ?? [], at = all.findIndex((c) => c.id === state.fishModel), cheaper = at < 0 ? [] : all.slice(at + 1);
+    if (!cheaper.length || !state.fishLongAfters?.length) return null;
+    const on = cheaper.find((c) => c.id === state.fishLongModel), after = state.fishLongAfter;
+    return [
+      el('p', { className: 'sub', textContent: 'Long replies' }),
+      picks('Long replies', [['off', 'Same model'], ...cheaper.map((c) => [c.id, c.name])], on?.id ?? 'off', (x) => act(`fishlong:${x}`), 'fishlong',
+        { off: `Every reply is in ${all[at].name}.`, ...Object.fromEntries(cheaper.map((c) => [c.id, `A long reply goes on in ${c.name} past the length you pick. ${price(c)}`])) }),
+      on ? el('p', { className: 'sub', textContent: 'Switch after (characters)' }) : null,
+      on ? picks('Switch after (characters)', state.fishLongAfters.map((n) => [String(n), String(n)]), String(after), (x) => act(`fishlongafter:${x}`), 'fishlongafter') : null,
+      on ? el('p', { className: 'why wrap', textContent: `The first ${after} characters of a reply are in ${all[at].name}, the rest in ${on.name}.` }) : null,
+      on ? toggle('Reminders and agent reports', `All in ${on.name}`, state.fishLongApp, () => act('fishlongapp'), 'fishlongapp') : null,
+    ];
+  }
+  // This look's Fish Audio voice (#133): its own, or an ID or link pasted from fish.audio, with Reset to go back.
+  function fishVoiceRow() {
+    const K = 'fishvoice', mine = state.fishVoice;
+    const input = el('input', { type: 'text', id: `key-${K}`, autocomplete: 'off', spellcheck: false, placeholder: 'Voice ID or fish.audio link', 'aria-label': `Fish Audio voice ID for ${state.name}`, maxLength: 300 });
+    const save = () => { const v = input.value.trim(); if (!v) return input.focus(); send({ type: 'panel_fishvoice', id: v }); input.value = ''; closeKey(); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } });
+    return [
+      el('div', { className: 'setting' },
+        el('span', {}, `Voice for ${state.name}`, el('small', { title: mine ?? '', textContent: mine ? `Your own Fish voice · ${mine.slice(0, 8)}…` : `${state.name}'s own voice` })),
+        el('span', { className: 'row-btns' },
+          link(ui.key === K ? 'Cancel' : mine ? 'Change' : 'Use my own', () => toggleKey(K), { k: `addkey:${K}`, aria: `Use your own Fish Audio voice for ${state.name}` }),
+          mine && ui.key !== K ? link('Reset', () => act('fishvoice_reset'), { k: 'fishvoice_reset', aria: `Go back to ${state.name}'s own voice` }) : null)),
+      el('div', { className: 'keyform', hidden: ui.key !== K, 'data-anim': `key-${K}` }, el('span', { className: 'px field' }, input), btn('Save', save, { k: `save:${K}` })),
     ];
   }
   // Which mic I listen on (from #59, by overspend1): automatic (the system's default, or on a Mac the built-in mic while
@@ -879,6 +978,7 @@
         v.mac && v.on ? speakPicker(v) : null)
       : group(null, 'When the mic opens without a key.', null,
         toggle('Auto-listen', needs(v.listenEvery ? 'Mic opens after every spoken reply.' : 'Mic opens when I ask you something.'), v.autoListen, () => act('autolisten'), 'autolisten'),
+        toggle('Live conversation', needs(v.wake ? 'Say the wake word or “let’s talk”, then just keep talking. Bye, Esc or a pause ends it.' : 'Say “let’s talk”, then just keep talking. Bye, Esc or a pause ends it.'), v.liveConvo, () => act('liveconvo'), 'livevoice'),
         v.autoListen && v.listenChoices ? el('div', { className: 'reveal', 'data-anim': 'listen-more' },
           toggle('After every reply', needs('Not just questions, so you can keep talking.'), v.listenEvery, () => act('listenevery'), 'listenevery'),
           el('p', { className: 'sub', textContent: 'Mic waits for you' }),
@@ -954,20 +1054,85 @@
     const list = state.connections ?? [];
     const { box, nav } = paged('connections', list, (x) => {
       const bad = x.state === 'error' || x.state === 'needs-key' || x.state === 'needs-login';
-      return el('li', { className: 'acct' }, el('div', { className: 'setting' },
-        el('span', { id: `lbl-mcp-${x.name}` }, el('span', { className: 'acct-name' }, x.name, x.state === 'connected' ? el('span', { className: 'led on', role: 'img', 'aria-label': 'Connected', 'data-tip': 'Connected' }) : null),
-          el('small', { className: bad ? 'late' : '', textContent: (CONN_STATE[x.state] ?? CONN_STATE.idle)(x), title: x.where })),
-        el('span', { className: 'row-btns' },
-          x.state === 'needs-login' ? link('Sign in', () => act(`mcp:login:${x.name}`, true), { k: `mcp:login:${x.name}`, aria: `Sign in to ${x.name}` }) : null,
-          armed('Remove', 'Confirm', `mcp:remove:${x.name}`, `mcp:remove:${x.name}`, `Remove the ${x.name} connection and its keys`),
+      // Two lines: the connection and its switch, then its approval and actions (one row was too tight at 560px).
+      const always = state.trustAll || x.trust === 'always';
+      return el('li', { className: 'acct conn' },
+        el('div', { className: 'setting' },
+          el('span', { id: `lbl-mcp-${x.name}` }, el('span', { className: 'acct-name' }, x.name, x.state === 'connected' ? el('span', { className: 'led on', role: 'img', 'aria-label': 'Connected', 'data-tip': 'Connected' }) : null),
+            el('small', { className: bad ? 'late' : '', textContent: (CONN_STATE[x.state] ?? CONN_STATE.idle)(x), title: x.where })),
           el('button', { className: 'px switch', type: 'button', role: 'switch', 'aria-checked': String(!!x.enabled), 'aria-labelledby': `lbl-mcp-${x.name}`, 'data-k': `mcp:sw:${x.name}`,
-            on: { click: () => act(`mcp:${x.enabled ? 'off' : 'on'}:${x.name}`) } }))));
+            on: { click: () => act(`mcp:${x.enabled ? 'off' : 'on'}:${x.name}`) } })),
+        el('div', { className: 'conn-acts' },
+          el('label', { className: 'conn-trust' }, el('span', { textContent: 'Approval' }),
+            el('span', { className: 'px field select' },
+              el('select', { 'aria-label': `Approval for ${x.name}`, 'data-k': `mcp:trust:${x.name}`, disabled: !!state.trustAll,
+                title: state.trustAll ? 'Allow every connection is on' : null,
+                on: { change: (e) => act(`mcp:trust:${x.name}:${e.target.value}`) } },
+                el('option', { value: 'ask', textContent: 'Ask first', selected: !always }),
+                el('option', { value: 'always', textContent: 'Always allow', selected: always })))),
+          el('span', { className: 'row-btns' },
+            x.state === 'needs-login' ? link('Sign in', () => act(`mcp:login:${x.name}`, true), { k: `mcp:login:${x.name}`, aria: `Sign in to ${x.name}` }) : null,
+            armed('Remove', 'Confirm', `mcp:remove:${x.name}`, `mcp:remove:${x.name}`, `Remove the ${x.name} connection and its keys`))));
     }, { label: 'Connections', empty: 'No apps connected yet.' });
     return {
-      body: [group(null, 'Apps like Linear and Notion I can use for you.', null), el('div', { className: 'group paged' }, box)],
+      body: [
+        group(null, 'Apps like Linear and Notion I can use for you.', null,
+          toggle('Allow every connection', 'No asking first. Deleting, sending or paying still asks.', !!state.trustAll, () => act('mcp:trustall'), 'trustall')),
+        el('div', { className: 'group paged' }, box),
+      ],
       foot: foot(btn('Connect an app', () => act('askconnect', true), { k: 'askconnect' }), nav),
     };
   }
+  // The phone link (phone.mjs): a Discord or Telegram bot they make, its token (kept in the key store), then a code
+  // sent to the bot in a direct message to pair.
+  const PHONE_APP = { discord: 'Discord', telegram: 'Telegram' };
+  const PHONE_HOW = {
+    discord: 'At discord.com/developers, click New Application, open Bot, click Reset Token, and paste the token here.',
+    telegram: 'In Telegram, message @BotFather, send /newbot, then paste the token it gives you.',
+  };
+  // Hand tracking (sidecar air.mjs): the setting, Start/Stop, and which mode. The air mouse is Windows only for now.
+  const AIR_NAME = { draw: 'air drawing', mouse: 'air mouse', '3d': '3D' };
+  function airRows(a) {
+    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D']];
+    return [
+      toggle('Hand tracking', 'Draw, move shapes and build 3D shapes with your hands in the air. Seen on this computer only.', !!a.enabled, () => act('airhands'), 'airhands'),
+      a.enabled ? el('div', { className: 'setting' },
+        el('span', {}, a.on ? `Running: ${AIR_NAME[a.mode] ?? 'air drawing'}` : 'Hands in the air',
+          el('small', { className: 'wrap', textContent: a.on ? 'Hold up both open hands to stop. The camera light stays on meanwhile.' : 'Turns the camera on. It stops by itself after 2 minutes with no hand in view.' })),
+        link(a.on ? 'Stop' : 'Start', () => act('airstart'), { k: 'airstart', aria: a.on ? 'Stop hand tracking' : 'Start hand tracking' })) : null,
+      a.enabled ? el('div', { className: 'setting' },
+        el('span', {}, 'Your drawings', el('small', { className: 'wrap', textContent: 'Saved as pictures in Pictures › Jarvis drawings. Or say "save my drawing".' })),
+        [link('Save', () => act('airsave'), { k: 'airsave', aria: 'Save the drawing as a picture' }),
+          link('Open folder', () => act('airdrawings'), { k: 'airdrawings', aria: 'Open the Jarvis drawings folder' })]) : null,
+      a.enabled ? picks('Hands mode', modes, a.on ? a.mode : null, (x) => act(`airmode_${x}`), 'airmode',
+        { draw: 'Pinch to draw, fist to move, wave to erase.', mouse: 'Your finger moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.' }) : null,
+    ];
+  }
+
+  function phoneRows(p) {
+    const app = PHONE_APP[p.app] ? p.app : 'discord', name = PHONE_APP[app];
+    const status = p.paired ? `Paired with ${p.pairedName || 'your phone'}` : p.code ? `Send ${p.code} to ${p.bot}` : `Bot ${p.bot}`;
+    const send2 = app === 'discord' ? 'Add the bot to a server of yours (Add to server), open its profile, click Message and send the code.' : 'In Telegram, send the code to your bot.';
+    const hint = p.error || (p.paired ? `Messages to ${p.bot} go to a background agent. Risky steps wait for you here.`
+      : p.code ? `${send2} It works for ${p.codeMinutes} min.` : `Get a code, then send it to your bot in ${name}.`);
+    return [
+      toggle('Phone link', 'Message me from your phone when you\'re away. Risky steps still wait for you here.', p.on, () => act('phone'), 'phone'),
+      p.on && !p.bot ? picks('Phone app', [['discord', 'Discord'], ['telegram', 'Telegram']], app, (x) => act(`phoneapp_${x}`), 'phoneapp',
+        { discord: 'A Discord bot you message directly.', telegram: 'A Telegram bot you message directly.' }) : null,
+      p.on && !p.bot ? el('div', { className: 'setting' },
+        el('span', {}, `${name} bot`, el('small', { textContent: PHONE_HOW[app] })),
+        link(ui.key === 'phone' ? 'Cancel' : 'Add token', () => toggleKey('phone'), { k: 'addkey:phone', aria: `Add a ${name} bot token` })) : null,
+      p.on && !p.bot ? keyForm('phone', `${name} bot`, (key) => send({ type: 'panel_phonekey', key })) : null,
+      p.on && p.bot ? el('div', { className: 'setting' },
+        el('span', {}, status, el('small', { className: p.error ? 'bad' : '', textContent: hint })),
+        el('span', { className: 'links' },
+          !p.paired && p.invite ? link('Add to server', () => act('phoneinvite'), { k: 'phoneinvite', aria: 'Add the bot to a Discord server of yours' }) : null,
+          p.paired ? armed('Unpair', 'Confirm', 'phoneunpair', 'phoneunpair', 'Unpair your phone')
+            : link(p.code ? 'New code' : 'Get code', () => act('phonecode'), { k: 'phonecode', aria: 'Get a pairing code' }),
+          armed('Remove bot', 'Confirm', 'phoneremove', 'phoneremove', `Remove the ${name} bot from Jarvis`))) : null,
+    ];
+  }
+
   // What I may do, and when I start.
   function generalPage() {
     return [
@@ -978,7 +1143,17 @@
             { off: 'Everything beside your cursor, as usual.', spread: 'Everything in the notch, widening sideways.', drop: state.notchReal ? 'Everything in a capsule that drops from the notch.' : 'Everything in a capsule at the top of the screen.' })) : null,
         state.gameMode != null ? toggle('Game mode', 'In a fullscreen game, I move to a panel at the edge of the screen.', state.gameMode, () => act('gamemode'), 'gamemode') : null,
         toggle('Allow file edits and commands', 'Change files and run commands', state.actions, () => act('actions'), 'actions'),
+        // Turning it on asks for camera access here, in a window that can be clicked (the overlay can't show the
+        // prompt); the picture itself is taken by the overlay, only when they ask me to find something.
+        toggle('Use the camera', 'Find things on your desk when you ask. Only then.', !!state.camera, () => {
+          if (!state.camera) navigator.mediaDevices?.getUserMedia?.({ video: true, audio: false }).then((s) => s.getTracks().forEach((t) => t.stop()), () => {});
+          act('camera');
+        }, 'camera'),
+        state.camera ? toggle('Remember where things are', 'When I find something, I keep a line of words about where. No pictures, 30 days.', !!state.cameraMemory, () => act('cameramemory'), 'cameramemory') : null,
+        state.camera && state.air ? airRows(state.air) : null,
+        state.phone ? phoneRows(state.phone) : null,
         state.actions ? toggle('Skip Allow prompts', 'Go ahead without asking first. Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
+        state.recentActivity != null ? toggle('Recent activity', 'Keep a list of what you asked and what I did on Home, until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
         state.learnSkills != null ? toggle('Learn skills', 'After a long task that worked, I keep the how-to for next time.', state.learnSkills, () => act('learnskills'), 'learnskills') : null,
         state.login ? toggle('Open at login', null, state.login.on, () => act('login'), 'login') : null,
         state.sync ? el('div', { className: 'setting' },
@@ -1152,6 +1327,8 @@
 
   // ---------------------------------------------------------------- render
   const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage };
+  // Pages by tab name, in a Map so no name can reach an object's built-in methods.
+  const PAGES = new Map(Object.entries(PANES));
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
   function render(focusKey, animate = false) {
     if (!state) return;
@@ -1167,7 +1344,9 @@
     const same = render.tab === tab; render.tab = tab;
     const before = new Set([...pane.querySelectorAll('[data-anim]')].filter(shown).map((n) => n.dataset.anim));
     // A page with a list fits it to the room left and pages it; any other page scrolls.
-    const draw = () => { pane.replaceChildren(...PANES[tab]().flat().filter(Boolean));
+    const found = PAGES.get(tab);
+    const page = typeof found === 'function' ? found : home;
+    const draw = () => { pane.replaceChildren(...page().flat().filter(Boolean));
     pane.classList.toggle('paged', !!pane.querySelector('.pagebox')); keepGone(); };
     draw();
     // Lists show as many rows as fit: drawn once to measure, again if a different number fits.
@@ -1206,7 +1385,7 @@
   function show(name, focus = false) {
     // Pages that became Abilities tabs (and Memory's old Skills tab) open that tab.
     if (ABILITY_TABS.some(([id]) => id === name)) { ui.tabs.abilities = name; name = 'abilities'; }
-    if (!PANES[name]) name = name === 'settings' ? 'model' : 'home';
+    if (!Object.hasOwn(PANES, name)) name = name === 'settings' ? 'model' : 'home';
     const changed = name !== tab;
     if (!changed && !focus) return;
     tab = name;
@@ -1306,6 +1485,7 @@
   window.__panel = (m) => {
     if (m.kind === 'state') {
       const first = !state; state = m.state;
+      if (m.state.mtab === 'facts' || m.state.mtab === 'commits') ui.mtab = m.state.mtab;
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;
       render(null, first);
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
@@ -1339,7 +1519,9 @@
         { id: 'moonshot', label: 'Kimi (Moonshot)', on: false, method: 'key', models: [], kinds: [
           { id: 'kimi-code', label: 'Kimi Code', billing: 'Uses your Kimi Code plan. Create the key in the Kimi Code Console.' },
           { id: 'moonshot', label: 'Moonshot', billing: 'Pay-per-token from platform.moonshot.ai.' }] },
-        { id: 'local', label: 'Local models', on: q.has('local'), method: 'local', models: q.has('local') ? [{ id: 'local/ollama/qwen3-vl:8b', name: 'qwen3-vl:8b (Ollama)', levels: [] }] : [] },
+        { id: 'local', label: 'Local models', on: q.has('local'), method: 'local', models: q.has('local') ? [{ id: 'local/ollama/qwen3-vl:8b', name: 'qwen3-vl:8b (Ollama)', levels: [] }] : [],
+          // A coding model that can't see images: only the subagent pickers offer it.
+          textModels: q.has('local') ? [{ id: 'local/ollama/qwen3-coder:30b', name: 'qwen3-coder:30b (Ollama)', levels: [] }] : [] },
         ...['xAI', 'GLM (Z.ai)', 'MiniMax', 'Xiaomi', 'DeepSeek', 'Sakana', 'OpenRouter', 'Hugging Face'].map((label) => ({ id: label.toLowerCase().replace(/\W/g, ''), label, on: false, method: 'key', models: [] })),
       ],
       // ?local: Ollama connected, LM Studio not running, and an added server whose models can't see images.
@@ -1357,20 +1539,25 @@
         { at: at - 9.2 * 60e3, kind: 'did', text: 'Looked at your screen' },
         { at: at - 9.4 * 60e3, kind: 'ask', text: 'what does this error mean' },
       ],
-      usage: { requests: 14, tokens: 31240 },
+      usage: { requests: 14, tokens: 31240, input: 18400, cacheRead: 96500, cacheWrite: 2140, out: 10700 },
+      usageHistory: [8, 0, 12, 41, 27, 5, 0, 19, 64, 38, 22, 0, 47, 31].map((k, i) => ({ day: new Date(at - (13 - i) * 864e5).toLocaleDateString('en-CA'), tokens: k * 1000, requests: Math.round(k / 2) })),
+      usageTotals: { week: { tokens: 1_420_000, requests: 141 }, month: { tokens: 2_310_000, requests: 230 } },
+      trustAll: false,
       facts: [{ id: 'f1', text: 'Prefers short answers in the morning' }, { id: 'f2', text: 'Working on the Jarvis 1.0 launch, due end of month' }, { id: 'f3', text: 'Has a cat called Miso' }],
       commitments: [{ id: 'c1', text: 'Send the launch email', when: 'Fri 7 Nov, 10:00', overdue: false }, { id: 'c2', text: 'Book the dentist', when: 'Mon 3 Nov, 09:00', overdue: true }],
       jobs: [{ id: 'j1a2b3c', title: 'Tech news', paused: false, next: 'Thu 6 Nov, 08:00', repeat: 'weekdays', last: 'Last: Summed up 6 stories on AI chips and a Mac update', bad: false },
         { id: 'j4d5e6f', title: 'Tidy Downloads', paused: true, next: 'Paused', repeat: 'Fri', last: "Didn't run: Allow File Edits & Commands is off", bad: true }],
       skills: [{ slug: 'export-figma-frames', name: 'Export Figma frames', description: 'When they want frames out of Figma as PNGs at 2x.' },
-        { slug: 'weekly-invoice', name: 'Weekly invoice', description: 'When making the Friday invoice in Numbers from the hours sheet.' }], learnSkills: true,
-      connections: [{ name: 'linear', remote: true, where: 'https://mcp.linear.app/mcp', enabled: true, state: 'connected', toolCount: 23, error: null },
+        { slug: 'weekly-invoice', name: 'Weekly invoice', description: 'When making the Friday invoice in Numbers from the hours sheet.' }], learnSkills: true, recentActivity: true,
+      connections: [{ name: 'linear', remote: true, where: 'https://mcp.linear.app/mcp', enabled: true, state: 'connected', toolCount: 23, error: null, trust: 'always' },
         { name: 'notion', remote: true, where: 'https://mcp.notion.com/mcp', enabled: true, state: 'needs-login', toolCount: 0, error: 'Requires login.' },
         { name: 'everything', remote: false, where: 'npx -y @modelcontextprotocol/server-everything', enabled: true, state: 'error', toolCount: 0, error: 'spawn npx ENOENT' },
         { name: 'files', remote: false, where: 'npx -y @modelcontextprotocol/server-filesystem ~/Desktop', enabled: false, state: 'off', toolCount: 0, error: null }],
       name: 'JARVIS', look: 'jarvis', looks: [['jarvis', 'JARVIS'], ['glayos', 'GlayOS'], ['ultren', 'Ultren'], ['sarah', 'Sarah'], ['adrian', 'Adrian'], ['rita', 'Rita X']],
       size: 'default', sizes: [['default', 'Default'], ['small', 'Small'], ['cursor', 'Cursor']],
       replies: 'voice', fishKey: true, fishModel: 'drama-3', fishFree: false,
+      // ?fishlong: long replies go on in S2.1 Pro (#222).
+      fishLongModel: q.has('fishlong') ? 's2.1-pro' : null, fishLongAfter: 400, fishLongAfters: [200, 400, 800], fishLongApp: false,
       // ?tts=gemini: Gemini as the voice, its key saved.
       tts: new URLSearchParams(location.search).get('tts') === 'gemini' ? 'gemini' : 'fish', geminiKey: new URLSearchParams(location.search).get('tts') === 'gemini', geminiVoice: 'Kore',
       geminiVoices: [['Zephyr', 'Bright'], ['Puck', 'Upbeat'], ['Charon', 'Informative'], ['Kore', 'Firm']].map(([id, style]) => ({ id, style })),
@@ -1395,7 +1582,7 @@
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
       voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Jarvis', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
-      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, login: { on: true },
+      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, camera: true, cameraMemory: false, air: { enabled: true, on: true, mode: 'draw', mouseOk: true }, phone: { on: true, app: 'discord', bot: 'My Jarvis', invite: true, paired: false, pairedName: '', code: '482913', codeMinutes: 9, error: null, running: 0 }, login: { on: true },
       update: { available: new URLSearchParams(location.search).has('update') && new URLSearchParams(location.search).get('update') !== 'failed' ? '0.9.1' : null, installing: false, checking: false, result: null },
       intro: false,
     };
@@ -1413,6 +1600,8 @@
     if (q.get('note') === 'bad') setTimeout(() => window.__panel({ kind: 'note', text: "That key didn't save (E30). Try again.", bad: true, copy: true }), 400);
     if (q.get('update') === 'failed') s.update.result = { ok: false, error: "Couldn't check for updates. Check your internet." };
     if (q.has('checking')) s.update.checking = true;
+    if (q.has('norecent')) s.recentActivity = false;
+    if (q.has('fishvoice')) s.fishVoice = 'e13fa398a7f445a685316a3de6089ce7';
     // ?studio: VoiceStudio is the voice provider (?studio=off: it isn't running; ?studio=engine: its engine isn't ready; ?studio=empty: no saved voices).
     const STUDIO = {
       on: { ok: true, engine: 'OmniVoice', voices: [{ id: 'a642d572', name: 'Ben' }, { id: 'fa08aff1', name: 'British · Female · Young Adult · High' }], voice: 'fa08aff1' },
@@ -1450,16 +1639,23 @@
         setTimeout(() => window.__panel({ kind: 'state', state: s }), 120);
       }
       if (id === 'lite') { s.lite = !s.lite; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id === 'keepreplies') { s.keepReplies = !s.keepReplies; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id.startsWith('fishmodel:')) { s.fishModel = id.slice(10); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id.startsWith('fishlong:')) { s.fishLongModel = id.slice(9) === 'off' ? null : id.slice(9); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id.startsWith('fishlongafter:')) { s.fishLongAfter = Number(id.slice(14)); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id === 'fishlongapp') { s.fishLongApp = !s.fishLongApp; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'hybrid') { s.hybrid.on = !s.hybrid.on; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id === 'backups') { s.fallbacks.on = !s.fallbacks.on; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('effort_')) { const at = id.indexOf(':'); s.efforts[id.slice(7, at)] = id.slice(at + 1); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
-      if (s.voice && ['autolisten', 'listenevery'].includes(id)) { const k = id === 'autolisten' ? 'autoListen' : 'listenEvery'; s.voice[k] = !s.voice[k]; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (s.voice && ['autolisten', 'listenevery', 'liveconvo'].includes(id)) { const k = id === 'autolisten' ? 'autoListen' : id === 'liveconvo' ? 'liveConvo' : 'listenEvery'; s.voice[k] = !s.voice[k]; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (s.voice && id.startsWith('speechlang:')) { s.voice.lang = id.slice(11); s.voice.langOnline = ['ar-SA', 'he-IL'].includes(s.voice.lang) ? true : null; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (s.voice && id.startsWith('listensecs:')) { s.voice.listenSecs = Number(id.slice(11)); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       // Removing a row (a skill, connection, job, fact or commitment) comes back as new state, as from the sidecar.
       const gone = [[/^skill:forget:(.+)$/, 'skills', (x, v) => x.slug === v], [/^mcp:remove:(.+)$/, 'connections', (x, v) => x.name === v], [/^job:remove:(.+)$/, 'jobs', (x, v) => x.id === v],
         [/^forget:(.+)$/, 'facts', (x, v) => x.id === v], [/^(?:done|drop):(.+)$/, 'commitments', (x, v) => x.id === v]].find(([re]) => re.test(id));
       if (gone) { const v = id.match(gone[0])[1]; s[gone[1]] = s[gone[1]].filter((x) => !gone[2](x, v)); setTimeout(() => window.__panel({ kind: 'state', state: s }), Number(q.get('lag') ?? 120)); }
+      if (id.startsWith('mcp:trust:')) { const [, , name, mode] = id.split(':'); s.connections = s.connections.map((x) => (x.name === name ? { ...x, trust: mode } : x)); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
+      if (id === 'mcp:trustall') { s.trustAll = !s.trustAll; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('look:')) { s.look = id.slice(5); s.name = s.looks.find(([v]) => v === s.look)?.[1] ?? s.name; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       return null;
     };

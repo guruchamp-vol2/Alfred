@@ -31,6 +31,8 @@ cases('command', cmd, [
   ['find ~/Downloads -name "*.tmp" -delete', ASK], ['eval "$X"', ASK], ['some-unknown-tool --flag', ASK], ['sleep 100 &', ASK],
   ["osascript -e 'tell application \"Finder\" to empty trash'", ASK], ['echo "unterminated', ASK], ['cp a b', ASK],
   // Never.
+  ['hyprctl workspaces', BLOCK], ['/usr/bin/hyprctl dispatch x', BLOCK], ['env hyprctl clients', BLOCK], ['echo $(hyprctl clients)', BLOCK],
+  ['"hyprctl" dispatch x', BLOCK], ["'/usr/local/bin/hyprctl' keyword bind = ,Q,exec,firefox", BLOCK], ['~/bin/hyprctl clients', BLOCK], ['nice hyprctl clients', BLOCK],
   ['sudo rm -rf /', BLOCK], ['sudo ls', BLOCK], ['rm -rf ~', BLOCK], ['rm -rf ~/', BLOCK], ['rm -rf /', BLOCK], ['rm -rf $HOME', BLOCK],
   ['rm -rf ~/Documents', BLOCK], ['rm -rf *', BLOCK], ['rm -rf ./*', BLOCK], ['rm -fr ~/Desktop', BLOCK], ['cd ~ && rm -rf *', BLOCK],
   ['rm -rf /Applications', BLOCK], ['rm -rf ..', BLOCK], ['ls; sudo reboot', BLOCK], ['true && shutdown -h now', BLOCK],
@@ -76,7 +78,7 @@ cases('open', (t) => checkOpen(t, HOME), [
   ['~/Documents', SAFE], ['~/Documents/report.pdf', SAFE], ['/Applications/Safari.app', SAFE],
   ['file:///etc/passwd', BLOCK], ['javascript:alert(1)', BLOCK], ['ssh://evil', BLOCK], ['x-apple.systempreferences:com.apple', BLOCK],
   ['~/Downloads/installer.pkg', BLOCK], ['~/Downloads/run.command', BLOCK], ['~/Downloads/Evil.app', BLOCK], ['~/Desktop/a.sh', BLOCK],
-  ['~/Downloads/x.dmg', BLOCK], ['/bin/zsh', BLOCK], ['/usr/bin/python3', BLOCK], ['~/.ssh', BLOCK], ['../../bin/sh', BLOCK], ['', BLOCK],
+  ['~/Downloads/x.dmg', BLOCK], ['~/Downloads/setup.msi', BLOCK], ['~/Desktop/Shortcut.lnk', BLOCK], ['~/Desktop/a.hta', BLOCK], ['/bin/zsh', BLOCK], ['/usr/bin/python3', BLOCK], ['~/.ssh', BLOCK], ['../../bin/sh', BLOCK], ['', BLOCK],
   // A Windows Settings page opens (#81); other Windows links still don't.
   ['ms-settings:personalization-background', SAFE], ['ms-windows-store://pdp/?productid=x', BLOCK], ['ms-msdt:/id x', BLOCK], ['search-ms:query=x', BLOCK],
 ]);
@@ -94,6 +96,17 @@ cases('link', checkLink, [
   ['https://user:pw@example.com', BLOCK],
   ['not a url', BLOCK],
 ]);
+
+// A file link clicked in a reply (#200): only with a home given, and by the open rules.
+const fileLink = (u) => checkLink(u, { home: HOME });
+cases('file link', fileLink, [
+  ['file:///etc/passwd', BLOCK], ['file://otherhost/Users/ken/a.pdf', BLOCK],
+  ['file:///Users/ken/Downloads/run.command', BLOCK], ['file:///Users/ken/Downloads/Evil.app', BLOCK], ['file:///Users/ken/.ssh/id_ed25519', BLOCK],
+  ['file:///Users/ken/Downloads/setup.msi', BLOCK], ['file:///Users/ken/Desktop/Thing.lnk', BLOCK], ['file:///Users/ken/Desktop/go.vbs', BLOCK],
+  ['file:///Users/ken/Desktop/Site.webloc', BLOCK], ['file:///Users/ken/Desktop/x.reg', BLOCK],
+  ...(process.platform === 'win32' ? [] : [['file:///Users/ken/Documents/My%20Report.pdf', SAFE], ['file://localhost/Users/ken/Documents', SAFE]]),
+]);
+assert.equal(checkLink('file:///Users/ken/Documents/My%20Report.pdf', { home: HOME, executable: true }).level, BLOCK, 'an executable file never opens from a click');
 
 cases('url', checkUrl, [
   ['https://example.com/page', SAFE], ['http://news.ycombinator.com', SAFE], ['https://192.0.2.10/x', SAFE],
@@ -492,6 +505,14 @@ console.log('safety loophole tests: passed');
     [{ name: 'create_payment', annotations: {} }, ASK, false],
     [{ name: 'pay_invoice' }, ASK, true],
     [{ name: 'post' }, ASK, true],
+    // #193: a smart-home connection trusted for its lights still asks before a door or alarm.
+    [{ name: 'unlock_door' }, ASK, true],
+    [{ name: 'lock_door' }, ASK, true],
+    [{ name: 'arm_system' }, ASK, true],
+    [{ name: 'disarm_system' }, ASK, true],
+    [{ name: 'HassUnlock' }, ASK, true],
+    [{ name: 'alarm_clock' }, ASK, false],
+    [{ name: 'charm_list', annotations: { readOnlyHint: true } }, 'safe', undefined],
     [{ name: 'list_posts', annotations: { readOnlyHint: true } }, SAFE, undefined],
     [{ name: 'get_sender', annotations: { readOnlyHint: true } }, SAFE, undefined],
   ];
@@ -538,7 +559,7 @@ console.log('safety loophole tests: passed');
     const H = nodePath.join(T, 'home'), B = nodePath.join(H, 'Brain'), RAW = nodePath.join(B, '_raw');
     fs.mkdirSync(nodePath.join(RAW, 'calls'), { recursive: true }); fs.mkdirSync(nodePath.join(B, '_context'));
     fs.writeFileSync(nodePath.join(RAW, 'calls', 'a.md'), 'x');
-    fs.symlinkSync(RAW, nodePath.join(H, 'evidence'), 'dir');
+    fs.symlinkSync(RAW, nodePath.join(H, 'evidence'), process.platform === 'win32' ? 'junction' : 'dir');
     const ro = { readOnly: [RAW] }, raw = 'That is raw evidence in your second brain, so it is read-only.';
     const w = (p, o = {}) => checkWrite(p, H, { ...ro, ...o });
     assert.equal(w(nodePath.join(RAW, 'calls', 'new.md')).level, BLOCK, 'a new file in _raw');
@@ -605,4 +626,25 @@ console.log('safety loophole tests: passed');
   } finally { fs.rmSync(T, { recursive: true, force: true }); }
   if (failures.length) { console.error(failures.join('\n')); process.exit(1); }
   console.log('safety (read-only tree) tests: passed');
+}
+
+// Commands built to make a regex backtrack for ages (CodeQL js/redos) are still read straight away.
+{
+  const t0 = performance.now();
+  for (const c of ['"' + '\\\\!'.repeat(40), 'cd' + '   &&cd'.repeat(40), 'cd ' + '# &&cd '.repeat(40), 'for _ in ' + '-'.repeat(60)]) classifyCommand(c, HOME);
+  assert.ok(performance.now() - t0 < 1000, 'slow-regex commands took too long');
+  assert.equal(classifyCommand('for i in 1 2; do echo ${i > /tmp/x/n.txt; done', HOME, { exists: () => false }).level, ASK, 'unclosed ${ is not unrolled');
+  assert.equal(classifyCommand('echo "a\\" b" > /dev/null', HOME).level, classifyCommand('echo "a b" > /dev/null', HOME).level, 'escaped quote inside quotes');
+}
+
+// The "search all of home" refusal names Spotlight and macOS prompts only on a Mac (#159: Windows got told to use mdfind).
+{
+  const real = process.platform;
+  try {
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    const r = checkRead('C:/Users/ken', 'C:/Users/ken', { recursive: true });
+    assert.equal(r.level, BLOCK); assert.doesNotMatch(r.reason, /mdfind|macOS/);
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    assert.match(checkRead(HOME, HOME, { recursive: true }).reason, /mdfind/);
+  } finally { Object.defineProperty(process, 'platform', { value: real }); }
 }

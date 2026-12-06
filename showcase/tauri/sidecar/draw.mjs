@@ -7,7 +7,7 @@ import { checkUrl } from './safety.mjs';
 import { COUNTRIES } from './countries.mjs';
 
 export const LIMITS = { beats: 12, marks: 40, points: 200, parts3d: 40, atoms: 120, photoBytes: 800_000, iconBytes: 64_000,
-  nodes: 16, links: 24, columns: 6, rows: 12, bars: 12, labels: 8, pins: 12, shade: 40, routes: 8, steps: 10, tex: 300, vertices: 16, questions: 6, cardsShown: 4 };
+  nodes: 16, links: 24, columns: 6, rows: 12, bars: 12, labels: 8, pins: 12, shade: 40, routes: 8, steps: 10, tex: 300, vertices: 16, questions: 6, cardsShown: 8 };
 export const TONES = ['accent', 'teal', 'amber', 'coral', 'lilac', 'sky', 'lime', 'red', 'white'];
 // Marks on the real screen (they need a place on it), actions in apps, and cards drawn on calm space.
 export const SCREEN = ['point', 'target', 'hover', 'ring', 'frame', 'underline', 'strike', 'check', 'cross', 'connect', 'trace', 'num', 'label', 'write', 'scroll', 'spotlight', 'highlight', 'line', 'curve', 'arrow', 'circle', 'rect'];
@@ -80,14 +80,90 @@ const Mark = z.object({
 const BEAT_KEYS = new Set(['say', 'marks', 'wait']), CALL_KEYS = new Set(['target', 'beats', 'edit', 'deep', 'keep']);
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const loose = (o, keep) => Object.fromEntries(Object.entries(o).filter(([k]) => !keep.has(k)));
+// The model sees a card's list items only as objects (drawModelSchema), so the shapes it guesses are set right here:
+// {x, y, z} (or {x, y}) for [x, y, z], {min, max} for a range, a row keyed by column, {text} for a plain list item.
+const asVec = (v) => (!isObj(v) ? v : 'x' in v && 'y' in v ? ['x', 'y', 'z'].filter((k) => k in v).map((k) => v[k])
+  : 'min' in v && 'max' in v ? [v.min, v.max] : typeof v.from === 'number' && typeof v.to === 'number' ? [v.from, v.to] : v);
+const asVecs = (v) => (Array.isArray(v) ? v.map(asVec) : v);
+const asText = (v) => (isObj(v) && typeof v.text === 'string' ? v.text : v);
+const each = (v, f) => (Array.isArray(v) ? v.map((x) => (isObj(x) ? f(x) : x)) : v);
+// A 3D place written flat ({x, y} or [x, y]) gets z = 0; a size as {w, h, d} is [w, h, d] (two numbers stay wrong).
+const vec3 = (v, k) => {
+  const a = isObj(v) && 'w' in v && 'h' in v ? [v.w, v.h, ...('d' in v ? [v.d] : [])] : asVec(v);
+  return k !== 'size' && Array.isArray(a) && a.length === 2 && a.every((n) => typeof n === 'number') ? [...a, 0] : a;
+};
+const vecs = (o, keys) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, keys.includes(k) ? vec3(v, k) : v]));
+// Lists and places sent as JSON text ("[{…}]"), as DeepSeek does, are read as what they say.
+const SHAPED = new Set(['at', 'to', 'tie', 'points', 'items', 'branches', 'sources', 'x_range', 'y_range', 'plots', 'dots', 'keys', 'events', 'parts',
+  'nodes', 'links', 'columns', 'rows', 'bars', 'labels', 'shade', 'pins', 'routes', 'steps', 'vertices', 'lines', 'angles', 'circles', 'questions', 'action', 'marks', 'beats', 'edit']);
+// Near-JSON as free models write it (#240: Nemotron's Python-style steps), turned into JSON, as jsonrepair and vLLM's
+// pythonic parser do: 'single quotes', True/False/None, unquoted keys, trailing commas. null when it isn't that.
+function loosen(s) {
+  let out = '';
+  for (let i = 0; i < s.length;) {
+    const c = s[i];
+    if (c === '"' || c === "'") {
+      let j = i + 1, str = '';
+      for (; j < s.length && s[j] !== c; j++) {
+        if (s[j] === '\\' && j + 1 < s.length) { j++; str += s[j] === "'" ? "'" : `\\${s[j]}`; }
+        else str += s[j] === '"' ? '\\"' : s[j] < ' ' ? JSON.stringify(s[j]).slice(1, -1) : s[j];
+      }
+      if (j >= s.length) return null;
+      out += `"${str}"`; i = j + 1;
+    } else if (/[A-Za-z_$]/.test(c)) {
+      const word = /^[\w$]+/.exec(s.slice(i))[0], after = s.slice(i + word.length).trimStart()[0];
+      const lit = { True: 'true', False: 'false', None: 'null', true: 'true', false: 'false', null: 'null' }[word];
+      if (after === ':') out += JSON.stringify(word);
+      else if (lit) out += lit;
+      else return null;
+      i += word.length;
+    } else if (c === ',' && /^\s*[\]}]/.test(s.slice(i + 1))) i++;
+    else { out += c; i++; }
+  }
+  return out;
+}
+// A list or object sent as text: strict JSON, near-JSON (above), in a ```code fence```, or JSON inside a JSON string.
+// Anything else stays the text it was.
+export const unjson = (v, depth = 0) => {
+  if (typeof v !== 'string') return v;
+  const s = v.trim().replace(/^```[\w-]*\s*([^]*?)\s*```$/, '$1');
+  if (depth < 2 && /^"[^]*"$/.test(s)) { try { const x = unjson(JSON.parse(s), depth + 1); return typeof x === 'string' ? v : x; } catch { return v; } }
+  if (!/^[[{]/.test(s)) return v;
+  try { return JSON.parse(s); } catch { /* not strict JSON: try near-JSON */ }
+  const fixed = loosen(s);
+  try { const x = fixed == null ? null : JSON.parse(fixed); return x && typeof x === 'object' ? x : v; } catch { return v; }
+};
+const parsed = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, SHAPED.has(k) ? unjson(v) : v]));
+function fixShapes(m) {
+  const out = parsed(m);
+  for (const k of ['x_range', 'y_range']) if (k in out) out[k] = asVec(out[k]);
+  if ('points' in out) out.points = asVecs(out.points);
+  if ('plots' in out) out.plots = each(out.plots, (p) => ({ ...p, points: asVecs(p.points) }));
+  if ('parts' in out) out.parts = each(out.parts, (p) => ({ ...vecs(p, ['at', 'size', 'rot']), ...(isObj(p.motion) ? { motion: vecs(p.motion, ['around', 'to']) } : {}) }));
+  if (Array.isArray(out.items)) out.items = out.items.map(asText);
+  if ('branches' in out) out.branches = each(out.branches, (b) => (Array.isArray(b.items) ? { ...b, items: b.items.map(asText) } : b));
+  if (Array.isArray(out.rows)) {
+    const cols = Array.isArray(out.columns) ? out.columns : [];
+    out.rows = out.rows.map((r) => (!isObj(r) ? r : cols.length && cols.every((c) => c in r) ? cols.map((c) => r[c]) : Object.values(r)));
+  }
+  return out;
+}
 function tidyMark(m) {
+  // A bare string is a kind on its own ("check"): some models send that.
+  if (typeof m === 'string' && m.trim()) return { kind: m.trim() };
   if (!isObj(m)) return m;
+  // at, to and tie given as words are a text place.
+  for (const k of ['at', 'to', 'tie']) if (typeof m[k] === 'string' && m[k].trim()) m = { ...m, [k]: { text: m[k].trim() } };
+  // An empty field (text: "") is one left out, not a mistake to send back.
+  if (Object.values(m).includes('')) m = Object.fromEntries(Object.entries(m).filter(([, v]) => v !== ''));
+  m = fixShapes(m);
   if (m.kind === 'button' && !m.text && typeof m.label === 'string') return { ...m, text: m.label };
   if (m.kind === 'card' && !m.text && !m.heading && typeof m.title === 'string') return { ...m, heading: m.title };
   return m;
 }
 function tidyBeat(b) {
   if (!isObj(b)) return b;
+  b = parsed(b);
   const extra = loose(b, BEAT_KEYS);
   let marks = b.marks ?? [];
   if (Object.keys(extra).length && Array.isArray(marks)) {
@@ -97,7 +173,19 @@ function tidyBeat(b) {
   // No line to say (#117): it draws without a caption instead of the whole drawing failing.
   return { ...b, say: typeof b.say === 'string' ? b.say : '', marks: Array.isArray(marks) ? marks.map(tidyMark) : marks };
 }
+// Reading a card (#143): a deep explanation closes each card as the next opens, so a card stays at least as long as its
+// words take to read, about 200 a minute, between 3 and 30 seconds. Names, places and settings aren't read.
+const NOT_READ = new Set(['kind', 'tone', 'card_size', 'at', 'part', 'id', 'url', 'link', 'photo', 'image', 'icon', 'query', 'smiles', 'points', 'tie', 'action', 'color', 'side']);
+const wordsIn = (v, key = '') => (NOT_READ.has(key) ? 0 : typeof v === 'string' ? v.split(/\s+/).filter(Boolean).length
+  : Array.isArray(v) ? v.reduce((n, x) => n + wordsIn(x), 0) : v && typeof v === 'object' ? Object.entries(v).reduce((n, [k, x]) => n + wordsIn(x, k), 0) : 0);
+export function readSecs(marks) {
+  const words = (marks ?? []).filter((m) => CARDS.includes(m?.kind)).reduce((n, m) => n + wordsIn(m), 0);
+  return words ? Math.min(30, Math.max(3, Math.round(words / 3.3))) : 0;
+}
 export function tidyDraw(a) {
+  if (isObj(a)) a = parsed(a);
+  // A lone mark sent as the whole call, with no beats (DeepSeek).
+  if (isObj(a) && a.beats === undefined && !a.edit && typeof a.kind === 'string') a = { ...a, beats: [{ marks: [] }] };
   if (!isObj(a) || !Array.isArray(a.beats)) return a;
   const extra = loose(a, CALL_KEYS);
   let beats = Object.keys(extra).length && a.beats.length === 1 && isObj(a.beats[0]) ? [{ ...extra, ...a.beats[0] }] : a.beats;
@@ -114,6 +202,17 @@ export const DrawArgs = z.preprocess(tidyDraw, z.object({
   deep: z.boolean().optional(),
   keep: z.boolean().optional(),
 }));
+
+/** What the model is shown of draw, from its lean schema: every field and type, but a card's list items (bars, nodes,
+ *  parts …) only as objects with their counts; their fields are in draw's description. */
+export function drawModelSchema(lean) {
+  const marks = lean.properties.beats.items.properties.marks.items.properties;
+  // Places (at, to, tie) keep their fields: shown only as objects, Claude tied cards to guessed pixels.
+  // additionalProperties says the items take any fields: OpenAI's strict mode can't, so draw goes to it non-strict
+  // (a bare object became one with no fields allowed, and OpenAI refused every request, #156).
+  for (const [k, p] of Object.entries(marks)) if (p.type === 'array' && p.items?.type === 'object') marks[k] = { type: 'array', items: { type: 'object', additionalProperties: true }, ...(p.minItems ? { minItems: p.minItems } : {}), ...(p.maxItems ? { maxItems: p.maxItems } : {}) };
+  return lean;
+}
 
 const hasAt = (t) => !!t && (t.text != null || t.id != null || (t.x != null && t.y != null));
 /** Everything wrong with a draw call that the schema can't say, as lines for the model; [] when it's fine. */
@@ -163,6 +262,19 @@ export function checkDraw(args) {
 }
 
 const quoted = (list) => list.map((s) => `"${s}"`).join(', ');
+// The closest id, when a model writes "node-1" for "node1" or drops a character: a suggestion, never a substitution.
+const cleanId = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function nearId(id, ids) {
+  const c = cleanId(id);
+  if (!c) return null;
+  let best = null, bd = Infinity;
+  for (const k of ids) {
+    const d = editDistance(c, cleanId(k));
+    if (d < bd) { bd = d; best = k; }
+  }
+  const max = c.length <= 2 ? 0 : Math.max(1, Math.floor(c.length / 3));
+  return best && best !== id && bd <= max ? best : null;
+}
 // Ids that must be there and be different: nodes of a flow, vertices of a figure.
 function idProblems(list, what) {
   const seen = new Set(), out = [];
@@ -218,7 +330,13 @@ const CHECKS = {
   geometry(m) {
     const vs = m.vertices ?? [], ids = new Set(vs.map((v) => v.id));
     if (vs.length < 2) return ['needs vertices (at least 2, each {id, x, y} in your own units, y up).'];
-    const out = idProblems(vs, 'vertices'), known = (id, who) => { if (!ids.has(id)) out.push(`${who}: no vertex has the id "${id}" (vertices: ${quoted([...ids])}).`); };
+    const out = idProblems(vs, 'vertices'), known = (id, who) => {
+      if (ids.has(id)) return;
+      const s = nearId(id, [...ids]);
+      const nospace = String(id).replace(/\s+/g, '');
+      const why = /\s/.test(String(id)) && ids.has(nospace) ? ` (ids can't contain spaces; write "${nospace}")` : s ? `; did you mean "${s}"` : '';
+      out.push(`${who}: no vertex has the id "${id}"${why} (vertices: ${quoted([...ids])}).`);
+    };
     if (!m.lines?.length && !m.circles?.length) out.push('needs lines ({from, to}) or circles ({at, r}) between its vertices.');
     (m.lines ?? []).forEach((l, k) => { known(l.from, `line ${k + 1}`); known(l.to, `line ${k + 1}`); if (l.from === l.to) out.push(`line ${k + 1} goes from "${l.from}" to itself.`); });
     (m.angles ?? []).forEach((a, k) => { for (const id of [a.at, a.from, a.to]) known(id, `angle ${k + 1}`); if (a.at === a.from || a.at === a.to || a.from === a.to) out.push(`angle ${k + 1}: at (its corner), from and to (a point on each arm) must be three different vertices.`); });
@@ -494,11 +612,26 @@ const LOOKABLE = /^image\/(png|jpe?g|gif|webp)$/;
 export function createPhotos({ fetchImpl = fetch, max = 12 } = {}) {
   const seen = new Map();
   const key = (m) => (m.url ? `url ${String(m.url).trim()}` : `query ${String(m.query ?? '').trim().toLowerCase().replace(/[\s_]+/g, ' ')}`);
+  // Pictures taken here (the camera): known by a camera:N url, never fetched.
+  const LOCAL = /^camera:\d+$/;
+  let shots = 0;
+  const local = (url) => {
+    const got = seen.get(key({ url }));
+    if (!got) throw new Error('That camera picture is gone: call look_through_camera again for a new one.');
+    return got;
+  };
   return {
+    /** Keeps a picture taken here (a data URL) as looked at, so a photo mark can show and label it; returns its url. */
+    add({ src, title = '', credit = '' }) {
+      const url = `camera:${++shots}`;
+      seen.set(key({ url }), { src, title, credit });
+      while (seen.size > max) seen.delete(seen.keys().next().value);
+      return url;
+    },
     /** Fetches the picture a photo mark would show and returns it for the model to look at: { title, mediaType, data }. */
     async see({ query, url }) {
       if (!query && !url) throw new Error('Give query (a thing with a Wikipedia page) or url (a link to a picture).');
-      const got = await photoFor({ query, url }, { fetchImpl }), m = /^data:([^;]+);base64,(.*)$/s.exec(got.src);
+      const got = url && LOCAL.test(String(url).trim()) ? local(String(url).trim()) : await photoFor({ query, url }, { fetchImpl }), m = /^data:([^;]+);base64,(.*)$/s.exec(got.src);
       if (!m || !LOOKABLE.test(m[1])) throw new Error("That picture is a kind that can't be looked at here (a drawing file or an icon). Try another picture, or show this one without labels.");
       const k = key({ query, url });
       seen.delete(k); seen.set(k, got);
@@ -515,7 +648,7 @@ export function createPhotos({ fetchImpl = fetch, max = 12 } = {}) {
       return null;
     },
     /** The picture for a photo mark: the one looked at, else fetched now. */
-    get: async (m) => seen.get(key(m)) ?? photoFor({ query: m.query, url: m.url }, { fetchImpl }),
+    get: async (m) => seen.get(key(m)) ?? (m.url && LOCAL.test(String(m.url).trim()) ? local(String(m.url).trim()) : photoFor({ query: m.query, url: m.url }, { fetchImpl })),
   };
 }
 const icons = new Map();
@@ -607,7 +740,10 @@ export function checkFlow(m) {
   if (!links.length) out.push('needs links (each {from, to}: the ids of two nodes).');
   if (m.dir === 'up') out.push('dir for a flow is down or right.');
   links.forEach((l, k) => {
-    for (const end of [l.from, l.to]) if (!ids.has(end)) out.push(`link ${k + 1}: no node has the id "${end}" (nodes: ${quoted([...ids])}).`);
+    for (const end of [l.from, l.to]) if (!ids.has(end)) {
+      const s = nearId(end, [...ids]);
+      out.push(`link ${k + 1}: no node has the id "${end}"${s ? `; did you mean "${s}"` : ''} (nodes: ${quoted([...ids])}).`);
+    }
     if (l.from === l.to) out.push(`link ${k + 1} goes from "${l.from}" to itself.`);
   });
   return out;

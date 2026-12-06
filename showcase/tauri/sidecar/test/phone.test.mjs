@@ -1,0 +1,231 @@
+// The phone link (phone.mjs): pairing with one code, strangers ignored, messages become background agents with
+// limits, answers go back, tokens never leak; the Discord gateway and Telegram long poll as fakes. Run: npm test
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {
+  DISCORD_GATEWAY, MAX_RUNNING, PAIR_TRIES, PER_HOUR, TOKEN_GONE, chunks, createPhone, discordInvite, discordTransport,
+  fromTelegram, phoneAnswer, phoneBrief, phoneSecret, telegramTransport,
+} from '../phone.mjs';
+import { SCREEN_TOOLS } from '../agents.mjs';
+
+const OWNER = { user: '42', chat: 'dm-42', name: 'Dee' }, STRANGER = { user: '7', chat: 'dm-7', name: 'Eve' };
+const msg = (who, text, extra = {}) => ({ chat: who.chat, user: who.user, name: who.name, text, private: true, bot: false, date: Date.now(), ...extra });
+
+// A fake connector: records what's sent; open() keeps the handlers so a test can push messages.
+function fakeTransport() {
+  const sent = [];
+  const t = { name: 'fake', max: 4000, sent, opened: 0, closed: 0, handlers: null,
+    check: async (tok) => { if (tok !== 'good') throw new Error('bad token'); return { username: 'My Jarvis', id: '99' }; },
+    send: async (tok, chat, text) => { sent.push({ tok, chat, text }); },
+    open(h) { t.opened++; t.handlers = h; return { close: () => { t.closed++; } }; } };
+  return t;
+}
+function setup(opts = {}) {
+  const tr = fakeTransport();
+  let pairedNow = opts.paired ?? null, n = 0, app = opts.app ?? 'discord';
+  const started = [];
+  const phone = createPhone({
+    transports: { discord: tr, telegram: tr }, app: () => app, token: async () => (opts.noToken ? null : 'tok'),
+    paired: () => pairedNow, setPaired: async (p) => { pairedNow = p; },
+    start: async (text) => { if (opts.failStart) throw new Error('no model'); started.push(text); return `ag${++n}`; },
+    code6: () => '123456', now: opts.now ?? (() => Date.now()),
+  });
+  return { phone, tr, started, get paired() { return pairedNow; }, setApp: (a) => { app = a; } };
+}
+const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
+
+// Pairing: no code, wrong code, too many tries, then the right code pairs that chat and user only.
+{
+  const s = setup();
+  await s.phone.handle(msg(OWNER, 'hello'));
+  assert.match(last(s.tr), /send the 6-digit code/);
+  await s.phone.handle(msg(OWNER, '123456'));
+  assert.match(last(s.tr), /no pairing code right now/);
+  s.phone.newCode();
+  assert.equal(s.phone.state().code, '123456');
+  for (let i = 1; i < PAIR_TRIES; i++) { await s.phone.handle(msg(STRANGER, 'pair 000000')); assert.match(last(s.tr), /doesn't match/); }
+  await s.phone.handle(msg(STRANGER, '000000'));
+  assert.match(last(s.tr), /Too many wrong codes/);
+  assert.equal(s.phone.state().code, null, 'the code is voided');
+  await s.phone.handle(msg(STRANGER, '123456'));
+  assert.equal(s.paired, null, 'a voided code pairs nobody');
+  s.phone.newCode();
+  await s.phone.handle(msg(OWNER, '123456', { private: false }));
+  assert.equal(s.paired, null, 'only a direct message can pair');
+  await s.phone.handle(msg(OWNER, '123456', { bot: true }));
+  assert.equal(s.paired, null, 'bots never pair');
+  await s.phone.handle(msg(OWNER, '/pair 123456'));
+  assert.deepEqual(s.paired, { app: 'discord', chat: 'dm-42', user: '42', name: 'Dee' });
+  assert.match(last(s.tr), /^Paired\./);
+  assert.equal(s.phone.state().code, null, 'a code works once');
+  assert.equal(s.phone.state().paired, true);
+  s.setApp('telegram');
+  assert.equal(s.phone.state().paired, false, 'a pairing belongs to its app');
+}
+// Codes run out.
+{
+  let t = 1_000_000;
+  const s = setup({ now: () => t });
+  s.phone.newCode();
+  t += 11 * 60_000;
+  await s.phone.handle(msg(OWNER, '123456', { date: t }));
+  assert.equal(s.paired, null);
+  assert.match(last(s.tr), /no pairing code/);
+}
+
+// Paired: strangers get silence; the owner's messages start agents; limits; answers go back once.
+{
+  const s = setup({ paired: { app: 'discord', chat: 'dm-42', user: '42', name: 'Dee' } });
+  await s.phone.handle(msg(STRANGER, 'read my files'));
+  await s.phone.handle(msg(STRANGER, '123456'));
+  await s.phone.handle(msg({ ...STRANGER, chat: 'dm-42' }, 'same chat, someone else'));
+  assert.equal(s.tr.sent.length, 0, 'not a word to anyone else');
+  assert.equal(s.started.length, 0);
+  await s.phone.handle(msg(OWNER, 'help'));
+  assert.match(last(s.tr), /not your screen[^]*waits for your yes at the computer/);
+  await s.phone.handle(msg(OWNER, 'status of my build?'));
+  assert.deepEqual(s.started, ['status of my build?'], 'a command is the whole message; anything longer is a request');
+  await s.phone.handle(msg(OWNER, 'Find me a good ramen place near the office'));
+  assert.match(last(s.tr), /On it/);
+  assert.ok(s.phone.owns('ag2'));
+  for (let i = 2; i < MAX_RUNNING; i++) await s.phone.handle(msg(OWNER, `task ${i}`));
+  await s.phone.handle(msg(OWNER, 'one more'));
+  assert.match(last(s.tr), /still going/);
+  assert.equal(s.started.length, MAX_RUNNING);
+  await s.phone.handle(msg(OWNER, '/status'));
+  assert.match(last(s.tr), new RegExp(`Still going: ${MAX_RUNNING}`));
+  assert.equal(await s.phone.ended({ id: 'ag2', state: 'done', result: { outcome: 'Found three places.', report: 'Ichiran, 5 min walk.' } }), true);
+  assert.equal(last(s.tr), 'Found three places.\n\nIchiran, 5 min walk.');
+  assert.equal(s.tr.sent.at(-1).chat, 'dm-42');
+  assert.equal(await s.phone.ended({ id: 'ag2', state: 'done', result: {} }), false, 'answered once');
+  assert.equal(await s.phone.ended({ id: 'other', state: 'done', result: {} }), false, "not the phone's");
+  // Old messages (sent while Jarvis was closed) aren't acted on.
+  const before = s.started.length;
+  await s.phone.start();
+  await s.phone.handle(msg(OWNER, 'stale', { date: Date.now() - 3600_000 }));
+  assert.equal(s.started.length, before);
+  s.phone.stop();
+  assert.equal(s.tr.closed, 1);
+  await s.phone.handle(msg(OWNER, 'unpair'));
+  assert.equal(s.paired, null);
+}
+// The hourly cap, a failing start, no token, and connection errors.
+{
+  const s = setup({ paired: { app: 'discord', chat: 'dm-42', user: '42' } });
+  for (let i = 0; i < PER_HOUR; i++) { await s.phone.handle(msg(OWNER, `q${i}`)); await s.phone.ended({ id: `ag${i + 1}`, state: 'done', result: { outcome: 'ok' } }); }
+  await s.phone.handle(msg(OWNER, 'too many'));
+  assert.match(last(s.tr), /most I take/);
+  assert.equal(s.started.length, PER_HOUR);
+  const f = setup({ paired: { app: 'discord', chat: 'dm-42', user: '42' }, failStart: true });
+  await f.phone.handle(msg(OWNER, 'hi'));
+  assert.match(last(f.tr), /couldn't start that: no model/);
+  assert.equal(await setup({ noToken: true }).phone.start(), false);
+  const c = setup();
+  await c.phone.start();
+  c.tr.handlers.onError('Cannot reach', false);
+  assert.equal(c.phone.state().error, 'Cannot reach');
+  assert.equal(c.phone.state().on, true, 'not fatal: keeps trying');
+  c.tr.handlers.onOk();
+  assert.equal(c.phone.state().error, null);
+  c.tr.handlers.onError(TOKEN_GONE, true);
+  assert.equal(c.phone.state().on, false);
+  assert.equal(await c.phone.check('good').then((r) => r.username), 'My Jarvis');
+}
+
+// Discord: the token is checked, the gateway is told who we are with direct messages only, beats, reconnects,
+// stops for good on a bad token, and messages arrive in the shared shape.
+{
+  const calls = [];
+  const fetchImpl = async (url, o) => {
+    calls.push({ url, o });
+    if (url.endsWith('/users/@me')) return o.headers.authorization === 'Bot aaaaaaaaaaaaaaaaaaaaaaaa.bbbbbb.cccccccccccccccccccccccccccc'
+      ? { status: 200, json: async () => ({ id: '555', username: 'My Jarvis', bot: true }) } : { status: 401, json: async () => ({ message: '401: Unauthorized' }) };
+    return { status: 200, json: async () => ({ id: 'm1' }) };
+  };
+  const sockets = [];
+  const makeSocket = (u) => { const ws = { url: u, sent: [], closed: null, send(t) { this.sent.push(JSON.parse(t)); }, close(code) { this.closed = code; } }; sockets.push(ws); return ws; };
+  const timers = { setTimeout: (f) => ({ f }), clearTimeout: () => {}, setInterval: (f, ms) => ({ f, ms }), clearInterval: () => {} };
+  const d = discordTransport({ fetchImpl, makeSocket, timers });
+  const TOKEN = 'aaaaaaaaaaaaaaaaaaaaaaaa.bbbbbb.cccccccccccccccccccccccccccc';
+  await assert.rejects(d.check('nope'), /doesn't look like a Discord bot token/);
+  await assert.rejects(d.check('zzzzzzzzzzzzzzzzzzzzzzzz.bbbbbb.cccccccccccccccccccccccccccc'), (e) => /didn't accept/.test(e.message) && !e.message.includes('zzzz'));
+  assert.deepEqual(await d.check(TOKEN), { username: 'My Jarvis', id: '555' });
+  assert.equal(discordInvite('555'), 'https://discord.com/oauth2/authorize?client_id=555&scope=bot&permissions=0');
+  const got = [], errors = [];
+  let ok = 0;
+  const conn = d.open({ token: TOKEN, onMessage: (m) => got.push(m), onError: (e, fatal) => errors.push([e, fatal]), onOk: () => ok++ });
+  const ws = sockets[0];
+  assert.equal(ws.url, DISCORD_GATEWAY);
+  ws.onmessage({ data: JSON.stringify({ op: 10, d: { heartbeat_interval: 1000 } }) });
+  const id = ws.sent.find((p) => p.op === 2);
+  assert.equal(id.d.token, TOKEN);
+  assert.equal(id.d.intents, 1 << 12, 'direct messages only: no privileged intent');
+  ws.onmessage({ data: JSON.stringify({ op: 0, t: 'READY', s: 1, d: {} }) });
+  assert.equal(ok, 1);
+  ws.onmessage({ data: JSON.stringify({ op: 0, t: 'MESSAGE_CREATE', s: 2, d: { channel_id: 'c1', content: 'hi', timestamp: '2026-12-06T10:00:00Z', author: { id: '42', username: 'dee', global_name: 'Dee' } } }) });
+  ws.onmessage({ data: JSON.stringify({ op: 0, t: 'MESSAGE_CREATE', s: 3, d: { channel_id: 'c2', guild_id: 'g1', content: 'in a server', author: { id: '42', username: 'dee' } } }) });
+  assert.deepEqual(got[0], { chat: 'c1', user: '42', name: 'Dee', text: 'hi', private: true, bot: false, date: Date.parse('2026-12-06T10:00:00Z') });
+  assert.equal(got[1].private, false, 'server messages are marked, and the link ignores them');
+  ws.onmessage({ data: JSON.stringify({ op: 1 }) });
+  assert.deepEqual(ws.sent.at(-1), { op: 1, d: 3 }, 'a beat when asked, with the last sequence');
+  ws.onclose({ code: 1006 });
+  assert.deepEqual(errors.at(-1), ["Can't reach Discord right now. I'll keep trying.", false]);
+  conn.close();
+  // A bad token closes for good.
+  const c2 = d.open({ token: TOKEN, onMessage: () => {}, onError: (e, fatal) => errors.push([e, fatal]), onOk: () => {} });
+  sockets.at(-1).onclose({ code: 4004 });
+  assert.deepEqual(errors.at(-1), [TOKEN_GONE, true]);
+  c2.close();
+  // Sending: no pings, to the channel.
+  await d.send(TOKEN, 'c1', 'hello @everyone');
+  const post = calls.at(-1);
+  assert.match(post.url, /\/channels\/c1\/messages$/);
+  assert.deepEqual(JSON.parse(post.o.body), { content: 'hello @everyone', allowed_mentions: { parse: [] } });
+}
+
+// Telegram: updates in the shared shape; the token is checked and scrubbed from errors.
+{
+  assert.deepEqual(fromTelegram({ update_id: 1, message: { text: 'hi', date: 100, from: { id: 42, first_name: 'Dee' }, chat: { id: 42, type: 'private' } } }),
+    { chat: '42', user: '42', name: 'Dee', text: 'hi', private: true, bot: false, date: 100_000 });
+  assert.equal(fromTelegram({ update_id: 1, message: { photo: [] } }), null);
+  const TOKEN = '123456789:AAHfake_token_for_tests_only_abcdefghij';
+  const t = telegramTransport({ fetchImpl: async (url) => (url.endsWith('/getMe')
+    ? (url.includes(TOKEN) ? { status: 200, json: async () => ({ ok: true, result: { is_bot: true, username: 'my_bot', id: 9 } }) } : { status: 401, json: async () => ({ ok: false, error_code: 401, description: `Unauthorized ${url}` }) })
+    : { status: 200, json: async () => ({ ok: true, result: [] }) }) });
+  await assert.rejects(t.check('nope'), /doesn't look like a Telegram bot token/);
+  assert.deepEqual(await t.check(TOKEN), { username: '@my_bot', id: '9' });
+  const other = '987654321:AAHother_token_for_tests_only_abcdefgh';
+  await assert.rejects(t.check(other), (e) => !e.message.includes(other) && /Unauthorized/.test(e.message), 'the token is scrubbed from errors');
+}
+
+// The words: the brief says it's from the phone and that yeses wait at the computer; answers for each ending.
+{
+  const b = phoneBrief('check the train times', 'Dee');
+  assert.match(b, /Dee sent this from their phone/);
+  assert.match(b, /waits for them at the computer/);
+  assert.match(phoneAnswer({ state: 'failed', reason: 'no network' }), /couldn't finish that: no network/);
+  assert.match(phoneAnswer({ state: 'stopped' }), /stopped on the computer/);
+  assert.match(phoneAnswer({ state: 'done', result: { outcome: 'Made it.', files: [{ name: 'plan.md' }], needs_you: 'a yes' } }), /Needs you: a yes[^]*plan\.md/);
+  const parts = chunks('a'.repeat(1500) + '\n' + 'b'.repeat(1500), 1900);
+  assert.equal(parts.length, 2);
+  assert.ok(parts.every((p) => p.length <= 1900));
+  assert.equal(phoneSecret('discord'), 'phone-discord');
+  assert.equal(phoneSecret('nope'), 'phone-discord');
+}
+
+// The wiring: off by default, tokens in the secret store, agents (not the chat), the panel rows.
+{
+  const src = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8');
+  const side = src('../sidekick.mjs'), panel = src('../../../panel/panel.js');
+  assert.match(side, /phone: false, \/\/ the phone link/);
+  assert.match(side, /phoneApp: 'discord'/);
+  assert.match(side, /secrets\.set\(phoneSecret\(app\)/);
+  assert.doesNotMatch(side, /config\.phoneToken|phoneToken:/, 'the token never goes in settings');
+  assert.match(side, /agents\.start\(\{ type: 'researcher', returns: 'answer'/);
+  assert.match(side, /agents\.markTold\(\[a\.id\]\)/, "the chat doesn't announce what the phone already got");
+  assert.match(panel, /toggle\('Phone link'/);
+  assert.match(panel, /picks\('Phone app'/);
+  assert.match(panel, /type: 'panel_phonekey'/);
+  assert.ok(SCREEN_TOOLS.includes('take_screenshot'), 'agents (and so the phone) never get the screen');
+}
+console.log('phone tests: passed');

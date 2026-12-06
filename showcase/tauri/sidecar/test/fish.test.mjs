@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { encode, decode } from '../msgpack.mjs';
 import { FishVoice, fishAccount, startRequest, FISH_LIVE } from '../fish.mjs';
+import { FISH_KEYS_PAGE, isFishVoice } from '../fish.mjs';
 
 // MessagePack round trips, including the shapes Fish sends and expects.
 for (const v of [null, true, false, 0, 1, 127, 128, 255, 256, 65535, 65536, 2 ** 32 - 1, -1, -32, -33, -129, -40000, 0.5, -2.25, '', 'hi', 'é✓', 'x'.repeat(40), 'y'.repeat(300), 'z'.repeat(70000),
@@ -101,8 +102,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const fake = (status, body) => async () => ({ status, ok: status < 300, json: async () => body });
 assert.deepEqual(await fishAccount('k', { fetchImpl: fake(200, { credit: '4.55' }) }), { ok: true, credit: 4.55 });
 assert.deepEqual(await fishAccount('k', { fetchImpl: fake(200, {}) }), { ok: true, credit: null });
-assert.deepEqual(await fishAccount('k', { fetchImpl: fake(401, {}) }), { ok: false, reason: 'key' });
-assert.deepEqual(await fishAccount('k', { fetchImpl: fake(500, {}) }), { ok: false, reason: 'network' });
+assert.deepEqual(await fishAccount('k', { fetchImpl: fake(401, {}) }), { ok: false, reason: 'key', status: 401 }); // the status goes in the log: 401 unknown key, 403 refused
+assert.deepEqual(await fishAccount('k', { fetchImpl: fake(500, {}) }), { ok: false, reason: 'network', status: 500 });
 assert.deepEqual(await fishAccount('k', { fetchImpl: async () => { throw new Error('offline'); } }), { ok: false, reason: 'network' });
 console.log('fish voice tests: passed');
 { // The choices the panel offers: real paid models, priciest first (falling back only goes cheaper), prices set.
@@ -128,3 +129,29 @@ console.log('fish voice tests: passed');
   assert.equal(v.rebind({ onAudio() {} }), false);
   console.log('fish rebind tests: passed');
 }
+
+{ // A voice picked on fish.audio (#133): the ID, or a link to its page; anything else is refused.
+  const { fishVoiceId } = await import('../fish.mjs');
+  const id = 'e13fa398a7f445a685316a3de6089ce7';
+  assert.equal(fishVoiceId(id), id);
+  assert.equal(fishVoiceId(`  ${id.toUpperCase()} `), id);
+  assert.equal(fishVoiceId(`https://fish.audio/m/${id}/`), id);
+  assert.equal(fishVoiceId(`https://fish.audio/app/m/${id}?from=share`), id);
+  for (const bad of ['', null, 'jarvis', id.slice(1), `${id}0`, `https://evil.example/m/${id}`, `https://fish.audio.evil.example/m/${id}`, `${id}\n--x`]) assert.equal(fishVoiceId(bad), null, String(bad));
+}
+
+// Regression (2026-12-06): a Fish voice ID pasted as the API key was turned down as "didn't work" over and over. A
+// rejected key that is a public voice's ID is named as one, and the key page is where keys are made.
+{
+  const seen = [];
+  const fetchImpl = async (url) => { seen.push(url); return { status: url.endsWith('/model/2680da81de8348a68e1f4dbaa79272f1') ? 200 : 404 }; };
+  assert.equal(await isFishVoice('2680DA81DE8348A68E1F4DBAA79272F1', { fetchImpl }), true);
+  assert.equal(await isFishVoice('0123456789abcdef0123456789abcdef', { fetchImpl }), false, 'no such voice');
+  const before = seen.length;
+  assert.equal(await isFishVoice('not-a-32-char-id', { fetchImpl }), false);
+  assert.equal(await isFishVoice('../../wallet/self/api-credit/xx', { fetchImpl }), false);
+  assert.equal(seen.length, before, 'only a 32-character ID is ever looked up');
+  assert.equal(await isFishVoice('0123456789abcdef0123456789abcdef', { fetchImpl: async () => { throw new Error('offline'); } }), false, 'never throws');
+  assert.equal(FISH_KEYS_PAGE, 'fish.audio/app/api-keys');
+}
+console.log('fish voice id tests: passed');

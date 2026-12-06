@@ -2,11 +2,11 @@
 
 <img src="docs/art/jarvis-orb.gif" width="180" alt="JARVIS, a glowing orb of light that ripples as it speaks">
 
-<h1>Jarvis</h1>
+<h1>Jarvis V2</h1>
 
 <p><strong>Talk to your computer like Jarvis.</strong></p>
 
-<p>It sees your screen, points, draws, clicks and calls tools, all grounded in your second brain.</p>
+<p>It sees your screen and your desk, points, draws, clicks and calls tools, all grounded in your second brain.</p>
 
 <p>
 <img alt="Platforms" src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-desktop-1f883d?style=flat-square">
@@ -14,51 +14,108 @@
 <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-0969da?style=flat-square">
 </p>
 
-<p>⭐ Star it · <a href="https://www.skool.com/erictech">Join the community →</a></p>
-
-<p>🎤 DevFest Vancouver 2026 talk: <a href="slides/Gemini%20Live%20Agents.pdf"><strong>Gemini Live Agents slides (PDF)</strong></a> · <a href="slides/">deck folder</a></p>
-
-<p><a href="#install">Install</a> · <a href="#how-it-works">How it works</a> · <a href="#second-brain">Second brain</a> · <a href="#models">Models</a> · <a href="#safety">Safety</a></p>
+<p><a href="#whats-in-v2">What's in V2</a> · <a href="#build">Build</a> · <a href="#phone-link">Phone link</a> · <a href="#how-it-works">How it works</a> · <a href="#second-brain">Second brain</a> · <a href="#models">Models</a> · <a href="#safety">Safety</a></p>
 
 </div>
 
-## Install
+## What's in V2
 
-macOS and Linux:
+Jarvis V2 combines [Jarvis](https://github.com/EricTechPro/jarvis) 0.2.12 with everything
+[Roamies](https://github.com/KenKaiii/Roamies) added after Jarvis forked from it (0.1.46 to 0.1.58), and adds a
+camera that finds things on your desk.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/EricTechPro/jarvis/main/get.sh | bash
-```
+| From | Features |
+| ---- | -------- |
+| **New in V2** | **Find lost things:** "Where are my keys?" Jarvis takes one photo through your camera, says where they are ("by the mug, left of the laptop") and shows the photo with the spot labelled. Also: "what is this?" for something you hold up, reading letters and receipts out, saving a whiteboard into your notes, remembering where it last saw things, and a **phone link** over Discord or Telegram |
+| Jarvis | Second brain (your notes folder is its memory), Gemini Live speech to speech, the highlight key (hold and circle), Codex subagents, the loop guard, filling forms and docs from your notes |
+| Roamies | Live conversation ("let's talk", hands free), rating replies (Good / Wrong) that teach it, pin it in one place, your own Fish voice, cheaper long Fish replies, a volume slider, tokens on Home, background agents that use your connections, hands on Linux (Hyprland), much faster web search, tray menu and Windows fixes |
 
-Windows (PowerShell):
-
-```powershell
-curl.exe -fsSL https://raw.githubusercontent.com/EricTechPro/jarvis/main/get.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
-```
-
-Build from source instead:
+## Build
 
 ```bash
-git clone https://github.com/EricTechPro/jarvis.git
-cd jarvis/showcase/tauri
+cd showcase/tauri
 (cd sidecar && npm ci && npm test)
-./build.sh
+./build.sh dev        # debug build
+./build.sh            # release bundle for this OS
 ```
 
-- Needs Rust, Node.js 22+, [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+- Needs Rust, Node.js 22+ and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
+- On Windows, run these in Git Bash (`build.sh` is a Bash script)
+- The one-line installers (`get.sh`, `get.ps1`) download Eric Tech's Jarvis releases, not V2
 
 ## How it works
 
 ```md
 # how-it-works.md
 
-1. Hold ⌃ + ⌥ and talk
+1. Hold ⌃ + ⌥ (Ctrl + Alt) and talk, or say "let's talk"
 2. Jarvis reads your notes
 3. It answers out loud
-4. It points, draws or clicks
+4. It points, draws or clicks, or looks through the camera
 ```
 
 <p align="center"><img src="docs/art/jarvis-shows-you-how.gif" width="49%" alt="Jarvis rings the button to click"> <img src="docs/art/jarvis-explains.gif" width="49%" alt="Jarvis sketches an answer on screen"></p>
+
+## Find lost things
+
+1. Turn on **Use the camera** on the panel's General page. Your computer asks for camera access once.
+2. Ask "where's my phone?" or "have you seen my keys?"
+3. Jarvis takes one photo, finds the thing, tells you where it is from your side of the desk and labels it on the photo
+4. If it can't see it, it says so instead of guessing
+
+The camera stays off until you turn it on. Its light comes on for about a second, only when you ask. The photo goes
+to the model you picked, like a screenshot does, and is saved only if you ask Jarvis to keep it in your notes.
+
+The same camera also answers:
+
+- "What is this?" for something you hold up
+- "Read this to me" for a letter, receipt or label
+- "Save this whiteboard to my notes": the text becomes a note in your notes folder, with the photo beside it if you
+  want (needs Allow file edits and commands)
+- "Where did I last see my keys?": turn on **Remember where things are** and Jarvis keeps one line of words per thing
+  it finds, never the photo, for 30 days. Turning it off forgets them
+
+### Hands in the air
+
+Turn on **Hand tracking** (General page, under Use the camera), then say "start hand tracking" or press **Start**.
+Your hand is tracked on your computer by Google's MediaPipe. No picture leaves it. The first start downloads the
+hand model (8 MB) once.
+
+- **Draw:** pinch thumb and index finger to draw, and open your hand to stop. Make a fist over a shape to move it,
+  pinch with both hands to resize or turn it, and wave an open hand to wipe everything. Say "clean it up" to turn
+  sketches into neat lines, circles, rectangles and triangles, or "undo"
+- **Mouse** (Windows): your index finger moves the pointer. A quick pinch clicks, a held pinch drags, thumb to middle
+  finger right-clicks, and a fist pauses the pointer
+- **3D:** draw a square, triangle or circle and it becomes a cube, pyramid or ball. Pinch a shape to turn it, make a
+  fist to move it, and pinch with both hands to resize it. You can also say "add a torus" or "make it 3D"
+
+Hold up both open hands for a second to stop. It also stops after two minutes with no hand in view. The camera
+light stays on while it runs.
+
+To keep a drawing, say "save my drawing" or press **Save** on the General page, even just after it stops. It's saved
+as a picture in your Pictures folder, under **Jarvis drawings**. **Open folder** opens that folder.
+
+## Phone link
+
+Message Jarvis from your phone through your own Discord or Telegram bot. Turn on **Phone link** on the panel's General
+page and pick the app.
+
+**Discord**
+
+1. At [discord.com/developers](https://discord.com/developers/applications), click **New Application**, open **Bot**,
+   click **Reset Token** and copy it
+2. In Jarvis, click **Add token** and paste it. Jarvis opens a page to add the bot to a server of yours (make one with
+   **+** in Discord if you have none); Discord only lets you message bots you share a server with
+3. In Discord, open the bot's profile, click **Message** and send the 6-digit code Jarvis shows (it works for 10 minutes)
+
+**Telegram**
+
+1. Message [@BotFather](https://t.me/BotFather), send `/newbot` and copy the token it gives you
+2. In Jarvis, click **Add token** and paste it, then send your bot the 6-digit code
+
+Each message runs as a background agent on your computer (files, the web, your connections, never the screen), and
+its answer comes back in the chat. Jarvis ignores every other chat, takes at most 20 messages an hour, and anything
+risky waits for your yes at the computer. Send `status` to see what's running and `unpair` to stop it.
 
 ## Second brain
 
@@ -76,15 +133,8 @@ your-notes/
 └── .agents/
 ```
 
-```md
-# AGENTS.md
-
-- Read _context first
-- Cite _raw, never edit it
-- Put outputs in _research
-```
-
 - Every chat starts with your `AGENTS.md`
+- `_raw` is read-only: Jarvis cites it and never edits it
 
 ## Shortcuts
 
@@ -95,6 +145,7 @@ talk       ⌃ + ⌥        Ctrl + Alt
 highlight  ⌃ + ⌘        (Mac: hold and circle)
 type       ⌥ + ⌘        Ctrl + Shift
 show       ⌃ + ⌥ + S    Ctrl + Shift + S
+area       ⌃ + ⌥ + A    Ctrl + Shift + A
 ```
 
 ## Models
@@ -109,7 +160,7 @@ show       ⌃ + ⌥ + S    Ctrl + Shift + S
 ```
 
 - Free Gemini key: [AI Studio](https://aistudio.google.com/apikey)
-- Local models need vision, tool calls, **32k+ context**
+- Local models need vision, tool calls and **32k+ context**. Finding things needs a model that sees pictures
 
 ## Safety
 
@@ -120,6 +171,10 @@ Risky things start off. Defaults:
 {
   "allowActions": false, // file edits, commands, app control
   "skipAllow":    false, // risky steps ask you first
+  "camera":       false, // look_through_camera
+  "cameraMemory": false, // where things were, as words
+  "airHands":     false, // hand tracking (needs the camera)
+  "phone":        false, // the phone link (Discord or Telegram)
   "rawReadOnly":  true,  // fixed: _raw is never written
   "telemetry":    false  // fixed: nothing goes to the developer
 }
@@ -131,16 +186,22 @@ Risky things start off. Defaults:
 
 - Starters to copy into `~/Jarvis/Data/settings.json` (keys stay in the keychain): [Classic](docs/settings.classic.example.json), [Live](docs/settings.live.example.json)
 
+## Linux (Hyprland)
+
+With the bundled hands helper on Hyprland, Jarvis also reads windows, clicks and types in other apps, and asks about
+an area. The helper needs Hyprland, AT-SPI, `ydotool`, `wtype`, `wl-clipboard`, ImageMagick, `grim` and `slurp`;
+[`src-tauri/hands-linux/README.md`](showcase/tauri/src-tauri/hands-linux/README.md) lists them.
+
 ---
 
 ## Credits
 
 - Based on [Roamies](https://github.com/KenKaiii/Roamies) by Ken Kai
 - Agent: Ken Kai's [gg-framework](https://github.com/KenKaiii/gg-framework)
-- Modified by Eric Tech, 2026-11-22: renamed, second brain, updater off
+- Modified by Eric Tech, 2026-11-22: renamed, second brain, updater off ([Jarvis](https://github.com/EricTechPro/jarvis))
+- Modified 2026-12-05 (Jarvis V2): merged Roamies 0.1.46 to 0.1.58 into Jarvis 0.2.12, added the camera
+- Modified 2026-12-06: camera reading, saving and memory, the phone link (Discord, Telegram), hand tracking
 - License: [AGPL-3.0](LICENSE). Share source if you ship changes
 - Other licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 
-<sub>Art by Ken Kai. Not affiliated with Marvel, Disney or Valve. [Takedown request](https://github.com/EricTechPro/jarvis/issues)</sub>
-
-<p align="center"><sub>Made by Eric Tech</sub></p>
+<sub>Art by Ken Kai. Not affiliated with Marvel, Disney or Valve.</sub>

@@ -30,7 +30,7 @@ assert.ok(!/and About \(|in About/.test(man), 'the manual has no About page');
 assert.match(man, /Second brain \(/);
 
 // A request for a page that's gone (an old 'about') falls back to Home instead of throwing: run show()'s guard.
-const guard = js.match(/if \(!PANES\[name\]\) name = [^;]+;/)[0];
+const guard = js.match(/if \(!(?:PANES\[name\]|Object\.hasOwn\(PANES, name\))\) name = [^;]+;/)[0];
 const show = vm.runInNewContext(`(name) => { ${guard} return name; }`, { PANES: Object.fromEntries(PANES.map((k) => [k, 1])) });
 assert.equal(show('about'), 'home');
 assert.equal(show('settings'), 'model');

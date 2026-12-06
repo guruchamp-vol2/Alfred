@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 if (!['darwin', 'win32'].includes(process.platform)) { console.log('hands tests: skipped (macOS and Windows only)'); process.exit(0); }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-hands-test-'));
@@ -21,6 +22,7 @@ if (a[0] === 'act' && JSON.parse(a[1]).app === 'HopTest') {
     { ev: 'borrow' }, { ev: 'step', i: 2, do: 'type', label: '', text: 'my secret words', bounds: [300, 400, 200, 30] }, { ev: 'return' }]) console.error('@' + JSON.stringify(d));
   console.error('not progress');
 }
+if (a[0] === 'act' && JSON.parse(a[1]).app === 'HoverTest') console.error('@' + JSON.stringify({ ev: 'step', i: 0, do: 'hover', label: 'Q3 report', bounds: [100, 200, 80, 24] }));
 if (a[0] === 'find-text') o = { ok: true, matches: [{ text: a[2], match: 'exact', role: 'button', bounds: [100, 100, 80, 24], window: win }] };
 if (a[0] === 'ui') o = { ok: true, window: win, controls: [], texts: [], note: 'Nothing to list.' };
 if (a[0] === 'front') { if (win.slowFront) { const t = Date.now(); while (Date.now() - t < 2000); } o = { ok: true, app: win.app, title: win.title, ...(win.url ? { url: win.url } : {}) }; }
@@ -28,7 +30,7 @@ if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1
 console.log(JSON.stringify(o));
 `);
 process.env.JARVIS_HANDS = fake;
-const { createTools } = await import('../tools.mjs');
+const { BORROW_NOTE, createTools } = await import('../tools.mjs');
 const noop = async () => {};
 const { tools } = createTools({ allowActions: () => true, ui: () => {}, ask: async () => false, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' });
 const tool = (n) => tools.find((t) => t.name === n);
@@ -58,21 +60,70 @@ assert.equal(calls().find((c) => c[0] === 'capture').length, 4, 'no preview thum
 // While it acts, the overlay hears where each step lands (in order) and when the real cursor is taken, between
 // "on" and "off". Never what is typed.
 {
-  const seen = [];
-  const made = createTools({ allowActions: () => true, ui: (m) => { if (m.kind === 'hands') seen.push(m); }, ask: async () => false, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' });
+  const seen = [], said = [];
+  const made = createTools({ allowActions: () => true, ui: (m) => { if (m.kind === 'hands') seen.push(m); else if (m.kind === 'say') said.push(m.text); }, ask: async () => false, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' });
   await made.hands('act', JSON.stringify({ app: 'HopTest', steps: [{ do: 'click', id: 1 }, { do: 'key', key: 'cmd+a' }, { do: 'type', text: 'my secret words' }] }));
   assert.deepEqual(seen, [{ kind: 'hands', on: true }, { kind: 'hands', step: { bounds: [100, 200, 80, 24] } }, { kind: 'hands', borrow: true },
     { kind: 'hands', step: { bounds: [300, 400, 200, 30] } }, { kind: 'hands', on: false }]);
   assert.ok(!JSON.stringify(seen).includes('secret'), 'typed text never reaches the overlay');
+  // Regression (2026-12-06): taking the real mouse said nothing, so a hand left on it made every typing fail as "busy".
+  assert.deepEqual(said, [BORROW_NOTE], 'borrowing the mouse asks them to let go, once');
   // Reading a window is not acting: nothing is sent.
   seen.length = 0;
   await made.hands('ui', 'front');
   assert.deepEqual(seen, []);
 }
 
+// Hover: rests the pointer on a card so its hover-only ⋯ menu shows; the overlay's hand hops there without a tap.
+{
+  const seen = [];
+  const made = createTools({ allowActions: () => true, ui: (m) => { if (m.kind === 'hands') seen.push(m); }, ask: async () => false, openUrl: noop, onCommitments: noop, showList: noop, fmtWhen: String, commitmentsText: () => '', userName: 'Test' });
+  await made.hands('act', JSON.stringify({ app: 'HoverTest', steps: [{ do: 'hover', text: 'Q3 report' }] }));
+  assert.deepEqual(seen.find((m) => m.step), { kind: 'hands', step: { bounds: [100, 200, 80, 24], hover: true } });
+  // A hover step reaches the helper as given, before the click on what it revealed.
+  fs.writeFileSync(log, '');
+  await tool('act_in_app').execute({ target: 'TextEdit', steps: [{ do: 'hover', text: 'Q3 report', near: 'Reports' }, { do: 'click_text', text: 'More options', near: 'Q3 report' }] }, ctx);
+  assert.deepEqual(JSON.parse(calls().find((c) => c[0] === 'act')[1]).steps[0], { do: 'hover', text: 'Q3 report', near: 'Reports' });
+  // x, y are screenshot pixels, mapped to screen points like click_at.
+  await tool('take_screenshot').execute({ target: 'TextEdit' }, ctx);
+  fs.writeFileSync(log, '');
+  await tool('act_in_app').execute({ target: 'TextEdit', steps: [{ do: 'hover', x: 400, y: 300 }] }, ctx);
+  assert.deepEqual(JSON.parse(calls().find((c) => c[0] === 'act')[1]).steps[0], { do: 'hover', x: 400, y: 300, global: true, rel: [400, 300] });
+}
+
 // An app that isn't installed: one clear answer instead of "No matching window".
 await assert.rejects(tool('act_in_app').execute({ target: 'NoSuchAppJarvisTest', steps: [{ do: 'key', key: 'return' }] }, ctx), /no app called "NoSuchAppJarvisTest"/);
 await assert.rejects(tool('open').execute({ target: 'NoSuchAppJarvisTest' }, ctx), /no app called "NoSuchAppJarvisTest"/);
+
+// #159: steps sent as JSON text, or a single step, are read as the list; a missing file (path or file:// link) says so.
+{
+  const params = tool('act_in_app').parameters;
+  assert.deepEqual(params.parse({ target: 'X', steps: '[{"do":"key","key":"return"}]' }).steps, [{ do: 'key', key: 'return' }]);
+  assert.deepEqual(params.parse({ target: 'X', steps: { do: 'click_text', text: 'New issue' } }).steps, [{ do: 'click_text', text: 'New issue' }]);
+  assert.throws(() => params.parse({ target: 'X', steps: 'click New issue' }));
+  // #240: near-JSON as free models write it (Nemotron's Python-style list) is read too; plain words still aren't.
+  const want = [{ do: 'click_text', text: 'Graph of function and its inverse' }];
+  for (const sent of [
+    "[{'do': 'click_text', 'text': 'Graph of function and its inverse'}]",
+    '[{"do": "click_text", "text": "Graph of function and its inverse",}]',
+    '```json\n[{"do":"click_text","text":"Graph of function and its inverse"}]\n```',
+    JSON.stringify(JSON.stringify(want)),
+    "[{do: 'click_text', text: 'Graph of function and its inverse'}]",
+    "{'do': 'click_text', 'text': 'Graph of function and its inverse'}",
+  ]) assert.deepEqual(params.parse({ target: 'X', steps: sent }).steps, want, sent);
+  assert.deepEqual(params.parse({ target: 'X', steps: "[{'do': 'type', 'text': 'it\\'s \"x\"\\n'}, {'do': 'scroll', 'to_end': True}]" }).steps, [{ do: 'type', text: 'it\'s "x"\n' }, { do: 'scroll', to_end: true }]);
+  const { unjson } = await import('../draw.mjs');
+  assert.deepEqual(unjson("{'a': None, 'b': False}"), { a: null, b: false });
+  for (const text of ['[Home]', '{name}', "['unclosed", '"just words"', 'plain']) assert.equal(unjson(text), text, 'text that isn\'t a list stays text');
+  // Text that isn't a list fails as "expected array", not as text that is too long.
+  const why = params.safeParse({ target: 'X', steps: '[click the graph, then scroll down to see the whole thing please]' });
+  assert.equal(why.success, false);
+  assert.doesNotMatch(JSON.stringify(why.error.issues), /too_big|characters/);
+  assert.throws(() => params.parse({ target: 'X', steps: [] }), /too_small|>=1/);
+  const gone = path.join(path.dirname(fileURLToPath(import.meta.url)), 'jarvis-test-no-such-page.html'); // the run's HOME is a temp folder, which open refuses
+  await assert.rejects(tool('open').execute({ target: gone }, ctx), /nothing at .*no such file/);
+  await assert.rejects(tool('open').execute({ target: pathToFileURL(gone).href }, ctx), /nothing at .*no such file/);
+}
 
 // A bare web address opens as a link (in the app asked for), not as an app called "example.com".
 const opened = await tool('open').execute({ target: 'example.invalid-tld-jarvis.test', app: 'NoSuchAppJarvisTest' }, ctx).catch((e) => String(e.message));
@@ -191,17 +242,17 @@ assert.match(opened, /no app called "NoSuchAppJarvisTest"/, 'treated as a link o
     made.ink.cleared();
     assert.equal(made.ink.describe(), '', 'unpinned, it goes with the rest');
   }
-  // Regression: "make everything" drew eight cards at once, which covered the screen. Four stay up; the model is
+  // Regression: "make everything" drew eight cards at once, which covered the screen. Only a few stay up; the model is
   // told which closed, and what it lists as on screen is what's left.
   made.nextTurn();
-  const many = await draw.execute({ beats: ['a', 'b', 'c', 'd', 'e', 'f'].map((text) => ({ say: `Card ${text}.`, marks: [{ kind: 'note', text }] })) }, { toolCallId: 'd13' });
-  assert.match(many, /Drew p\d+ note “a”, .*p\d+ note “f”\./, 'all six are named as drawn');
-  assert.match(many, /Only 4 cards stay up at once, so the oldest closed as newer ones were drawn \(p\d+, p\d+\)\./);
-  assert.match(many, /On screen now: p\d+ note “c”, p\d+ note “d”, p\d+ note “e”, p\d+ note “f”\./);
+  const many = await draw.execute({ beats: 'abcdefghij'.split('').map((text) => ({ say: `Card ${text}.`, marks: [{ kind: 'note', text }] })) }, { toolCallId: 'd13' });
+  assert.match(many, /Drew p\d+ note “a”, .*p\d+ note “j”\./, 'all ten are named as drawn');
+  assert.match(many, /Only 8 cards stay up at once, so the oldest closed as newer ones were drawn \(p\d+, p\d+\)\./);
+  assert.match(many, /On screen now: p\d+ note “c”, (p\d+ note “[d-i]”, ){6}p\d+ note “j”\./);
   // A drawing that goes by itself (the setup showcase) keeps all of its cards.
   made.nextTurn();
-  await made.ink.show(['a', 'b', 'c', 'd', 'e'].map((text) => ({ say: `Card ${text}.`, marks: [{ kind: 'note', text }] })), 'showcase-2', { fade: 5 });
-  assert.match(made.ink.describe(), /note “a”.*note “e”/, 'the showcase keeps five cards');
+  await made.ink.show('abcdefghij'.split('').map((text) => ({ say: `Card ${text}.`, marks: [{ kind: 'note', text }] })), 'showcase-2', { fade: 5 });
+  assert.match(made.ink.describe(), /note “a”.*note “j”/, 'the showcase keeps all ten cards');
   // Regression (#113): asked to keep the 3D model up, the next drawing still took it away, and talking over that drawing
   // took both. keep: true leaves the cards up; cancelling takes only what that request drew.
   made.ink.clear(); made.nextTurn();

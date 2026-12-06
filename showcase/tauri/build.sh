@@ -7,14 +7,24 @@ cd "$(dirname "$0")"
 rm -rf dist && mkdir -p dist
 cp ../desktop.html dist/
 cp -R ../jarvis ../onboarding ../panel dist/
+# Hand tracking (jarvis/air.js) runs Google's MediaPipe in the overlay: its loader and WASM come from the sidecar's
+# npm install (a devDependency, pinned in package-lock.json). Only the plain build is shipped: every webview Jarvis
+# runs in has WASM SIMD. Its model is downloaded on first use and checked against a pinned SHA-256 (air.js).
+MP=sidecar/node_modules/@mediapipe/tasks-vision
+[ -f "$MP/vision_bundle.mjs" ] || { echo "MediaPipe is missing: run npm ci in sidecar/" >&2; exit 1; }
+mkdir -p dist/jarvis/vendor/mediapipe
+cp "$MP/vision_bundle.mjs" "$MP/wasm/vision_wasm_internal.js" "$MP/wasm/vision_wasm_internal.wasm" "$MP/LICENSE" dist/jarvis/vendor/mediapipe/
 ../tauri/sidecar/bundle.sh
 # Ship a Node.js runtime with the app, for the target being built (--target <triple>, else this machine).
 TARGET=""; prev=""; for a in "$@"; do [ "$prev" = "--target" ] && TARGET="$a"; prev="$a"; done
+MODE="${1:-}"; [ $# -gt 0 ] && shift
 ../tauri/sidecar/fetch-node.sh ${TARGET:+"$TARGET"}
 # Windows helpers: voice (Parakeet speech on the PC) and hands (windows, capture, UI Automation, OCR); macOS
 # builds its Swift twins in build.rs. Linux has the voice helper only (the same Rust one as Windows).
 # Always optimised: a debug voice build is far too slow at reading speech.
 TRIPLE="${TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
+# The voice helper loads Microsoft's ONNX Runtime, shipped beside it (fetch-onnxruntime.sh says why).
+case "$TRIPLE" in *-windows-*|*-linux-*) ./fetch-onnxruntime.sh "$TRIPLE" ;; esac
 case "$TRIPLE" in
   *-windows-*)
     mkdir -p src-tauri/binaries
@@ -30,7 +40,15 @@ case "$TRIPLE" in
   *-linux-*)
     mkdir -p src-tauri/binaries
     cargo build --release --locked --manifest-path src-tauri/voice-win/Cargo.toml --target "$TRIPLE"
-    cp "src-tauri/voice-win/target/$TRIPLE/release/jarvis-voice" "src-tauri/binaries/jarvis-voice-$TRIPLE" ;;
+    cp "src-tauri/voice-win/target/$TRIPLE/release/jarvis-voice" "src-tauri/binaries/jarvis-voice-$TRIPLE"
+    # The hands helper is a Python script (hands-linux/README.md says what it needs). Tauri bundles it as an
+    # external binary, and in dev it goes beside the debug app, which is where the app looks for it.
+    install -m 755 src-tauri/hands-linux/jarvis-hands "src-tauri/binaries/jarvis-hands-$TRIPLE"
+    if [ "$MODE" = dev ]; then
+      DEV="src-tauri/target/debug"; [ -n "$TARGET" ] && DEV="src-tauri/target/$TARGET/debug"
+      mkdir -p "$DEV"
+      install -m 755 src-tauri/hands-linux/jarvis-hands "$DEV/jarvis-hands"
+    fi ;;
 esac
 cd src-tauri
 # macOS signing: APPLE_SIGNING_IDENTITY if set, else the first Developer ID Application certificate in
@@ -43,6 +61,16 @@ if [ "$(uname)" = "Darwin" ] && [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
   [ -n "$APPLE_SIGNING_IDENTITY" ] || APPLE_SIGNING_IDENTITY="$(security find-identity -p codesigning 2>/dev/null | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Jarvis Self-Signed".*/\1/p' | head -1 || true)"
   export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
 fi
+# Linux: build the GTK layer-shell overlay host. It's one of this package's binaries (src/bin), so Cargo leaves it
+# beside the app binary, which is where the app looks for it, and Tauri bundles it with the app (not as an external
+# binary too: rpm refuses the same file twice).
+case "$TRIPLE" in
+  *-linux-*)
+    if [ "$MODE" = dev ]; then
+      cargo build --locked ${TARGET:+--target "$TARGET"} --bin jarvis-overlay
+    else
+      cargo build --release --locked ${TARGET:+--target "$TARGET"} --bin jarvis-overlay
+    fi ;;
+esac
 # ./build.sh release --target <triple> builds for one target (used by the release workflow).
-MODE="${1:-}"; [ $# -gt 0 ] && shift
 if [ "$MODE" = "dev" ]; then cargo build; else cargo tauri build ${TAURI_BUNDLES:+--bundles $TAURI_BUNDLES} "$@"; fi

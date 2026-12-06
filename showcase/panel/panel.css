@@ -69,7 +69,7 @@ html, body { height: 100%; background: transparent; }
 }
 
 /* ---------- header: who, and what it's doing right now ---------- */
-.head { display: flex; align-items: center; gap: 8px; padding: 6px var(--gut) 6px 4px; }
+.head { display: flex; align-items: center; gap: 6px; padding: 8px var(--gut) 8px 6px; }
 .head-text { min-width: 0; flex: 1; display: grid; }
 /* Jarvis stands on a small LED pad, like the setup guide's. */
 .avatar { flex: none; width: 100px; height: 74px; margin-inline-end: -10px; background: radial-gradient(closest-side, rgba(120, 255, 226, 0.10), transparent) 50% 92% / 70% 22% no-repeat; }
@@ -81,19 +81,20 @@ html, body { height: 100%; background: transparent; }
 }
 .saying.on { visibility: visible; animation: dissolve-in 200ms step-end both; }
 .by.quiet { visibility: hidden; }
-.who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.who { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .who h1 {
   margin: 0; font: 900 22px/1.1 var(--display); letter-spacing: 0.02em; color: var(--ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-/* The version and the one update button beside the name: Check for updates, then Update to x (the one accent
-   fill while it's there), then Done. */
-.ver { flex: none; font: 500 var(--t-small)/1.25 var(--mono); color: var(--ink-3); }
-#head-update { flex: none; margin-inline-start: 2px; }
+/* The version by the name; the one update button (Check for updates, then Update to x, the one accent fill while it's
+   there, then Done) on the right beside Close. Quit lives at the foot of the sidebar, so the name always fits. */
+.ver { flex: none; margin-inline-start: 2px; font: 500 var(--t-small)/1.25 var(--mono); color: var(--ink-3); }
+#head-update { flex: none; margin-inline-start: auto; }
 #head-update[hidden] { display: none; }
-.by { margin: 2px 0 0; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); }
-/* Quit, top right: asks first (the .arm Confirm, like Forget). */
-.head-quit { flex: none; margin-inline-start: auto; font-size: var(--t-small); }
+.by { margin: 3px 0 0; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); }
+.head-close { flex: none; margin-inline-start: 6px; }
+#head-update[hidden] + .head-close { margin-inline-start: auto; }
+.head-close svg { display: block; }
 
 /* ---------- look tiles: each look, live ---------- */
 .looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
@@ -111,12 +112,23 @@ html, body { height: 100%; background: transparent; }
 /* ---------- sidebar: one page per concern ---------- */
 .split { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side) minmax(0, 1fr); border-top: 1px dashed var(--line); }
 :root { --side: 148px; }
-.side { display: flex; flex-direction: column; gap: 4px; padding: 12px 10px var(--gut); border-right: 1px dashed var(--line); overflow-y: auto; }
-.nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
+.side { display: flex; flex-direction: column; gap: 4px; padding: 12px 12px 12px; border-right: 1px dashed var(--line); overflow-y: auto; }
+.nav { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+/* Quit, asking first (the .arm Confirm, like Forget): the sidebar's footer, set like the page names and under the same
+   dashed rule, 44px tall, as the pages' own footers, so the two rules line up across the panel. Coral on hover. */
+.side .side-quit {
+  flex: none; display: grid; align-content: center; justify-items: start; align-self: stretch;
+  margin: auto -12px -12px; min-height: 44px; padding: 0 22px; border-top: 1px dashed var(--line);
+  font: 500 var(--t-body)/1.25 var(--mono); text-decoration: none;
+}
+.side .link.side-quit:not(:hover):not(:focus-visible):not([aria-pressed="true"]) { color: var(--ink-2); }
+.side .side-quit:focus-visible { outline-offset: -4px; }
+/* The word stays in line with the page names; Confirm's coral block reaches into the margin. */
+.side .side-quit > span { margin-inline-start: -6px; }
 /* A page link: quiet text until it's hovered or current; the current one sits in the accent LED frame. */
 .navi {
   appearance: none; border: 0; cursor: pointer; width: 100%;
-  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 7px 8px; text-align: start;
+  display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 7px 10px; text-align: start;
   font: 500 var(--t-body)/1.25 var(--mono); color: var(--ink-2); white-space: nowrap;
   --bc: transparent; --fill: transparent;
   transition: color 120ms steps(2, end);
@@ -132,7 +144,7 @@ html, body { height: 100%; background: transparent; }
 /* ---------- panes ---------- */
 /* Pages fit the window: long lists show a page at a time with arrows in the page's footer. A page of settings taller
    than the window (Voice, with a voice model and key showing) scrolls, its scrollbar in the gutter clear of the text. */
-.body { min-height: 0; overflow: hidden; padding: 4px var(--gut) 0; display: flex; flex-direction: column; }
+.body { min-height: 0; overflow: hidden; padding: 0 var(--gut); display: flex; flex-direction: column; }
 .pane { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; gap: var(--group); padding: 12px 0 var(--gut); }
 .pane.paged { padding-bottom: 0; }
 .pane:not(.paged) { overflow-y: auto; margin-inline-end: calc(-1 * var(--gut)); padding-inline-end: var(--gut); }
@@ -149,7 +161,9 @@ html, body { height: 100%; background: transparent; }
 .acct { display: grid; gap: 6px; padding: 4px 0; }
 .acct .note { white-space: normal; }
 /* A block that opens in place (panel.js grows it in): lays its rows out like the group around it. */
-.reveal { display: grid; gap: var(--step); min-width: 0; }
+/* A field's label sits close to its field and a step away from the switch above it, so it reads as its own group. */
+.reveal { display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
+.reveal > .why { margin-top: -2px; }
 .acct-name { display: inline-flex; align-items: center; gap: 10px; }
 /* The Add a server form: name and address, then the key and Save, then the images switch. */
 .addserver { display: grid; gap: 6px; }
@@ -166,6 +180,9 @@ html, body { height: 100%; background: transparent; }
 .mhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .tabs { display: flex; gap: 16px; min-width: 0; }
 .mhead .link { flex: none; }
+/* Get to know me: an action beside the tabs, quiet until hovered, so it doesn't read as a third tab. */
+.mhead > .link:not(:hover):not(:focus-visible) { color: var(--ink-2); }
+.mhead > .link { font-size: var(--t-small); }
 .tab {
   appearance: none; border: 0; background: none; cursor: pointer; padding: 4px 0 6px; display: flex; align-items: baseline; gap: 8px;
   font: 700 var(--t-body)/1.3 var(--mono); font-stretch: 87.5%; color: var(--ink-3); white-space: nowrap;
@@ -202,6 +219,8 @@ html, body { height: 100%; background: transparent; }
 .item .text { min-width: 0; font-size: var(--t-body); line-height: 1.35; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .meta { font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); white-space: nowrap; }
 .item .text small { display: block; font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; }
+/* A memory and a skill's description wrap to two lines instead of being cut mid-word. */
+.item.mem .text, .item .text small { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .item.ask .text { color: var(--ink-2); }
 .item.bad .text, .item .text small.late { color: var(--danger); }
 .mark { width: 8px; height: 8px; justify-self: center; background: #1e3f3d; }
@@ -222,8 +241,8 @@ html, body { height: 100%; background: transparent; }
 .item.wn.fresh { padding-inline: 10px; background: #0a2a28; color: var(--ink); border-bottom-color: var(--bg); }
 .item.did .mark { background: var(--accent-lo); }
 .item.bad .mark { background: var(--danger); }
-/* A question: two stacked bars, like a quote, instead of a dot. */
-.item.ask .mark { background: none; border-left: 3px solid var(--ink-3); border-right: 3px solid var(--ink-3); height: 8px; width: 9px; }
+/* A question: a hollow square beside the filled "did" ones (two bars read as a Pause icon). */
+.item.ask .mark { background: none; border: 1.5px solid var(--ink-3); box-sizing: border-box; }
 .row-btns { display: inline-flex; gap: 10px; }
 /* What to do when a list is empty: it wraps, never cut off, since it's the hint they need. */
 .empty { margin: 0; font-size: var(--t-body); line-height: 1.4; color: var(--ink-2); overflow-wrap: break-word; text-wrap: pretty; }
@@ -274,6 +293,10 @@ html, body { height: 100%; background: transparent; }
 .setting > span small { display: block; font-size: var(--t-small); line-height: 1.35; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .setting .link { white-space: nowrap; }
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The choice that's on is the bright one: the others were brighter white than the picked teal, so it read backwards. */
+.picks .chord:not([aria-checked="true"]) { --bc: var(--line); }
+.picks .chord:not([aria-checked="true"]) .cap { --bc: var(--line-hi); color: var(--ink-3); }
+.picks .chord:not([aria-checked="true"]):hover .cap { color: var(--ink); }
 .picks .chord { padding: 4px; }
 .picks .cap { height: 26px; min-width: 0; padding: 0 9px 2px; font-size: var(--t-small); }
 .body .field { flex: 1; }
@@ -300,6 +323,10 @@ html, body { height: 100%; background: transparent; }
 .setting > span small.cmd { font-family: var(--mono); color: var(--ink-2); white-space: normal; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .spread { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .link.danger { color: var(--danger); }
+/* Remove, Forget and Quit are quiet until reached for (a list of coral X's read as a list of warnings); coral on
+   hover, on keyboard focus and in the Confirm step. */
+.ibtn.danger:not(:hover):not(:focus-visible):not([aria-pressed="true"]),
+.link.danger:not(:hover):not(:focus-visible):not([aria-pressed="true"]) { color: var(--ink-3); }
 .links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 
 /* Why pick a choice: one line under it, quieter than the setting it explains. */
@@ -376,3 +403,27 @@ html, body { height: 100%; background: transparent; }
 
 /* Arabic and Hebrew in a list (dir=auto on the text): the Arabic font first, for its own word spacing. */
 .item .text:dir(rtl) { font-family: "Jarvis Arabic RTL", var(--mono); }
+
+/* Token use over time (Home): today's four counts, then the last week as short columns (one muted fill: the
+   view's one accent fill stays on Ask). Kept short so Recent keeps its rows at the panel's 560px. */
+.pane.paged > .usage-group { flex: none; padding-bottom: var(--gut); } /* last on Home, where no footer gives the bottom its room */
+.usage-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--step); align-items: end; }
+.usage-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.usage-card { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px 7px; border: 1px solid var(--line); }
+.usage-card .k { font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usage-card .v { font-size: var(--t-body); line-height: 1.3; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.usage-week { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(7, 16px); gap: 5px; }
+.usage-day { display: grid; justify-items: center; gap: 3px; }
+.usage-track { display: flex; align-items: flex-end; width: 100%; height: 30px; border-bottom: 1px solid var(--line-hi); }
+.usage-bar { display: block; width: 100%; background: var(--accent-lo); }
+.usage-day .d { font-size: 10px; line-height: 1.2; color: var(--ink-3); }
+
+/* Connections: each one on two lines, its name and switch, then its approval choice and actions. */
+.conn { gap: 6px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.conn:last-child { border-bottom: 0; }
+.conn-acts { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.conn-acts .row-btns { margin-inline-start: auto; }
+.conn-trust { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--t-small); line-height: 1.3; color: var(--ink-3); }
+.conn-trust .field.select { flex: none; }
+.conn-trust select { flex: none; padding: 5px 26px 5px 8px; font-size: var(--t-small); line-height: 1.25; background-position: right 9px center; }
+.conn-trust select:disabled { color: var(--ink-3); cursor: default; }

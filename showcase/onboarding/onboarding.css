@@ -357,7 +357,7 @@ input:focus-visible { outline: none; }
 .tip b { color: var(--ink-2); }
 #find-show { margin: -12px 0 16px; padding: 0; }
 /* Rows that set display: grid otherwise ignore the hidden attribute. */
-.kline[hidden], .tip[hidden], .keyrow[hidden], .chords[hidden] { display: none; }
+.kline[hidden], .tip[hidden], .keyrow[hidden], .chords[hidden], .rows[hidden], .row[hidden] { display: none; }
 /* Wayland: one line per command to bind in the desktop's keyboard settings: what it does and Copy (the command shows
    under it only when copying fails). */
 .bind-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; font-size: 11px; line-height: 1.4; }

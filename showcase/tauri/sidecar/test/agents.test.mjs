@@ -446,6 +446,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
 // Handoffs carry the user's exact words: into the agent's brief, into steering, and back in the news.
 {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-agentwords-')));
+  process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
   const children = [];
   const fork = () => { const c = new EventEmitter(); Object.assign(c, { sent: [], connected: true, send(m) { c.sent.push(m); }, kill() {} }); children.push(c); return c; };
   let said = 'Build me a page for Woof Co. Keep "Woof & Co" in caps, blue, 3 sections';
@@ -489,6 +490,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
 // Subagents: a specialist's role, type and model go into the launch; a continued run stays with it.
 {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-subagent-')));
+  process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
   const children = [], asked = [];
   const fork = () => { const c = new EventEmitter(); Object.assign(c, { sent: [], connected: true, send(m) { c.sent.push(m); }, kill() {} }); children.push(c); return c; };
   let crewOn = true;
@@ -530,6 +532,76 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   const op = await mgr.start({ subagent: 'operator', title: 'Set to Public', brief: 'In YouTube Studio, set the video to Public and save.' });
   assert.equal(op.type, 'operator', 'an operator started');
   assert.equal(op.sub, undefined, 'not a crew specialist');
+}
+
+// A subagent on a model that can't see images (#152): pictures stay in its inputs folder and out of its first message.
+{
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-textagent-')));
+  process.on('exit', () => fs.rmSync(home, { recursive: true, force: true }));
+  const children = [];
+  const fork = () => { const c = new EventEmitter(); Object.assign(c, { sent: [], connected: true, send(m) { c.sent.push(m); }, kill() {} }); children.push(c); return c; };
+  const config = {
+    model: async () => ({ provider: 'local', model: 'local/nim/coder', route: 'api', images: false }), creds: async () => ({}), allowActions: () => true,
+    image: () => ({ type: 'image', mediaType: 'image/png', data: Buffer.from('png').toString('base64') }), open: async () => {}, reveal: async () => {},
+  };
+  const openRule = (p, h, o) => checkOpen(String(p).replace(home, '/Users/ken'), '/Users/ken', o);
+  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
+  fs.writeFileSync(path.join(home, 'logo.png'), 'img');
+  const a = await mgr.start({ type: 'maker', title: 'Page', brief: 'Make a page.', inputs: ['snap', '~/logo.png'] });
+  const content = children[0].sent[0].content;
+  assert.equal(typeof content, 'string', 'no pictures in its message');
+  assert.match(content, /inputs\/snap-\d+\.png \(the picture Ken sent; your model can't see pictures\)/);
+  assert.match(content, /inputs\/logo\.png/);
+  assert.ok(fs.existsSync(path.join(a.dir, 'inputs', 'logo.png')), 'the files are still copied in');
+}
+
+// Connections (#214): the agent's requests run on the chat's connections, and Skip Allow never answers an ask that
+// must always be asked (a connection's tool that sends, deletes or pays).
+{
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-agentconn-')));
+  const children = [];
+  const fork = () => {
+    const c = new EventEmitter();
+    Object.assign(c, { sent: [], connected: true, send(m) { c.sent.push(m); }, kill() {} });
+    children.push(c);
+    return c;
+  };
+  const ran = [];
+  const config = {
+    model: async () => ({ provider: 'anthropic', model: 'm1', route: 'api' }), creds: async () => ({}), allowActions: () => true, skipAllow: () => true, image: () => null,
+    connections: {
+      names: () => ['mail'],
+      tools: async (server) => { if (server !== 'mail') throw new Error(`No connection called ${server}.`); return [{ name: 'list_unread' }]; },
+      tool: async (server, name) => ({ annotations: { readOnlyHint: name === 'list_unread' }, execute: async (args) => { ran.push([name, args]); return 'ok'; } }),
+      trusted: (s) => s === 'mail',
+    },
+  };
+  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen, checkLink }, home });
+  const a = await mgr.start({ type: 'researcher', title: 'Inbox', brief: 'Check my mail.' });
+  const c = children[0];
+  assert.deepEqual(c.sent[0].agent.connections, ['mail'], 'it is told which connections there are');
+  const reply = async (m) => { c.emit('message', m); for (let i = 0; i < 20 && !c.sent.some((s) => s.id === m.id); i++) await new Promise((r) => setTimeout(r, 10)); return c.sent.find((s) => s.id === m.id)?.value; };
+  assert.deepEqual(await reply({ t: 'mcp', id: 1, op: 'tools', server: 'mail', query: '' }), { value: [{ name: 'list_unread' }] });
+  assert.deepEqual(await reply({ t: 'mcp', id: 2, op: 'tool', server: 'mail', tool: 'send_email' }), { value: { annotations: { readOnlyHint: false }, trusted: true } });
+  assert.deepEqual(await reply({ t: 'mcp', id: 3, op: 'call', server: 'mail', tool: 'list_unread', args: { max: 5 } }), { value: 'ok' });
+  assert.deepEqual(ran, [['list_unread', { max: 5 }]]);
+  assert.deepEqual(await reply({ t: 'mcp', id: 4, op: 'tools', server: 'nope' }), { error: 'No connection called nope.' });
+  // Skip Allow answers an ordinary ask, never one that must always be asked.
+  assert.equal(await reply({ t: 'ask', id: 5, question: 'Run `ls`?' }), true);
+  c.emit('message', { t: 'ask', id: 6, question: 'mail: send_email {}', always: true });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.ok(!c.sent.some((s) => s.id === 6), 'not answered for them');
+  assert.equal(mgr.get(a.id).state, 'waiting');
+  assert.equal(mgr.get(a.id).ask.question, 'mail: send_email {}');
+  // Without connections it has none.
+  const none = createAgents({ fork, ui: () => {}, config: { ...config, connections: undefined }, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen, checkLink }, home });
+  await none.start({ type: 'researcher', title: 'Inbox two', brief: 'Check my mail.' });
+  assert.deepEqual(children.at(-1).sent[0].agent.connections, []);
+  assert.deepEqual(await (async () => { const k = children.at(-1); k.emit('message', { t: 'mcp', id: 9, op: 'tools', server: 'mail' }); await new Promise((r) => setTimeout(r, 30)); return k.sent.find((s) => s.id === 9)?.value; })(), { error: 'Connections aren\'t available to agents here.' });
+  assert.match(agentSystem('researcher', { dir: '/x', userName: 'Ken', connections: ['mail', 'linear'] }), /Ken's connections \(apps and services, through their MCP servers\): mail, linear\. See what one can do with connection_tools/);
+  assert.ok(!/connection_tools/.test(agentSystem('researcher', { dir: '/x' })), 'no connections, no mention');
+  mgr.stopAll(); none.stopAll();
+  fs.rmSync(home, { recursive: true, force: true });
 }
 
 console.log('agents tests: passed');

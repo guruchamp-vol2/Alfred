@@ -259,25 +259,29 @@ export function brainName({ full, user } = {}) {
   return first ? `${first} OS` : 'Second Brain';
 }
 const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders';
-/** The user's real Desktop folder. Windows: the registry's User Shell Folders value (OneDrive backup moves it),
- *  %USERPROFILE% being `home`. Linux: XDG_DESKTOP_DIR (the environment, then user-dirs.dirs; localised, like
- *  ~/Schreibtisch), $HOME being `home`. macOS, or nothing usable: ~/Desktop. */
+/** The user's real Desktop (or Pictures) folder. Windows: the registry's User Shell Folders value (OneDrive backup
+ *  moves them), %USERPROFILE% being `home`. Linux: XDG_DESKTOP_DIR / XDG_PICTURES_DIR (the environment, then
+ *  user-dirs.dirs; localised, like ~/Schreibtisch), $HOME being `home`. macOS, or nothing usable: ~/Desktop, ~/Pictures. */
 const pathOf = (platform = process.platform) => (platform === 'win32' ? path.win32 : path.posix);
-export function desktopDir(home, { platform = process.platform, env = process.env, run = runText, read = (f) => readFileSync(f, 'utf8') } = {}) {
-  const p = pathOf(platform), plain = p.join(home, 'Desktop');
+const USER_DIRS = { desktop: { reg: 'Desktop', xdg: 'XDG_DESKTOP_DIR', plain: 'Desktop' }, pictures: { reg: 'My Pictures', xdg: 'XDG_PICTURES_DIR', plain: 'Pictures' } };
+function userDir(which, home, { platform = process.platform, env = process.env, run = runText, read = (f) => readFileSync(f, 'utf8') } = {}) {
+  const k = USER_DIRS[which], p = pathOf(platform), plain = p.join(home, k.plain);
   let dir = '';
   try {
     if (platform === 'win32') {
-      const raw = String(run('reg', ['query', SHELL_FOLDERS, '/v', 'Desktop']) ?? '').match(/^\s*Desktop\s+REG_(?:EXPAND_)?SZ\s+(.+?)\s*$/m)?.[1] ?? '';
-      const envOf = (k) => (k.toUpperCase() === 'USERPROFILE' ? home : Object.entries(env).find(([n]) => n.toUpperCase() === k.toUpperCase())?.[1]);
-      dir = raw.replace(/%([^%]+)%/g, (m, k) => envOf(k) ?? m);
+      const re = new RegExp(`^\\s*${k.reg}\\s+REG_(?:EXPAND_)?SZ\\s+(.+?)\\s*$`, 'm');
+      const raw = String(run('reg', ['query', SHELL_FOLDERS, '/v', k.reg]) ?? '').match(re)?.[1] ?? '';
+      const envOf = (n) => (n.toUpperCase() === 'USERPROFILE' ? home : Object.entries(env).find(([e]) => e.toUpperCase() === n.toUpperCase())?.[1]);
+      dir = raw.replace(/%([^%]+)%/g, (m, n) => envOf(n) ?? m);
     } else if (platform !== 'darwin') {
-      dir = env.XDG_DESKTOP_DIR || String(read(p.join(env.XDG_CONFIG_HOME || p.join(home, '.config'), 'user-dirs.dirs')) ?? '').match(/^\s*XDG_DESKTOP_DIR="([^"]+)"/m)?.[1] || '';
+      dir = env[k.xdg] || String(read(p.join(env.XDG_CONFIG_HOME || p.join(home, '.config'), 'user-dirs.dirs')) ?? '').match(new RegExp(`^\\s*${k.xdg}="([^"]+)"`, 'm'))?.[1] || '';
       dir = dir.replace(/^\$HOME(?=\/|$)/, home);
     }
   } catch { dir = ''; }
   return dir && !dir.includes('%') && p.isAbsolute(dir) ? p.normalize(dir) : plain;
 }
+export const desktopDir = (home, opts) => userDir('desktop', home, opts);
+export const picturesDir = (home, opts) => userDir('pictures', home, opts);
 /** Where the setup guide's default one goes: <Desktop>/<name> (desktopDir, brainName). */
 export const desktopBrainDir = (home, name = 'Second Brain', opts) => pathOf(opts?.platform).join(desktopDir(home, opts), name);
 /** Makes (or fills in) <Desktop>/<name>: when it's already there, the locations found in it by name are kept

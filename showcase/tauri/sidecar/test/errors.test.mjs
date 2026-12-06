@@ -23,7 +23,7 @@ assert.deepEqual([MAX_LINE, GUIDE_LINE, GUIDE_LINKED], [60, 55, 41]);
 assert.deepEqual(AREA_NAMES, ['sign-in', 'reply', 'key', 'update', 'hearing', 'screen', 'diagnostics']);
 const lines = everyLine({ who: 'ChatGPT' });
 assert.equal(new Set(lines.map((l) => l.code)).size, lines.length, 'each cause has its own code');
-for (const l of lines) assert.match(l.code, /^E[1-7][0-9A-F]$/);
+for (const l of lines) assert.match(l.code, /^E[1-7][0-9A-Z]$/);
 
 // ---- a cause Jarvis doesn't know: the area's code in the line, and Copy details offered
 for (const area of AREA_NAMES) {
@@ -76,7 +76,7 @@ assert.match(typed.raw, /reason=invalid_grant status=400 detail=Invalid authoriz
 const fetchFailed = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('getaddrinfo ENOTFOUND auth.openai.com'), { code: 'ENOTFOUND' }) });
 const planOff = Object.assign(new Error("ChatGPT plan use isn't enabled for GG Coder. Allow Use your ChatGPT plan, or add an OpenAI API key."), { name: 'ChatGPTPlanNotEnabledError' });
 const CASES = [
-  ['sign-in', planOff, 'ChatGPT', "Your ChatGPT plan can't be used here. Use an API key."],
+  ['sign-in', planOff, 'ChatGPT', 'Allow Use your ChatGPT plan, or use an API key.'],
   ['sign-in', fetchFailed, 'ChatGPT', "Can't reach ChatGPT. Check your internet."],
   ['sign-in', new Error("ChatGPT sign-in didn't come back from the browser. Try again."), 'ChatGPT', "ChatGPT didn't come back from the browser. Try again."],
   ['sign-in', new Error('Sign-in listener closed without a callback.'), 'ChatGPT', "ChatGPT didn't come back from the browser. Try again."],
@@ -155,4 +155,39 @@ assert.match(detailsText(undefined), /^Jarvis error \? \(\?\)/, 'nothing to repo
   assert.deepEqual(side.split('\n').flatMap((l, i) => (/\b(const|let|var)\s+problem\b/.test(l) ? [i + 1] : [])), [], 'nothing in sidekick.mjs hides problem()');
 }
 
+// Regression: signed in with ChatGPT, replies stopped after a prompt or two with "usage limit, pick another model",
+// while the plan had plenty left: ChatGPT's own cap for the app (Settings > Usage > App limits) was used up.
+{
+  const { ProviderError } = await import('@kenkaiiii/gg-ai');
+  const plan = (code, status) => new ProviderError('openai', 'ChatGPT usage limit reached', { statusCode: status, cause: { code, message: 'Usage limit reached for this app.' } });
+  const used = explain('reply', plan('subscription_sharing_usage_limit_exceeded', 429), { who: 'OpenAI' });
+  assert.deepEqual([used.code, used.where], ['E2C', 'chatgpt'], 'the app limit points to ChatGPT, not the Model page');
+  assert.match(used.text, /Raise it in ChatGPT/);
+  assert.equal(explain('reply', new Error('ChatGPT usage limit reached')).code, 'E2C', 'by its message alone too');
+  assert.equal(explain('reply', plan('subscription_sharing_usage_unavailable', 503)).code, 'E2B', "couldn't check is not used up");
+  const no = explain('reply', new ProviderError('openai', "ChatGPT plan use isn't available for this account or workspace.", { statusCode: 403, cause: { code: 'subscription_sharing_user_not_eligible' } }));
+  assert.deepEqual([no.code, no.where], ['E2D', 'model']);
+  assert.equal(explain('reply', new Error('429 Too Many Requests: rate limit reached')).code, 'E24', 'other limits are unchanged');
+  // Regression (#144): Gemini's free-tier limits mention billing and were shown as an account out of credit.
+  const gem = (metric) => new Error(`You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits.\n* Quota exceeded for metric: generativelanguage.googleapis.com/${metric}, limit: 250000\nPlease retry in 37.5s. status=429`);
+  const minute = explain('reply', gem('generate_content_free_tier_input_token_count'), { who: 'Gemini' });
+  assert.equal(minute.code, 'E2F'); assert.match(minute.text, /per-minute limit/); assert.doesNotMatch(minute.text, /credit/);
+  const day = explain('reply', new Error('You exceeded your current quota, please check your plan and billing details. quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier'), { who: 'Gemini' });
+  assert.deepEqual([day.code, day.where], ['E2E', 'model']); assert.match(day.text, /daily limit/);
+  assert.equal(explain('reply', new Error('Your credit balance is too low')).code, 'E23', 'a real empty account is still out of credit');
+  assert.equal(explain('reply', new Error('429 You exceeded your current quota, please check your plan and billing details. code=insufficient_quota')).code, 'E23', "and OpenAI's, in the same words");
+  const side = (await import('node:fs')).readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
+  assert.match(side, /p\.where === 'chatgpt' \? `\$\{p\.text\} \$\{chatGPTUsageHelp\(\)\}`/, 'the reply says how to raise it');
+  assert.match(side, /openUrl\(CHATGPT_USAGE_URL\)/, "and opens ChatGPT's usage settings");
+}
+
+// #240: a model that keeps calling a tool wrongly was the unknown E20; it points to the Model page.
+{
+  const bad = Object.assign(new Error('The model repeatedly issued invalid arguments for tool `act_in_app`. This is usually an upstream model/tool-calling bug. Your conversation is preserved; send another message or switch models to continue.'), { name: 'GGAIError' });
+  const p = explain('reply', bad);
+  assert.deepEqual([p.code, p.known, p.where], ['E2G', true, 'model']);
+  assert.equal(explain('reply', new Error('The model repeatedly issued invalid arguments for tool `check_quota`.')).code, 'E2G', 'a tool name never makes it another cause');
+}
+
 console.log('errors tests: passed');
+

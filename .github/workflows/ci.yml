@@ -49,12 +49,20 @@ jobs:
         working-directory: ${{ github.workspace }}
         run: node .github/scripts/check-inline-node.mjs
 
+      # The Linux hands helper is Python: at least parse it everywhere it ships from.
+      - name: Check the Linux hands helper
+        if: runner.os == 'Linux'
+        working-directory: showcase/tauri
+        run: |
+          python3 -c "compile(open('src-tauri/hands-linux/jarvis-hands').read(), 'jarvis-hands', 'exec')"
+          python3 src-tauri/hands-linux/jarvis-hands selftest-safety
+
       # Tauri's Linux build dependencies (v2.tauri.app/start/prerequisites, Debian list).
       - name: Install Tauri system dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev xvfb dbus-x11 xdotool
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-layer-shell-dev build-essential file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev xvfb dbus-x11 xdotool
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -76,10 +84,12 @@ jobs:
         run: |
           src-tauri/binaries/jarvis-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-gain
           src-tauri/binaries/jarvis-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-wake
+          src-tauri/binaries/jarvis-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-locales
           src-tauri/binaries/jarvis-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-snap
           src-tauri/binaries/jarvis-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-clicks
           src-tauri/binaries/jarvis-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-chord
           src-tauri/binaries/jarvis-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-mics
+          src-tauri/binaries/jarvis-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-spaces
           src-tauri/binaries/jarvis-voice-"$(rustc -vV | sed -n 's/^host: //p')" --test-livemic
 
       - name: Test the macOS hands helper
@@ -99,6 +109,26 @@ jobs:
       - name: Test the Windows voice helper
         if: runner.os == 'Windows'
         run: cargo test --release --locked --manifest-path src-tauri/voice-win/Cargo.toml --target x86_64-pc-windows-msvc
+
+      # The voice helper loads Microsoft's ONNX Runtime and runs a tiny model with it (--test-ort), without the speech
+      # model. On Windows also on an emulated CPU without AVX2 (Intel SDE, Sandy Bridge), where the prebuilt ONNX
+      # Runtime it used to link crashed at start (#128).
+      - name: Test ONNX Runtime in the Linux voice helper
+        if: runner.os == 'Linux'
+        run: src-tauri/binaries/jarvis-voice-x86_64-unknown-linux-gnu --test-ort --ort "$PWD/src-tauri/onnxruntime/libonnxruntime.so"
+
+      - name: Test ONNX Runtime in the Windows voice helper, natively and without AVX2
+        if: runner.os == 'Windows'
+        run: |
+          helper=src-tauri/binaries/jarvis-voice-x86_64-pc-windows-msvc.exe
+          ort="$(cygpath -w "$PWD/src-tauri/onnxruntime/onnxruntime.dll")"
+          "$helper" --test-ort --ort "$ort"
+          tmp="$(cygpath -u "$RUNNER_TEMP")"
+          sde=sde-external-9.58.0-2025-06-16-win
+          curl -fsSL --retry 3 -o "$tmp/sde.tar.xz" "https://downloadmirror.intel.com/859732/$sde.tar.xz"
+          echo "ebb8b3b63fcb0b6c1f9721118ba4883703d2aed9e0db2defed4e44fba78d9ca9  $tmp/sde.tar.xz" | sha256sum -c -
+          tar -xJf "$tmp/sde.tar.xz" -C "$tmp"
+          "$tmp/$sde/sde.exe" -snb -- "$helper" --test-ort --ort "$ort"
 
       # The Windows hands helper's logic (logic.rs) builds and is tested anywhere.
       - name: Test the hands helper's logic
@@ -155,6 +185,65 @@ jobs:
           echo "Jarvis started its sidecar and showed Jarvis (pid $pid)"
           SH
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash "$RUNNER_TEMP/smoke.sh"
+
+      # Under GNOME's window manager (Mutter, X11) the overlay must not end up maximized: Mutter auto-maximizes a new
+      # resizable window covering most of the screen, and a maximized window above a fullscreen app keeps GNOME's top
+      # bar and dock up (#78). Mutter 46 (Ubuntu 24.04's; newer ones have no X11 session) runs in a container on the
+      # same virtual screen. The overlay is the biggest Jarvis window kept above the others.
+      - name: Check the Linux overlay under Mutter
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y x11-utils
+          cat > "$RUNNER_TEMP/mutter.sh" <<'SH'
+          set -u
+          export JARVIS_DATA_DIR="$RUNNER_TEMP/jarvis-mutter" XDG_CURRENT_DESKTOP=GNOME
+          mkdir -p "$JARVIS_DATA_DIR"
+          echo '{"onboarded":true,"setupVersion":2,"voice":false}' > "$JARVIS_DATA_DIR/sidekick.json"
+          trap 'kill $pid 2>/dev/null; docker rm -f mutter >/dev/null 2>&1' EXIT
+          pid=
+          # The image's apt only knows archive.ubuntu.com and security.ubuntu.com, which stalled for hours from the
+          # runners on 2026-11-23 (they took the connection and never answered). The runner's own apt goes through a
+          # mirror list (/etc/apt/apt-mirrors.txt, the Azure mirror first), so the container gets that list too. Without
+          # the file it keeps its own sources.
+          docker run -d --name mutter --network host -e DISPLAY -v /tmp/.X11-unix:/tmp/.X11-unix \
+            -v /etc/apt/apt-mirrors.txt:/etc/apt/apt-mirrors.txt:ro ubuntu:24.04 bash -c \
+            '[ -s /etc/apt/apt-mirrors.txt ] && cat /etc/apt/apt-mirrors.txt && sed -i "s|^URIs: .*|URIs: mirror+file:/etc/apt/apt-mirrors.txt|" /etc/apt/sources.list.d/ubuntu.sources; A="-o Acquire::http::Timeout=30 -o Acquire::Retries=3"; apt-get update -q $A && DEBIAN_FRONTEND=noninteractive apt-get install -y -q $A --no-install-recommends mutter dbus libgl1-mesa-dri | grep -E "^(Get|Err|Ign|Fetched|E:|W:)" ; dpkg-query -W mutter && exec dbus-run-session -- mutter --x11 --replace' >/dev/null
+          # Up to 15 minutes: Ubuntu's mirrors sometimes take 10 minutes for this install (2026-11-23). The container's
+          # apt gives up on a stalled mirror after 30 s, prints each download with a time, and the wait ends if it exits.
+          wm=false
+          for _ in $(seq 900); do
+            xprop -root _NET_SUPPORTING_WM_CHECK | grep -q 'window id' && { wm=true; break; }
+            [ "$(docker inspect -f '{{.State.Running}}' mutter 2>/dev/null)" = true ] || { echo "The Mutter container exited"; break; }
+            sleep 1
+          done
+          if $wm; then docker logs mutter 2>&1 | tail -15; else docker logs -t mutter 2>&1 | tail -120; echo "Mutter didn't start"; exit 1; fi
+          src-tauri/target/debug/jarvis > "$RUNNER_TEMP/app-mutter.log" 2>&1 &
+          pid=$!
+          overlay='' area=0
+          for _ in $(seq 60); do
+            sleep 1
+            for id in $(xdotool search --onlyvisible --name '^Jarvis$' 2>/dev/null); do
+              xprop -id "$id" _NET_WM_STATE | grep -q _NET_WM_STATE_ABOVE || continue
+              a=$(xwininfo -id "$id" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w * h}')
+              if [ "$a" -gt "$area" ]; then overlay=$id area=$a; fi
+            done
+            [ "$area" -gt 1000000 ] && break
+          done
+          sleep 3
+          for id in $(xdotool search --onlyvisible --name '^Jarvis$' 2>/dev/null); do
+            echo "window $id ($(xwininfo -id "$id" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w "x" h}')): $(xprop -id "$id" _NET_WM_STATE)"
+          done
+          if [ "$area" -le 1000000 ]; then
+            tail -30 "$RUNNER_TEMP/app-mutter.log"; echo "No overlay window showed up under Mutter"; exit 1
+          fi
+          state=$(xprop -id "$overlay" _NET_WM_STATE)
+          size=$(xwininfo -id "$overlay" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w "x" h}')
+          echo "overlay $overlay ($size): $state"
+          if echo "$state" | grep -q MAXIMIZED; then echo "Mutter maximized the overlay (#78)"; exit 1; fi
+          # A pixel short of the screen (build_overlays).
+          if [ "$size" != 1600x999 ]; then echo "The overlay is $size, not 1600x999"; exit 1; fi
+          SH
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24 -ac' bash "$RUNNER_TEMP/mutter.sh"
 
       # The debug app starts, starts its sidecar (its "start" log line) and keeps running.
       - name: Smoke test the Windows app

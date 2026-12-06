@@ -30,6 +30,13 @@ const OPERATOR = [
   ['act_in_app', { target: 'Chrome', steps: [{ do: 'click_text', text: 'Send' }] }],
   ['finish', { outcome: 'The Cards editor needs Video + first.', report: 'The list behind the Cards window does not scroll; open Video + first.' }],
 ];
+// Given a connection (#214): looks at its tools, reads (no yes needed), sends (always asks), then reports.
+const CONNECTION = [
+  ['connection_tools', { server: 'mail' }],
+  ['use_connection', { server: 'mail', tool: 'list_unread', args: '{"max":5}' }],
+  ['use_connection', { server: 'mail', tool: 'send_email', args: '{"to":"ken@example.com"}' }],
+  ['finish', { outcome: 'One new email, from Ana.', report: 'One new email, from Ana: lunch on Friday?' }],
+];
 
 export default class FakeAgent {
   constructor(o) { this.o = o; this.running = false; }
@@ -40,7 +47,7 @@ export default class FakeAgent {
     async function* run() {
       o.running = true;
       let i = 0;
-      for (const [name, args] of /You work other apps/.test(o.o.system) ? OPERATOR : /wants an answer, not a file/.test(o.o.system) ? ANSWER : STEPS) {
+      for (const [name, args] of /You work other apps/.test(o.o.system) ? OPERATOR : /connections \(apps and services/.test(o.o.system) ? CONNECTION : /wants an answer, not a file/.test(o.o.system) ? ANSWER : STEPS) {
         const id = `t${++i}`;
         yield { type: 'tool_call_start', toolCallId: id, name, args };
         let isError = false, result;

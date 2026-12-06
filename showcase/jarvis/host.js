@@ -27,6 +27,8 @@
   window.__jarvisBuddy = (m) => { Jarvis.wake?.(); Jarvis.buddy.onEvent?.(m); };
   // handsBusy: Jarvis is acting in another app (it may take the real cursor), so clicks always go through.
   let hot = null, cursor = null, handsBusy = false;
+  // A pinned Jarvis: the request last applied, so a screen size or scale change puts it back on the right corner.
+  let pinAsk = null;
   // Linux ("x11" or "wayland", set by the shell): clicks are let through by region instead (below).
   const LINUX = !!window.JARVIS_LINUX;
   const setHot = (h) => { if (!LINUX && h !== hot) { hot = h; invoke('set_hot', { hot: h }).catch(() => { hot = null; }); } };
@@ -53,6 +55,14 @@
     let sent = '', sentAt = 0;
     setInterval(() => {
       if (!window.Jarvis?.hitTest) return;
+      // Acting in another app: let every click through (the pet can sit where the click lands).
+      if (handsBusy) {
+        if (sent !== '') {
+          sent = ''; sentAt = performance.now();
+          invoke('set_hit_rects', { rects: [] }).catch(() => { sent = null; });
+        }
+        return;
+      }
       const rects = [];
       const grown = (r) => rects.push(Math.floor(r[0]) - 8, Math.floor(r[1]) - 8, Math.ceil(r[2]) + 16, Math.ceil(r[3]) + 16);
       for (const r of Jarvis.inkRects?.() ?? []) grown(r);
@@ -189,6 +199,8 @@
   // One place per setting: in notch mode everything (state and replies) is in the capsule.
   const capR = notchOn;
   const N = () => Jarvis.notch;
+  // With the capsule on, a Jarvis still out by the cursor from before goes, so the two never show together (#165).
+  const sendJarvisAway = () => { const a = getAgent(); if (a?.visible && !responding) a.hide(); };
   if (Jarvis.notch) Jarvis.notch._busy = () => responding;
   const toolWords = (anim) => {
     if (anim.tool === 'web') return webStatus(anim);
@@ -338,7 +350,7 @@
           if (!text) break;
           // say() morphs an open thought cloud into the speech bubble, so drop the thought handle.
           thought = null;
-          speech = a.say('', { stream: true, mood: nextMood });
+          speech = a.say('', { stream: true, mood: nextMood, ghost: !!Jarvis.convoSpoken });
           nextMood = null;
         }
         speech.append(text);
@@ -401,17 +413,24 @@
         nextMood = MOODS[e.action] ?? null;
         if (!capR()) a.act(e.action);
         break;
-      case 'done':
+      case 'done': {
         responding = false;
         a.working?.(false);
+        // The answer went to the research card, not the bubble: nothing in the bubble to rate.
+        const inBubble = !research;
         if (agentish) { agentish = false; Jarvis.agentHome?.hatchOff(); }
         if (research) panel()?.end(fromWeb ? 'From the web' : 'Answer');
         research = waveTurn = false;
         endTalk();
-        if (notchOn()) N().done({ speech: e.speech });
+        // A request that did something can be rated: Was this right? Yes / No under the reply (the sidecar learns from
+        // it), in the capsule or, beside the cursor, in the bubble.
+        const onRate = e.rate ? (good) => send({ type: 'feedback', good }) : null;
+        if (notchOn()) N().done({ speech: e.speech, ...(onRate ? { rate: onRate } : {}) });
+        else if (onRate && inBubble) a.rate?.(onRate);
         if (e.listen) waitThenListen(e.listen);
         reportSaid(e.speech);
         break;
+      }
       case 'error':
         dropAutoListen();
         responding = false;
@@ -424,7 +443,7 @@
         for (const j of [current, ...jobs]) if (j && j.result === undefined) settle(j.id, true);
         if (capR()) N().fail(e.message);
         else if (notchOn()) N().close();
-        else a.say(e.message, { mood: 'concerned' });
+        else a.say(e.message, { mood: 'concerned', tone: 'error' });
         break;
     }
   }
@@ -442,7 +461,8 @@
       if (ask) finishAsk(null);
       endTalk();
       heard = null;
-      panel()?.close();
+      // Kept up (#199): talking again, or Auto-listen opening the mic, leaves the card to read.
+      if (!Jarvis.keepReplies) panel()?.close();
       listenTake++;
       // Notch mode: the capsule listens (the cursor pill is switched off then, voice/wave.swift).
       if (notchOn()) {
@@ -462,21 +482,22 @@
         return;
       }
       listen = a.listen({ placeholder: m.mode === 'handsfree' ? 'Listening… tap again to send' : 'Listening…' });
-    } else if (m.type === 'partial') { listen?.set(m.text); if (notchOn()) N().heard(m.text); }
+    // In a live conversation (Jarvis.convo) what they say isn't written out: it's a conversation, not dictation.
+    } else if (m.type === 'partial') { if (!Jarvis.convo) { listen?.set(m.text); if (notchOn()) N().heard(m.text); } }
     else if (m.type === 'level') { listen?.level(m.v); if (notchOn()) N().level(m.v); }
     else if (m.type === 'state' && m.state === 'processing') listen?.processing();
     else if (m.type === 'final') {
       heardText = true;
-      if (notchOn()) { N().heard(m.text); N().think(); }
+      if (notchOn()) { if (!Jarvis.convo) N().heard(m.text); N().think(); }
       // Keep what was heard on screen until the agent starts thinking.
-      if (listen) { listen.set(m.text).processing(); heard = listen; listen = null; }
+      if (listen) { (Jarvis.convo ? listen : listen.set(m.text)).processing(); heard = listen; listen = null; }
       Jarvis.sfx?.play('heard');
     } else if (m.type === 'state' && m.state === 'idle') {
       // Nothing was heard (or it was cancelled): no answer is coming for that talk.
-      if (m.cancelled || !heardText) { waveTurn = false; if (notchOn() && !responding) N().close(); }
+      if (m.cancelled || !heardText) { waveTurn = false; if (notchOn() && !responding && !ask) N().close(); }
       // Heard, but no turn ever started (or it never ended): don't leave 'Thinking' up for good.
       // Only for this take: a newer one (talking again within the 20 s) keeps its capsule.
-      else if (notchOn()) { const take = listenTake; setTimeout(() => { if (take === listenTake && !responding && Jarvis.notch?.active) N().close(); }, 20000); }
+      else if (notchOn()) { const take = listenTake; setTimeout(() => { if (take === listenTake && !responding && !ask && Jarvis.notch?.active) N().close(); }, 20000); }
       heardText = false;
       listen?.close(); listen = null;
       if (heard) { const h = heard; setTimeout(() => { if (heard === h) { h.close(); heard = null; } }, 4000); }
@@ -513,6 +534,8 @@
     dispatchEvent(new Event('resize')); // the screen's scale may differ even when its size doesn't
     for (const m of q) window.__jarvisHost(m);
   };
+  addEventListener('resize', () => { if (pinAsk) requestAnimationFrame(() => pinAt(pinAsk)); });
+
   window.__jarvisMoved = () => {
     dropAutoListen();
     const a = getAgent();
@@ -525,12 +548,65 @@
     addEventListener('resize', () => requestAnimationFrame(() => requestAnimationFrame(flush)), { once: true });
   };
 
+  // Pin Jarvis: a corner (top-right, bottom-left, ...) or screen px, kept clear of the work area edges.
+  const pinAt = (m) => {
+    const a = getAgent();
+    if (!a) return null;
+    pinAsk = m.release ? null : m;
+    if (m.release) { a.unpin?.(); return null; }
+    const S = Jarvis.safe ?? {};
+    const r = a.pos?.r ?? 36;
+    const pad = Number.isFinite(m.margin) ? Math.max(0, m.margin) : 14;
+    const c = String(m.corner || '').toLowerCase();
+    // Its whole drawing, not just the body: the same room agent.js keeps (spotOK), with the bubble above it.
+    const side = r * 1.6, top = r * 1.8, low = r * 1.5;
+    const L = (S.left || 0) + side, Rt = innerWidth - (S.right || 0) - side, T = (S.top || 0) + top, B = innerHeight - (S.bottom || 0) - low;
+    let x = Number.isFinite(m.x) ? m.x : /right/.test(c) ? Rt - pad : /left/.test(c) ? L + pad : innerWidth / 2;
+    let y = Number.isFinite(m.y) ? m.y : /bottom/.test(c) ? B - pad : /top/.test(c) ? T + pad : innerHeight / 2;
+    x = Math.max(L, Math.min(Rt, x));
+    y = Math.max(T, Math.min(B, y));
+    a.pin?.(Math.round(x), Math.round(y));
+    return { x: Math.round(x), y: Math.round(y) };
+  };
+
+  // One photo from the camera for look_through_camera (sidecar camera.mjs): open it, let it settle (webcams start dark
+  // and adjust), keep one frame as a JPEG, and close it again straight away, so the camera light is on for a moment only.
+  const CAMERA_ERRORS = { NotAllowedError: 'denied', SecurityError: 'denied', NotFoundError: 'none', OverconstrainedError: 'none', NotReadableError: 'busy', AbortError: 'busy' };
+  async function snapCamera(m) {
+    let stream = null;
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no camera support here'), { name: 'NotFoundError' });
+      const video = { width: { ideal: 1280 }, height: { ideal: 720 }, ...(m.device ? { deviceId: { exact: String(m.device) } } : {}) };
+      stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.srcObject = stream;
+      await v.play();
+      await new Promise((r) => setTimeout(r, 900));
+      const w = v.videoWidth, h = v.videoHeight;
+      if (!w || !h) throw new Error('the camera sent no picture');
+      const scale = Math.min(1, 1280 / Math.max(w, h));
+      const c = document.createElement('canvas');
+      c.width = Math.round(w * scale); c.height = Math.round(h * scale);
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      const data = c.toDataURL('image/jpeg', 0.82).split(',')[1] ?? '';
+      send({ type: 'camera_frame', id: m.id, ok: true, data, w: c.width, h: c.height });
+    } catch (e) {
+      send({ type: 'camera_frame', id: m.id, ok: false, error: CAMERA_ERRORS[e?.name] ?? 'other', message: String(e?.message ?? e).slice(0, 200) });
+    } finally {
+      for (const t of stream?.getTracks() ?? []) t.stop();
+    }
+  }
+
   window.__jarvisHost = (m) => {
     Jarvis.wake?.(); // the frame loop naps while the sidekick is hidden
     if (m.kind === 'speech') { Jarvis.voiceOut?.handle(m); return; } // plays on, even while it changes screens
+    if (m.kind === 'volume') { Jarvis.voiceOut?.setVolume(m.v); if (Jarvis.sfx) Jarvis.sfx.volume = m.v; return; }
+    if (m.kind === 'camera_snap') { snapCamera(m); return; } // never queued: the sidecar is waiting for it
+    if (m.kind === 'air' || m.kind === 'air_do') { Jarvis.air?.handle(m); return; } // hand tracking (air.js)
     if (held) { held.q.push(m); return; }
-    if (m.kind === 'notch') { if (Jarvis.notch) { Jarvis.notch.enabled = !!m.on; if (m.style) Jarvis.notch.style = m.style; if (!m.on) Jarvis.notch.close(); } return; }
+    if (m.kind === 'notch') { if (Jarvis.notch) { Jarvis.notch.enabled = !!m.on; if (m.style) Jarvis.notch.style = m.style; if (!m.on) Jarvis.notch.close(); else sendJarvisAway(); } return; }
     if (m.kind === 'sound') { if (Jarvis.sfx) Jarvis.sfx.enabled = m.on; return; }
+    if (m.kind === 'keep_replies') { Jarvis.keepReplies = !!m.on; return; }
     if (m.kind === 'size') { for (const t of Jarvis.tiles ?? []) t.creature.setForm?.(m.size); return; }
     if (m.kind === 'look') {
       for (const t of Jarvis.tiles ?? []) t.creature.setLook?.(m.look);
@@ -539,6 +615,7 @@
       return;
     }
     if (!getAgent()) return;
+    if (m.kind === 'avatar_pin') { pinAt(m); return; }
     if (m.kind === 'agents') {
       // A launch flies out of the visible Jarvis (or from the cursor); the hatch, when there is one, wins.
       const a = getAgent();
@@ -552,22 +629,34 @@
       if (m.step) {
         const [x, y, w, h] = m.step.bounds, o = Jarvis.origin ?? { x: 0, y: 0 }, px = x + w / 2 - o.x, py = y + h / 2 - o.y;
         // A spot on another display isn't this overlay's to show.
-        if (px >= 0 && py >= 0 && px <= innerWidth && py <= innerHeight) { hand?.begin(); hand?.at(px, py); }
+        if (px >= 0 && py >= 0 && px <= innerWidth && py <= innerHeight) { hand?.begin(); hand?.at(px, py, { tap: !m.step.hover }); }
       } else if (m.borrow) hand?.begin();
       else { handsBusy = !!m.on; if (handsBusy) setHot(false); else hand?.end(); }
       return;
     }
-    if (m.kind === 'greet') { getAgent().act('wave'); return; }
+    // Launch (and the relaunch after an update): the capsule says hi when it's on, else Jarvis waves by the cursor.
+    if (m.kind === 'greet') { if (notchOn()) N().hello(); else getAgent().act('wave'); return; }
     if (m.kind === 'intro') { if (capR()) N().say(m.text); else getAgent().intro(m.x, m.text); return; }
     if (m.kind === 'esc') { onEsc(); return; }
     if (m.kind === 'summon') {
-      // ⌃⌥S toggles; the menu's Show Sidekick only ever shows.
+      // ⌃⌥S toggles; the menu's Show Sidekick only ever shows. With the capsule on, it's the capsule that comes out.
+      if (notchOn()) {
+        sendJarvisAway();
+        if (!N().active) N().hello();
+        else if (!m.show) {
+          if (responding || Jarvis.voiceOut?.playing()) { send({ type: 'menu', id: 'stop', via: 'hide' }); Jarvis.voiceOut?.stop(); }
+          N().close();
+        }
+        return;
+      }
       const a = getAgent();
-      if (m.show || !a.visible) { if (a.show({ summoned: true })) a.act('wave'); }
+      if (m.show || !a.visible) { if (a.show({ summoned: true })) a.act('wave'); Jarvis.agentHome?.show?.(); }
       else {
         // Sent away mid-answer: it stops talking too, like Esc (#108).
         if (responding || Jarvis.voiceOut?.playing()) { send({ type: 'menu', id: 'stop', via: 'hide' }); Jarvis.voiceOut?.stop(); }
         a.hide();
+        // The agents' corner is part of the same summon: it leaves too, and comes back with the next one.
+        Jarvis.agentHome?.hide?.();
       }
       return;
     }
@@ -578,6 +667,9 @@
     else if (m.kind === 'voice') onVoice(m);
     else if (m.kind === 'live') onLive(m);
     else if (m.kind === 'list') Jarvis.ink?.reminders(m);
+    // A live conversation started or ended (sidecar liveconvo.mjs; Gemini Live calls are kind 'live'): replies are heard, not captioned (agent.js), meanwhile.
+    // convoSpoken: replies are said out loud, so their bubbles can go (with replies as text only, they stay).
+    else if (m.kind === 'convo') { Jarvis.convo = !!m.on; Jarvis.convoSpoken = !!m.on && !!m.spoken; Jarvis.sfx?.play(m.on ? 'listen' : 'tick'); }
     else if (m.kind === 'front_window') Jarvis.sidebar?.front(m);
   };
 
@@ -589,7 +681,7 @@
   // reminders card does while it shows (it goes by itself in a few seconds).
   // A voice turn counts too: on macOS the sidekick steps away while the mic is on and until the answer shows.
   // So does a Live call, open or being made: Esc hangs it up, the same hang-up as a tap of the talk chord.
-  const up = () => !!(liveOn || getAgent()?.visible || Jarvis.notch?.active || ask || Jarvis.panel?.isOpen || Jarvis.ink?.playing || Jarvis.ink?.loose || Jarvis.ink?.reminding || hearing || waveTurn || Jarvis.voiceOut?.playing());
+  const up = () => !!(liveOn || getAgent()?.visible || responding || Jarvis.notch?.active || ask || Jarvis.panel?.isOpen || Jarvis.ink?.playing || Jarvis.ink?.loose || Jarvis.ink?.reminding || hearing || waveTurn || Jarvis.voiceOut?.playing());
   function onEsc() {
     dropAutoListen();
     const a = getAgent();

@@ -7,6 +7,8 @@
   <true/>
   <key>NSMicrophoneUsageDescription</key>
   <string>Jarvis listens while you hold your talk shortcut.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Jarvis takes one photo when you ask it to find something on your desk (Use the Camera on the General page).</string>
   <key>NSSpeechRecognitionUsageDescription</key>
   <string>Jarvis turns what you say into text, on your Mac.</string>
   <key>NSDesktopFolderUsageDescription</key>

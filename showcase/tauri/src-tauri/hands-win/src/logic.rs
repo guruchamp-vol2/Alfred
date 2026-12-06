@@ -352,8 +352,24 @@ pub fn risky(s: &str) -> bool {
 
 /// The waits (by index) that come right after a click or key, so they can end once the page has reacted.
 pub fn react_waits(dos: &[&str]) -> Vec<usize> {
-    let reacts = ["click", "click_text", "press_button", "key", "click_at", "choose"];
+    let reacts = ["click", "click_text", "press_button", "key", "click_at", "choose", "hover"];
     (1..dos.len()).filter(|&i| dos[i] == "wait" && reacts.contains(&dos[i - 1])).collect()
+}
+
+/// The control labels that showed up after a hover (a card's ⋯ menu): new ones only, each once, at most 8.
+pub fn revealed(before: &[String], after: &[String]) -> Vec<String> {
+    let had: std::collections::HashSet<&str> = before.iter().map(|l| l.trim()).collect();
+    let mut out: Vec<String> = Vec::new();
+    for l in after.iter().map(|l| l.trim()) {
+        if l.is_empty() || had.contains(l) || out.iter().any(|o| o == l) {
+            continue;
+        }
+        out.push(l.to_string());
+        if out.len() == 8 {
+            break;
+        }
+    }
+    out
 }
 
 /// Of many matches (every post's "Reply" button), the one that belongs with the anchor text: the first one at or
@@ -743,7 +759,17 @@ pub fn ocr_matches(words: &[(String, Rect)], q: &str) -> Vec<Rect> {
 
 // ---------- checks shared by `cargo test` and `--self-test` ----------
 
+/// How far the mouse must move (in pixels, summed across x and y, from where it rested) before the wait to borrow the
+/// cursor counts it as the user moving it. Smaller moves are a touchpad or sensor twitching, or a controller stick
+/// that drifts; a hand on the mouse moves more than this.
+pub const JITTER_PX: i32 = 6;
+/// A mouse move that is the user's hand, not a twitch: farther than JITTER_PX from where the mouse rested.
+pub fn real_move(rest: (i32, i32), at: (i32, i32)) -> bool {
+    (at.0 - rest.0).abs() + (at.1 - rest.1).abs() > JITTER_PX
+}
+
 pub fn self_test() -> Vec<(&'static str, bool)> {
+    let strs = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<String>>();
     let win = |id: i64, title: &str, w: f64, h: f64| Win { id, pid: 1, app: "App".into(), exe: "app".into(), title: title.into(), r: Rect::new(0.0, 0.0, w, h) };
     let mw = |v: Vec<Win>| main_window(&v).map(|w| w.id);
     let pw = |id: i64, pid: u32| Win { id, pid, ..Default::default() };
@@ -805,6 +831,10 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
         ("wait at the end after a key can end early", react_waits(&["fill", "key", "wait"]) == vec![2]),
         ("a wait first or after typing runs in full", react_waits(&["wait", "type", "wait", "read_window"]).is_empty()),
         ("each wait after a click counts", react_waits(&["click_at", "wait", "click_at", "wait", "take_screenshot"]) == vec![1, 3]),
+        ("a wait after a hover can end early", react_waits(&["hover", "wait"]) == vec![1]),
+        ("a hover names the controls that appeared", revealed(&strs(&["Q3 report", "Home"]), &strs(&["Q3 report", "More options", "Home", "Share"])) == strs(&["More options", "Share"])),
+        ("blank and repeated new labels are named once", revealed(&strs(&["Home"]), &strs(&["", "Share", " Share ", "Home"])) == strs(&["Share"])),
+        ("at most 8 are named", revealed(&[], &(1..=12).map(|i| format!("Item {i}")).collect::<Vec<_>>()).len() == 8),
         ("risky labels need a yes", risky("Delete account") && risky("Place your order") && risky("Cancel my subscription") && risky("Löschen") && risky("削除する")),
         ("everyday labels don't", !risky("Save") && !risky("Undelete") && !risky("Sender name") && !risky("Cancel") && !risky("Payment details")),
         ("cmd is Ctrl on Windows", parse_combo("cmd+a") == Some((MOD_CTRL, 0x41)) && parse_combo("Cmd + S") == Some((MOD_CTRL, 0x53))),
@@ -831,6 +861,10 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
         ("a field that kept its old text stops", type_verdict(Some("old search"), Some("old search"), "new") == TypeVerdict::Dropped),
         ("a label's … matches three typed dots", fold("Add a reply…") == fold("Add a reply...") && fold("Add a reply…").contains(&fold("Add a reply..."))),
         ("long scrolled-off text keeps its start and end", offscreen_text((0..50).map(|i| (i as f64, format!("line number {i}"))).collect(), 100).last().map(String::as_str) == Some("line number 49")),
+        // Regression (2026-12-06): a twitching touchpad or a drifting controller kept the wait to borrow the cursor busy
+        // for its whole 8 s, so every real click or typed text failed as "the user was typing or using the mouse".
+        ("a few pixels of twitch isn't the user moving the mouse", !real_move((500, 500), (503, 502)) && !real_move((500, 500), (494, 500))),
+        ("a hand moving the mouse is", real_move((500, 500), (510, 500)) && real_move((500, 500), (496, 496))),
     ]
 }
 

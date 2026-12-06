@@ -176,6 +176,8 @@
     // scoots to the closest spot that's clear of the cursor; dropping it somewhere makes that home.
     // byCursor: the cursor position it popped up beside, while it's still there for that request.
     const station = { x: null, y: null, flee: 0, moving: false, quietUntil: 0, held: false, byCursor: null };
+    // Pinned by the user (a tool or a drag): one fixed spot on this screen; no following, fleeing or roaming.
+    let pinSpot = null;
     // The pen: while a drawing holds it, the Sidekick is its cursor form and goes only where the drawing moves its
     // tip (no station, following, fleeing, idle acts or native follower). tip: the arrow's tip, in overlay px.
     // home: where it was when taken, to go back to when the cursor isn't on this screen. tw: running moves (resolved on the agent's clock). idle: a
@@ -353,6 +355,7 @@
 
     // A new request (talking, typing, summoning): come over to the cursor if it's somewhere else now.
     const comeToCursor = () => {
+      if (pinSpot) return; // pinned: it stays where the user put it
       if (R.sidebar?.on) return; // game mode: it stays in its panel
       const p = presence.ptr;
       if (!p || !visible() || pen.held || m.dragging || m.flung) return;
@@ -370,6 +373,7 @@
     // Appear beside the cursor. With the cursor on another screen: at home, unless the cursor is there
     // now, then at the nearest spot that's clear of it.
     const spot = () => {
+      if (pinSpot) { setStation(pinSpot.x, pinSpot.y); return [pinSpot.x, pinSpot.y]; }
       // Game mode (sidebar.js): at the top of the panel at the screen's edge, never beside a cursor that isn't there.
       const dock = R.sidebar?.dock?.();
       if (dock) { setStation(dock[0], dock[1]); station.atDock = true; return dock; }
@@ -406,7 +410,12 @@
     // A yes/no question: its buttons sit in a row under it instead of the hint.
     const CHOICE_GAP = 8, CHOICE_TOP = 12;
     const choicesW = (bb) => bb.input.choices.labels.reduce((s, l, i) => s + G.chipW(l) + (i ? CHOICE_GAP : 0), 0);
-    const footH = (bb) => (bb.input?.choices ? CHOICE_TOP + G.CHIP_H + 4 : hintH(bb));
+    // Was this right? under a reply that did something (host.js), the same chips as a yes/no question; once
+    // answered, a short note in their place.
+    const RATE_Q = 'Was this right?', RATE_GAP = 14;
+    const rateW = (bb) => (bb.rate.said ? G.textW(bb.rate.said, HINT_F)
+      : G.textW(RATE_Q, HINT_F) + RATE_GAP + bb.rate.labels.reduce((s, l, i) => s + G.chipW(l) + (i ? CHOICE_GAP : 0), 0));
+    const footH = (bb) => (bb.input?.choices || bb.rate ? CHOICE_TOP + G.CHIP_H + 4 : hintH(bb));
 
     const make = (kind) => ({
       kind, text: '', lines: [{ start: 0, s: '' }], shown: 0, at: [], ended: false, age: 0, wait: 0,
@@ -445,6 +454,12 @@
         k.S('pop');
       }
       b.mood = opts.mood ?? null;
+      // tone 'error': a reply that's a failure gets the failed task tag's coral edge, so it doesn't read as an answer.
+      b.tone = opts.tone ?? null;
+      b.rate = null;
+      // ghost (a reply in a live conversation, host.js): heard, not read, so its bubble isn't drawn. It's still there
+      // underneath, so the mouth, the pacing and the voice keep in step with the words. Prompts and errors never are.
+      b.ghost = b.kind === 'speech' && !!opts.ghost;
       // point: hand target in body radii (e.g. [0.3, -1.6] points up) held while the bubble is open.
       b.point = opts.point ?? null;
       if (b.mood === 'happy') face.set('happy', 0.9);
@@ -485,7 +500,7 @@
       for (const l of (bb.expanded ? bb.lines : shownLines)) cols = Math.max(cols, Math.min(l.s.length, maxCols));
       if (bb.lines.length > 1) cols = Math.max(cols, Math.min(maxCols, 18));
       const rows = clamp(bb.expanded ? bb.lines.length : shownLines.length, 1, maxRows);
-      return { cols, rows, maxRows, w: cols * colW(t) + dotsDx(bb), h: rows * CH * t };
+      return { cols, rows, maxRows, w: Math.max(cols * colW(t) + dotsDx(bb), bb.rate ? rateW(bb) : 0), h: rows * CH * t + (bb.rate ? footH(bb) : 0) };
     };
 
     const step = (bb, dt, env) => {
@@ -590,8 +605,9 @@
       if (bb.closing) { bb.closing += dt; return; }
       if (done) {
         if (!bb.hover && !bb.expanded && !R.voiceOut?.playing()) bb.dwell += dt;
-        const linger = clamp(1.1 + bb.text.length * 0.015, 1.3, bb.overflow ? 8 : 4.5);
-        if (bb.kind === 'speech' && bb.dwell > linger) close(bb);
+        // Long enough to read, about 200 words a minute (#143: capped at 4.5 s, long replies closed mid-read).
+        const linger = clamp(1.1 + bb.text.split(/\s+/).filter(Boolean).length / 3.3, 1.3, 30);
+        if (bb.kind === 'speech' && bb.dwell > linger && !R.keepReplies) close(bb);
         if (bb.kind === 'thought' && bb.dwell > 0.4) close(bb);
       }
     };
@@ -607,6 +623,7 @@
     };
     const TAIL_SIDE = { above: 'bottom', below: 'top', right: 'left', left: 'right' };
     const drawBubble = (ctx, bb) => {
+      if (bb.ghost) return; // heard, not read (open())
       const fade = bb.closing ? clamp(1 - bb.closing / 0.3, 0, 1) : clamp(bb.age / 0.22, 0, 1);
       const f = (bb.frame = bubbleBox(bb));
       if (fade <= 0 || f.w < 12 || f.h < 10) return;
@@ -623,7 +640,7 @@
         });
       }
       const tail = speechTail > 0.05 ? { side, at: across ? tip[0] : tip[1], to: tip, w: 14 * speechTail } : null;
-      G.chrome(ctx, f.x, f.y, f.w, f.h, { tail });
+      G.chrome(ctx, f.x, f.y, f.w, f.h, { tail, ...(bb.tone === 'error' ? { edge: G.CORAL } : {}) });
       // A light running along the top edge while words arrive or it waits for typing.
       const streaming = bb.kind !== 'thought' && (bb.shown < bb.text.length || (bb.input?.focused && !bb.input.processing && !bb.closing));
       if (streaming && f.w > 40) {
@@ -658,18 +675,23 @@
         ctx.restore();
       }
       if (hintH(bb) && bb.pop.x > 0.6) G.typed(ctx, HINT, f.x + padX(bb), f.y + f.h - padY(bb) - HINT_H / 2 + 2, HINT_F, G.DIM);
-      const ch = bb.input?.choices;
+      const ch = bb.input?.choices ?? bb.rate;
       if (ch) {
         ch.rects = [];
         if (bb.pop.x > 0.6 && !bb.closing) {
           let x = f.x + padX(bb);
-          const y = f.y + f.h - padY(bb) - G.CHIP_H - 4;
-          ch.labels.forEach((l, i) => {
-            const w = G.chipW(l);
-            G.chip(ctx, x, y, w, G.CHIP_H, l, { filled: i === 0, hover: ch.hover === i, focus: ch.sel === i, down: ch.down === i });
-            ch.rects.push([x, y, w, G.CHIP_H]);
-            x += w + CHOICE_GAP;
-          });
+          const y = f.y + f.h - padY(bb) - G.CHIP_H - 4, mid = y + G.CHIP_H / 2 + 2;
+          if (ch.said) G.typed(ctx, ch.said, x, mid, HINT_F, G.DIM);
+          else {
+            // Rating: the question on the left, its chips on the right, neither one filled (no answer is pushed).
+            if (ch === bb.rate) { G.typed(ctx, RATE_Q, x, mid, HINT_F, G.DIM); x = f.x + f.w - padX(bb) - (rateW(bb) - G.textW(RATE_Q, HINT_F) - RATE_GAP); }
+            ch.labels.forEach((l, i) => {
+              const w = G.chipW(l);
+              G.chip(ctx, x, y, w, G.CHIP_H, l, { filled: i === 0 && ch !== bb.rate, hover: ch.hover === i, focus: ch.sel === i, down: ch.down === i });
+              ch.rects.push([x, y, w, G.CHIP_H]);
+              x += w + CHOICE_GAP;
+            });
+          }
         }
       }
       // Long text: a thin scrollbar, and a little chevron while there's more below.
@@ -690,6 +712,7 @@
 
     // ---- the bubble's words: real type, crisp at any size ----
     const drawText = (ctx, env, bb) => {
+      if (bb.ghost) return;
       const ph = bb.input && !bb.text;
       const fr = bb.frame;
       if (!fr || (!bb.text && !bb.input)) return;
@@ -788,8 +811,9 @@
     // label is the verb ("running"), detail the thing ("npm test"); a label alone shows bright.
     const tagWords = (st) => {
       if (st.words) return st.words;
-      const verb = st.detail ? String(st.label ?? '') : '', room = TAG_MAX - 50 - (verb ? G.textW(verb, TAG_VERB) + 7 : 0);
-      let thing = String(st.detail || st.label || '');
+      const up = (s) => s.charAt(0).toUpperCase() + s.slice(1); // sentence case, like the capsule's status
+      const verb = st.detail ? up(String(st.label ?? '')) : '', room = TAG_MAX - 50 - (verb ? G.textW(verb, TAG_VERB) + 7 : 0);
+      let thing = st.detail ? String(st.detail) : up(String(st.label || ''));
       if (G.textW(thing, TAG_THING) > room) { while (thing.length > 1 && G.textW(`${thing}…`, TAG_THING) > room) thing = thing.slice(0, -1); thing = `${thing.trimEnd()}…`; }
       return (st.words = { verb, thing });
     };
@@ -837,7 +861,7 @@
       ctx.restore();
     };
 
-    const hitBubble = (bb, x, y) => bb && !bb.closing && x >= bb.x.x && x <= bb.x.x + bb.w.x && y >= bb.y.x && y <= bb.y.x + bb.h.x;
+    const hitBubble = (bb, x, y) => bb && !bb.closing && !bb.ghost && x >= bb.x.x && x <= bb.x.x + bb.w.x && y >= bb.y.x && y <= bb.y.x + bb.h.x;
 
     // Back beside the cursor wherever it is now (they may have moved on meanwhile), else where it was when taken.
     const penHome = () => R.sidebar?.dock?.() ?? (presence.ptr && besideCursor(fol.side < 0 ? 'left' : 'right', presence.ptr)) ?? pen.home ?? [m.x, m.y];
@@ -853,10 +877,10 @@
           hand.took = true;
           if (!pen.held) await api.pen.take('hand');
         } else if (hand.want && hand.next && handHolds()) {
-          const [x, y] = hand.next;
+          const [x, y, tap] = hand.next;
           hand.next = null;
           await api.pen.jump(x, y);
-          if (handHolds()) await api.pen.tap(x, y);
+          if (tap && handHolds()) await api.pen.tap(x, y);
         } else if (!hand.want && handHolds()) {
           const [hx, hy] = penHome(), [ox, oy] = tipOff();
           await api.pen.jump(hx - ox, hy - oy);
@@ -868,6 +892,14 @@
 
     const api = {
       say: (text, opts) => { ensureShown(); return open('speech', text, opts); },
+      // Under the reply on show: Was this right? Yes / No. onRate(good) once. False when there's no reply bubble to
+      // put it under (a live conversation's unseen reply, one already folding away).
+      rate: (onRate) => {
+        if (!b || b.kind !== 'speech' || b.closing || b.ghost || b.input || !b.text) return false;
+        b.rate = { labels: ['Yes', 'No'], hover: -1, sel: -1, down: -1, rects: [], said: '', onRate };
+        b.dwell = 0;
+        return true;
+      },
       think: (text, opts = {}) => {
         ensureShown();
         const h = open('thought', text, { ...opts, stream: true });
@@ -966,17 +998,30 @@
         },
       },
       // Its work in another app: begin() when a step lands somewhere or takes the real cursor, at() for each spot
-      // (overlay px), end() when the work is over (resolves once it is back to its own size beside the cursor).
+      // (overlay px; tap: false for a hover, which a tap would make look like a click), end() when the work is over
+      // (resolves once it is back to its own size beside the cursor).
       hand: {
         begin() { if (!hand.want) { hand.want = true; handKick(); } },
-        at(x, y) { if (hand.want) { hand.next = [x, y]; handKick(); } },
+        at(x, y, { tap = true } = {}) { if (hand.want) { hand.next = [x, y, tap]; handKick(); } },
         end() { hand.want = false; hand.took = false; hand.next = null; return handKick(); },
       },
       // Make (x, y) home and move there now, e.g. to restore where the user last left it.
       place: (x, y) => {
-        setStation(x, y); m.x = x; m.y = y; m.vx = m.vy = 0; m.mode = 'rest'; m.rest = 1;
+        setStation(x, y); k.teleport(+x, +y); m.mode = 'rest'; m.rest = 1;
         station.moving = false; station.flee = 0; station.quietUntil = now + 1;
       },
+      // Keep it in one spot on this screen: no following the cursor, no hopping away, no roaming. A drag moves the pin.
+      pin: (x, y) => {
+        pinSpot = { x: +x, y: +y };
+        setStation(+x, +y); station.byCursor = null;
+        m.anchor = { x: +x, y: +y, r: 0 };
+        fol.on = false; m.drive = null;
+        // Snap there now: the tail, hands and ears go with it, instead of trailing behind as if it walked.
+        k.teleport(+x, +y); m.mode = 'rest'; m.rest = 1;
+        station.moving = false; station.flee = 0; station.quietUntil = now + 1;
+      },
+      unpin: () => { pinSpot = null; if (m.anchor) m.anchor.r = k.R * 0.35; },
+      get pinned() { return pinSpot ? { ...pinSpot } : null; },
       setAuto: (on, idle) => { presence.auto = !!on; if (idle) presence.idle = idle; presence.lastActive = now; },
       // A request is in progress: the Sidekick stays up for the whole turn, between its thoughts, tools and replies.
       working: (on) => { presence.working = !!on; presence.lastActive = now; },
@@ -1093,6 +1138,11 @@
           const i = ch.rects.findIndex((r) => x >= r[0] && x <= r[0] + r[2] && y >= r[1] - 2 && y <= r[1] + r[3] + 3);
           if (i >= 0) { ch.down = i; ch.onChoose?.(i); } else b.input.onPress?.();
           return;
+        }
+        const rt = b.rate;
+        if (rt && !rt.said) {
+          const i = rt.rects.findIndex((r) => x >= r[0] && x <= r[0] + r[2] && y >= r[1] - 2 && y <= r[1] + r[3] + 3);
+          if (i >= 0) { rt.said = i ? 'Noted. Tell me what to fix.' : 'Thanks, noted.'; rt.rects = []; b.dwell = 0; k.S('tick'); rt.onRate?.(i === 0); return; }
         }
         if (b.input) { b.input.onPress?.(); return; }
         if (b.overflow || b.expanded) { b.expanded = !b.expanded; b.follow = false; b.dwell = 0; k.S('expand'); if (!b.expanded) b.scrollTarget = 0; }
@@ -1217,13 +1267,15 @@
           const held = m.dragging || m.flung;
           // Game mode turned on while it's up: off to the panel at the screen's edge, once (it can still be dragged).
           const dock = R.sidebar?.dock?.();
-          if (dock && !station.atDock && !held && !pen.held) { setStation(dock[0], dock[1]); m.goTo(dock[0], dock[1]); station.moving = true; station.atDock = true; }
+          if (dock && !pinSpot && !station.atDock && !held && !pen.held) { setStation(dock[0], dock[1]); m.goTo(dock[0], dock[1]); station.moving = true; station.atDock = true; }
           else if (!dock && station.atDock) station.atDock = false;
           if (held && !station.held) station.from = [m.x, m.y];
           // Dropped somewhere new: that's home now, and the cursor gets a moment to move off.
           // A plain click (press without moving it) isn't a move.
           if (station.held && !held && station.from && Math.hypot(m.x - station.from[0], m.y - station.from[1]) > k.R * 0.5) {
             setStation(m.x, m.y); station.quietUntil = now + 2.5; station.moving = false;
+            // Dragged while pinned: that new spot is the pin now.
+            if (pinSpot) { pinSpot = { x: m.x, y: m.y }; m.anchor = { x: m.x, y: m.y, r: 0 }; }
           }
           station.held = held;
           // A fullscreen game pinned the cursor (host.js): leave the spot beside it or under it, clear of where it's pinned.
@@ -1234,11 +1286,11 @@
           }
           // Popped up beside the cursor: it goes where the cursor goes (until it's dragged somewhere).
           if (pen.held) { fol.on = false; m.drive = held ? null : penDrive; station.flee = 0; }
-          else if (!held && station.byCursor && presence.ptr) { follow(env, dt); station.flee = 0; }
+          else if (!held && !pinSpot && station.byCursor && presence.ptr) { follow(env, dt); station.flee = 0; }
           else { fol.on = false; m.drive = null; }
           nativeStep(dt, self);
           // While drawing, stay put: the user's cursor is supposed to come over here.
-          if (!held && env.mouse && !pen.held && !station.byCursor) {
+          if (!pinSpot && !held && env.mouse && !pen.held && !station.byCursor) {
             const cx = env.mouse.x, cy = env.mouse.y, dBody = Math.hypot(cx - m.x, cy - m.y);
             // Pointing right at it or its bubble means "I want this"; hovering around it means "you're in my way".
             const onIt = dBody < m.radius * 1.1 || (b && hitBubble(b, cx, cy));
@@ -1273,7 +1325,7 @@
         }
         if (b) {
           b.hover = env.mouse.active && hitBubble(b, env.mouse.x, env.mouse.y);
-          const ch = b.input?.choices;
+          const ch = b.input?.choices ?? (b.rate && !b.rate.said ? b.rate : null);
           if (ch) ch.hover = b.hover ? ch.rects.findIndex((r) => env.mouse.x >= r[0] && env.mouse.x <= r[0] + r[2] && env.mouse.y >= r[1] - 2 && env.mouse.y <= r[1] + r[3] + 3) : -1;
           step(b, dt, env);
           if (b?.input?.listen && !tool) { face.lookX = R.damp(face.lookX, 0.25, 6, dt); face.lookY = R.damp(face.lookY, 0.05, 6, dt); }

@@ -20,8 +20,14 @@ key) receives:
 - a "live state" block: the date and time, your time zone, the name or title of the app and window in front,
   and the facts and commitments Jarvis has saved in memory
 - screenshots or window text, when Jarvis looks at your screen to answer
+- a camera photo, when the camera is on and you ask Jarvis to look (find something, say what you hold up, or read
+  or save what's written on it: look_through_camera)
 
 **Fish Audio** or **Google** (Gemini), whichever you pick as the voice, receives the text of each reply to speak it, only if spoken replies are on. It uses your own key for that service (for Gemini, the Gemini key you added for the AI is used unless you save a separate one for the voice).
+
+**Discord** or **Telegram**, whichever you pick for the Phone link (off by default), carries the messages between
+your phone and your own bot: what you send it and the answers Jarvis sends back. Jarvis connects out to their servers
+to get them; it opens no port on your computer.
 
 **GitHub** is used to download a skill when you ask Jarvis to install one
 (the link you gave, or the page it found for it).
@@ -64,6 +70,25 @@ Each provider's own privacy policy applies to what is sent to it.
   there. Stop syncing in the panel to remove the key from this computer; the folder copy stays until you delete it.
 - The screen is captured only when Jarvis answers something about your screen, or when you mark an area. On Linux
   with Wayland it's taken through your desktop's screenshot portal; the copy the portal saves is deleted right away.
+- **Camera (off by default):** with Use the Camera on (General page), Jarvis takes one photo only when you ask it to
+  look (find something, say what you hold up, read or save what's written on it). The camera opens for about a
+  second and closes again. The photo goes to the AI service you picked and may show on a card on your screen. It's
+  saved to disk only when you ask Jarvis to keep it in your notes, through the same file permissions as any file.
+- **Remember where things are (off by default, needs the camera):** when Jarvis finds a thing, it keeps one line of
+  words about where ("keys: by the mug"), never the picture, in `Data/sightings.json` for 30 days. Turning it off
+  deletes them all.
+- **Hand tracking (off by default, needs the camera):** while it runs, the camera stays on (its light too) and each
+  frame is read on your computer by Google's MediaPipe, inside Jarvis. No frame is saved or sent anywhere, and the
+  AI service sees only what you draw if you ask Jarvis about it (as shapes and positions). The hand model (8 MB) is
+  downloaded once from Google's storage (`storage.googleapis.com`), checked against a fixed fingerprint, and kept in
+  Jarvis's web cache. MediaPipe also tries to send usage counts to Google; Jarvis blocks that. It stops when you hold
+  up both open hands, ask, or show no hand for two minutes. A drawing is saved to disk only when you ask, as a new
+  picture in `Pictures/Jarvis drawings` (never the camera's picture).
+- **Phone link (off by default):** you make your own Discord or Telegram bot and pair one direct-message chat with a
+  one-time code. Its token
+  is kept in your Keychain (macOS), with DPAPI (Windows) or in your keyring (Linux). Messages from any other chat
+  are ignored. Each message from your phone runs as a background agent (no screen); anything it needs a yes for
+  waits for you at the computer. Remove the bot in the panel to delete the token.
 
 ## What's stored on your computer
 

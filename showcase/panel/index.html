@@ -18,8 +18,8 @@
       <span class="ver" id="ver"></span>
       <!-- Updates, on every page: Check for updates, then Update to x (it installs and restarts), then Done. -->
       <button class="px btn ghost mini" type="button" id="head-update" hidden></button>
-      <!-- Quit, at the end of the row: the first press turns it into Confirm for a few seconds. -->
-      <button class="link danger arm head-quit" type="button" id="head-quit" aria-pressed="false" aria-label="Quit Jarvis"><span class="no" aria-hidden="true">Quit</span><span class="yes" aria-hidden="true">Confirm</span></button>
+      <!-- Close, last on the row: some Linux desktops never say the panel lost focus, so clicking away can't close it (#135). -->
+      <button class="link ibtn head-close" type="button" id="head-close" aria-label="Close the panel" data-tip="Close (Esc)"></button>
     </div>
     <p class="by" id="by"></p>
     <!-- What it's doing and the model, for screen readers; on screen the LED shows it. -->
@@ -44,6 +44,8 @@
       <li><button class="px navi" type="button" id="nav-secondbrain" data-page="secondbrain" aria-controls="pane-secondbrain">Second brain<span class="dot" aria-hidden="true"></span></button></li>
       <li><button class="px navi" type="button" id="nav-whatsnew" data-page="whatsnew" aria-controls="pane-whatsnew">What's new<span class="dot" aria-hidden="true"></span></button></li>
     </ul>
+    <!-- Quit, at the foot of the pages (away from Close): the first press turns it into Confirm for a few seconds. -->
+    <button class="link danger arm side-quit" type="button" id="head-quit" aria-pressed="false" aria-label="Quit Jarvis"><span class="no" aria-hidden="true">Quit</span><span class="yes" aria-hidden="true">Confirm</span></button>
   </nav>
   <main class="body">
     <section class="pane" id="pane-home" aria-labelledby="nav-home"></section>

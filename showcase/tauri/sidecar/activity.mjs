@@ -15,6 +15,16 @@ export function describe(name, args = {}) {
     case 'read_window': { const a = appOf(args.target); return a ? [`Reading ${a}`, `Read ${a}`] : ['Reading a window', 'Read a window']; }
     case 'act_in_app': { const a = appOf(args.target); return a ? [`Working in ${a}`, `Worked in ${a}`] : ['Working in an app', 'Worked in an app']; }
     case 'draw': return (args.beats ?? []).length ? ['Drawing on your screen', 'Drew on your screen'] : ['Changing the drawing', 'Changed the drawing'];
+    case 'look_through_camera': {
+      const t = String(args.find ?? '').slice(0, 40);
+      if (args.purpose === 'read') return [`Reading ${t || 'what you held up'}`, `Read ${t || 'what you held up'}`];
+      if (args.purpose === 'save') return [`Saving ${t || 'what the camera sees'} to your notes`, `Saved ${t || 'what the camera saw'} to your notes`];
+      if (args.purpose === 'what') return [`Looking at ${t || 'what you held up'}`, `Looked at ${t || 'what you held up'}`];
+      return t ? [`Looking for ${t}`, `Looked for ${t}`] : ['Looking through the camera', 'Looked through the camera'];
+    }
+    case 'camera_memory': { const t = String(args.thing ?? 'it').slice(0, 40); return args.seen_where ? [`Noting where ${t} is`, `Noted where ${t} is`] : [`Remembering where ${t} was`, `Remembered where ${t} was`]; }
+    case 'hand_tracking': { const a = String(args.action ?? ''); const m = { start: ['Starting hand tracking', 'Started hand tracking'], stop: ['Stopping hand tracking', 'Stopped hand tracking'], tidy: ['Cleaning up your drawing', 'Cleaned up your drawing'], describe: ['Looking at your drawing', 'Looked at your drawing'], save: ['Saving your drawing', 'Saved your drawing'], add: [`Adding a ${String(args.shape ?? 'shape').slice(0, 12)}`, `Added a ${String(args.shape ?? 'shape').slice(0, 12)}`], make3d: ['Turning your drawing 3D', 'Turned your drawing 3D'] }[a]; return m ?? ['Changing your drawing', 'Changed your drawing']; }
+    case 'save_photo': return [`Saving a camera picture as ${short(base(args.path))}`, `Saved a camera picture as ${short(base(args.path))}`];
     case 'see_photo': return args.url ? [`Looking at a picture on ${host(args.url)}`, `Looked at a picture on ${host(args.url)}`] : ['Looking at a picture', 'Looked at a picture'];
     case 'read_file': return [`Reading ${short(base(args.path))}`, `Read ${short(base(args.path))}`];
     case 'list_files': return [`Looking in ${short(base(args.dir))}`, `Looked in ${short(base(args.dir))}`];
@@ -47,18 +57,22 @@ export function describe(name, args = {}) {
   }
 }
 
-// The recent list: newest first, at most `max` lines. A failed tool says so.
-export function createActivity({ max = 12, now = () => Date.now() } = {}) {
+// The recent list: newest first, at most `max` lines. A failed tool says so. With keep() false nothing is added
+// (the Recent activity switch, #171); tools are still tracked, for doing() and stopped().
+export function createActivity({ max = 12, now = () => Date.now(), keep = () => true } = {}) {
   const recent = [];
   const running = new Map();
-  const add = (kind, text) => { recent.unshift({ at: now(), kind, text }); recent.length = Math.min(recent.length, max); };
+  const add = (kind, text) => { if (!keep()) return; recent.unshift({ at: now(), kind, text }); recent.length = Math.min(recent.length, max); };
   return {
     recent,
+    clear() { recent.length = 0; },
     asked(text) { add('ask', short(text, 80)); },
     // A drawing handed part of the work on: said in the list like anything else it did.
     handoff(task) { add('did', `Handed off: ${short(task, 60)}`); },
     // A skill the learning pass kept, so nothing is learned silently.
     learned(name, updated = false) { add('did', `${updated ? 'Improved' : 'Learned'}: ${short(name, 60)}`); },
+    // A fact kept from their feedback ("that's wrong, use Firefox"), shown so they can undo it on the Memory page.
+    noted(fact) { add('did', `Noted: ${short(fact, 60)}`); },
     // Every tool is tracked, even ones with no line, so stopped() can say which never finished.
     start(id, name, args) { const d = describe(name, args); running.set(id, d); return d?.[0] ?? null; },
     end(id, isError) { const d = running.get(id); running.delete(id); if (d) add(isError ? 'bad' : 'did', isError ? `Couldn't finish: ${d[1].charAt(0).toLowerCase()}${d[1].slice(1)}` : d[1]); },

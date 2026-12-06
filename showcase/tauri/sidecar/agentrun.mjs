@@ -3,7 +3,7 @@
 //
 // in:  {t:'start', agent, model, content} {t:'reply', id, value} {t:'steer', text} {t:'allow', on}
 // out: {t:'beat'} {t:'tick'} {t:'tool', name} {t:'ui', m} (an operator's {kind:'hands'} overlay message) {t:'turn', usage} {t:'plan', text} {t:'ask', id, question} {t:'ask_cancel', id}
-//      {t:'creds', id} {t:'finish', result} {t:'end', ok, error?}
+//      {t:'creds', id} {t:'mcp', id, op, server, tool?, query?, args?} {t:'finish', result} {t:'end', ok, error?}
 import { Agent } from '@kenkaiiii/gg-agent';
 import { pointScale, registerRuntimeModels } from '@kenkaiiii/gg-core';
 import { pathToFileURL } from 'node:url';
@@ -14,6 +14,9 @@ import { agentEvents } from './agentstream.mjs';
 import { createTools } from './tools.mjs';
 import { guardTools } from './loopguard.mjs';
 import { agentSystem, checkFinish, steersAfterTurn, toolsFor } from './agents.mjs';
+import { leanTools } from './lean.mjs';
+import { createMcpTools } from './mcp.mjs';
+import { checkMcpCall } from './safety.mjs';
 
 // stdout isn't the app's protocol here, but the sidecar only reads stderr from this process.
 console.log = console.info = (...a) => console.error(...a);
@@ -65,17 +68,39 @@ export function trimRun(msgs, budgetChars) {
   return msgs.map((m, i) => (m.role === 'tool' && i > 1 && i < keep ? { ...m, content: m.content.map((r) => ({ ...r, content: short(r.content) })) } : m));
 }
 
+// The chat's connection_tools and use_connection, run on the sidecar's live connections over IPC.
+function connectionTools(a, ask) {
+  if (!a.connections?.length) return [];
+  const ipc = async (msg, signal) => {
+    const r = await request({ t: 'mcp', ...msg }, signal);
+    if (!r || r.error) throw new Error(r?.error ?? 'Jarvis didn\'t answer.');
+    return r.value;
+  };
+  const trusted = new Set();
+  const mcp = {
+    tools: (server, query) => ipc({ op: 'tools', server, query }),
+    tool: async (server, tool) => {
+      const t = await ipc({ op: 'tool', server, tool });
+      if (t?.trusted) trusted.add(server); else trusted.delete(server);
+      return { annotations: t?.annotations ?? null, execute: (args, ctx) => ipc({ op: 'call', server, tool, args }, ctx?.signal) };
+    },
+  };
+  return createMcpTools({ mcp, ask, isYes: (v) => v === 'yes', userName: a.userName || 'The user', checkCall: checkMcpCall, trusted: (s) => trusted.has(s) })
+    .filter((t) => t.name === 'connection_tools' || t.name === 'use_connection');
+}
+
 async function run({ agent: a, model: md, content }) {
   allow = a.allow !== false;
   route = steersAfterTurn(md.route) ? md.route : 'api';
   let result = null;
+  const ask = (opts, signal) => request({ t: 'ask', question: String(opts?.placeholder ?? '').slice(0, 300), ...(opts?.always ? { always: true } : {}) }, signal).then((yes) => (yes ? 'yes' : null));
   const { tools: all } = createTools({
     // The overlay hears an operator take the cursor (and where each step lands), as it does for the chat's own act_in_app.
     allowActions: () => allow, ui: (m) => { if (m?.kind === 'hands') send({ t: 'ui', m }); }, openUrl: () => {}, onCommitments: () => {}, showList: () => {}, fmtWhen: (ms) => new Date(ms).toLocaleString(),
     commitmentsText: () => '', userName: a.userName || 'The user', workdir: a.dir, own: a.dir, readOnly: () => a.readOnly ?? [], pointScale: () => pointScale(md.model ?? ''),
     // Its whole job is one request (nothing here starts a new one), so a yes covers one risky click, never the rest of the run.
     rememberAllow: false,
-    ask: (opts, signal) => request({ t: 'ask', question: String(opts?.placeholder ?? '').slice(0, 300) }, signal).then((yes) => (yes ? 'yes' : null)),
+    ask,
     // web_search's side search runs on the same Anthropic sign-in as this agent; other providers use the keyless engines.
     sideSearch: async () => {
       if (md.provider !== 'anthropic') return null;
@@ -86,6 +111,7 @@ async function run({ agent: a, model: md, content }) {
   });
   const tools = [
     ...guardTools(toolsFor(a.type, all)),
+    ...connectionTools(a, ask),
     {
       name: 'plan', description: 'Say what you are doing now, in one short line (under 60 characters). It shows on your row in the corner of their screen. Call it at the start of each new stage.',
       parameters: z.object({ now: z.string().min(1).max(120) }),
@@ -103,11 +129,12 @@ async function run({ agent: a, model: md, content }) {
       },
     },
   ];
+  leanTools(tools); // short schemas for the model (lean.mjs)
   if (md.modelInfo) registerRuntimeModels([md.modelInfo]);
   const ctl = new AbortController();
   const budget = (md.budget ?? 100_000) * 3.6;
   const common = {
-    model: md.model, system: agentSystem(a.type, { dir: a.dir, userName: a.userName, deliverTo: a.deliverTo, returns: a.returns }), tools, maxTurns: a.maxTurns ?? 80,
+    model: md.model, system: agentSystem(a.type, { dir: a.dir, userName: a.userName, deliverTo: a.deliverTo, returns: a.returns, connections: a.connections ?? [] }), tools, maxTurns: a.maxTurns ?? 80,
     thinking: md.thinking ?? undefined, signal: ctl.signal, priorMessages: [], transformContext: (msgs) => trimRun(msgs, budget),
   };
   const Fake = process.env.JARVIS_FAKE_AGENT ? (await import(pathToFileURL(process.env.JARVIS_FAKE_AGENT).href)).default : null;

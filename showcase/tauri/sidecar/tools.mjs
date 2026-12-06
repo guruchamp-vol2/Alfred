@@ -5,11 +5,14 @@ import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createWebFetchTool, createWebSearchTool, runSideWebSearch, runSideWebSearchViaClaudeCode } from '@kenkaiiii/ggcoder/web';
 import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
 import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, riskyKind } from './safety.mjs';
-import { CARDS, DrawArgs, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, resolveTargets, wholeLines } from './draw.mjs';
+import { CAMERA_OFF, CAMERA_PURPOSES, MEMORY_OFF, ago, cameraNote } from './camera.mjs';
+import { AIR_ACTIONS, AIR_MODES, AIR_OFF, AIR_SOLIDS } from './air.mjs';
+import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson, wholeLines } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
 import { addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
@@ -22,14 +25,17 @@ import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkil
 export const SLOW_TOOLS = new Set(['web_search', 'web_fetch', 'see_photo', 'take_screenshot', 'read_window', 'act_in_app', 'run_command', 'search_files', 'list_windows']);
 
 const HOME = os.homedir();
+// Zod runs a list's length checks on text too ("expected string to have <=40 characters"): only on lists.
+const ARRAYS_ONLY = { when: (p) => Array.isArray(p.value) };
 export const expand = (p) => path.resolve(String(p).replace(/^~(?=$|\/|\\)/, HOME));
 /** A tool's path → itself when it's full (or starts with ~), else joined to dir. */
 export const resolveAt = (p, dir) => { const s = String(p ?? ''); return /^~(?=$|\/|\\)/.test(s) || path.isAbsolute(s) || /^[a-z]:[\\/]/i.test(s) ? s : path.join(dir, s); };
 const clip = (s, n) => (s.length > n ? s.slice(0, n) + `\n…(${s.length - n} more characters)` : s);
 // windowsHide: no console window flashing up for each command or screenshot on Windows.
+// shell: false always: arguments go to the program as they are, never through a shell.
 // onLine: called with each line of stderr as it arrives (the hands helper's live progress).
 export const run = (cmd, args, { onLine, ...opts } = {}) => new Promise((res) => {
-  const child = execFile(cmd, args, { maxBuffer: 8 << 20, timeout: 60_000, windowsHide: true, ...opts }, (err, stdout, stderr) => res({ err, stdout: String(stdout), stderr: String(stderr) }));
+  const child = execFile(cmd, args, { maxBuffer: 8 << 20, timeout: 60_000, windowsHide: true, ...opts, shell: false }, (err, stdout, stderr) => res({ err, stdout: String(stdout), stderr: String(stderr) }));
   if (!onLine || !child.stderr) return;
   let buf = '';
   child.stderr.on('data', (d) => {
@@ -37,6 +43,18 @@ export const run = (cmd, args, { onLine, ...opts } = {}) => new Promise((res) =>
     for (let k; (k = buf.indexOf('\n')) >= 0; buf = buf.slice(k + 1)) { try { onLine(buf.slice(0, k)); } catch { /* a listener's fault never fails the command */ } }
   });
 });
+// search_files: rg, or grep when rg can't be started. Both exit 1 for no matches and 2 for an error (#208): an
+// error with nothing found is thrown with its message, so a bad pattern isn't reported as "No matches.".
+export async function searchText(pattern, dir, runner = run) {
+  // -e and -- keep a pattern like "--pre=cmd" from being read as an option (rg --pre runs programs).
+  let r = await runner('rg', ['-n', '--max-count', '5', '--max-columns', '200', '-e', pattern, '--', dir]);
+  // A string code is a spawn failure (ENOENT, EACCES); a number is the exit status.
+  if (typeof r.err?.code === 'string' && r.err.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') r = await runner('grep', ['-rnI', '-m', '5', '-E', '-e', pattern, '--', dir]);
+  if (r.stdout) return r.stdout;
+  if (!r.err || r.err.code === 1) return 'No matches.';
+  if (r.err.code === 'ENOENT') throw new Error('Search failed: neither rg nor grep is installed here. Use run_command instead.');
+  throw new Error(`Search failed: ${(r.stderr || r.err.message || String(r.err)).trim().slice(0, 2000)}`);
+}
 // Windows "open": Start-Process gets the target (and the app to open it in) through environment variables, so
 // nothing in them is ever parsed as a command (cmd's start split URLs at "&", and quotes in names broke it). A
 // failure says "Unable to find application", as macOS's open does.
@@ -139,6 +157,13 @@ const actionsOff = `File edits and commands are switched off. Tell the user to t
 // "hands": the bundled helper that captures one window or area and reads/controls other apps (hands/main.swift on
 // macOS, hands-win on Windows; same commands and JSON). A .mjs one (a test's fake) runs on this Node.
 const HANDS = process.env.JARVIS_HANDS || '';
+// On Linux the helper's window commands are Hyprland only. Without Hyprland, leave the helper's features off and
+// keep the app's own screenshots and the rest of the desktop working.
+// HANDS_OK: the hands tools are offered (on macOS always, so they can say what is missing; on Linux only on Hyprland).
+// CAN_RUN: the helper can be run right now. Every call below checks this one, so a Mac without the helper still gets
+// the "needs the Jarvis app" answers and never runs an empty path.
+const HANDS_OK = (process.platform === 'darwin' || !!HANDS) && (process.platform !== 'linux' || !!process.env.HYPRLAND_INSTANCE_SIGNATURE);
+const CAN_RUN = !!HANDS && (process.platform !== 'linux' || !!process.env.HYPRLAND_INSTANCE_SIGNATURE);
 const runHands = (args, opts) => (HANDS.endsWith('.mjs') ? run(process.execPath, [HANDS, ...args], opts) : run(HANDS, args, opts));
 const STALE_ID = 'The page changed since read_window, so that id is out of date. Call read_window again and use the new ids.';
 // An app named in read_window or act_in_app that isn't open: open it (with the open tool's safety check) and wait
@@ -157,9 +182,34 @@ async function launchApp(name, hands) {
   return false;
 }
 // read_window and act_in_app output: visible controls first, then up to 15 scrolled out of view.
+// Windows grouped by workspace, as the Linux helper reports them: the current one marked, fullscreen and floating
+// state, and the frontmost app. Exported for the desktop snapshot in the sidecar.
+export function formatWindows(res) {
+  const ws = res?.activeWorkspace;
+  const groups = new Map();
+  for (const w of res?.windows ?? []) {
+    const key = String(w.workspace ?? '?');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(w);
+  }
+  const keys = [...groups.keys()].sort((a, b) => (Number(a) || 999) - (Number(b) || 999));
+  const out = [];
+  for (const key of keys) {
+    out.push(`Workspace ${key}${String(key) === String(ws) ? ' (current)' : ''}:`);
+    for (const w of groups.get(key)) {
+      const fs = w.fullscreen === 2 ? '  (fullscreen)' : w.fullscreen ? '  (maximized)' : '';
+      out.push(`  window:${w.id}  ${w.app}${w.title ? ` — ${w.title}` : ''}${fs}${w.floating ? '  (floating)' : ''}${w.frontApp ? '  (frontmost app)' : ''}`);
+    }
+  }
+  return out.join('\n') || 'No windows open.';
+}
+
 function controlList(controls, texts = []) {
+  controls = Array.isArray(controls) ? controls : [];
+  if (typeof texts === 'string') texts = [texts];
+  if (!Array.isArray(texts)) texts = [];
   const vis = controls.filter((c) => !c.offscreen), off = controls.filter((c) => c.offscreen).slice(0, 15);
-  const line = (c) => `${c.id} ${c.role}${c.label ? ` "${c.label}"` : ''}${c.value ? ` = "${c.value}"` : ''}${c.focused ? ' (focused)' : ''}`;
+  const line = (c) => `${c.id} ${c.role}${c.label ? ` "${c.label}"` : ''}${c.value ? ` = "${c.value}"` : ''}${c.focused ? ' (focused)' : ''}${c.current ? ' (current tab)' : ''}`;
   const labels = new Set(controls.map((c) => c.label));
   const words = texts.filter((t) => !labels.has(t));
   return vis.map(line).join('\n')
@@ -235,6 +285,40 @@ export function sideSearchFor(route) {
   if (route?.apiKey) return (req) => runSideWebSearch(req, { apiKey: route.apiKey, ...(route.baseUrl ? { baseUrl: route.baseUrl } : {}) });
   return null;
 }
+// web_search, fastest first: the keyless engines answer in under a second, the side search in 10–15 s (a whole Haiku
+// turn, on Claude Code its own process). The side search starts only when the engines come back empty, or as a backup
+// once they've taken hedgeMs; the first answer with results wins and the other is stopped.
+export const SEARCH_HEDGE_MS = 2500;
+const searchHits = (r) => /^\d+\. \[/m.test(typeof r === 'string' ? r : String(r?.content ?? ''));
+export function fastWebSearch(engines, side, hedgeMs = SEARCH_HEDGE_MS) {
+  return {
+    ...engines,
+    async execute(args, context = {}) {
+      const own = new AbortController(), stop = () => own.abort();
+      context.signal?.addEventListener('abort', stop, { once: true });
+      const ctx = { ...context, signal: own.signal };
+      const good = (p) => p.then((r) => (searchHits(r) ? r : Promise.reject(r)));
+      try {
+        const fromEngines = engines.execute(args, ctx);
+        let timer;
+        const early = await Promise.race([fromEngines.catch(() => null), new Promise((r) => { timer = setTimeout(r, hedgeMs); })]);
+        clearTimeout(timer);
+        if (searchHits(early)) return early;
+        const fromSide = side.execute(args, ctx);
+        fromSide.catch(() => {});
+        try { return await Promise.any([good(fromEngines), good(fromSide)]); } catch {}
+        context.signal?.throwIfAborted();
+        // Nothing found either way: the engines' own words for it ("No search results found for …").
+        return await fromEngines;
+      } finally {
+        context.signal?.removeEventListener('abort', stop);
+        own.abort();
+      }
+    },
+  };
+}
+// The side search alone: every engine host is refused, so with no side route it answers "no results" at once.
+const NO_ENGINES = () => ({ mode: 'allowlist', allow: [] });
 // Every request and redirect hop of web_fetch goes through safety.mjs, by name and by the addresses it resolves to.
 export const guardFetch = async (url) => { const v = await checkFetch(url); return v.level === BLOCK ? `Blocked for safety: ${v.reason}` : null; };
 
@@ -255,7 +339,9 @@ export function oneYesNoAtATime(ask) {
   };
 }
 
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null }) {
+// Shown when a step needs the real mouse or keyboard (the hands helper waits for the user to let go first).
+export const BORROW_NOTE = 'Hands off the mouse and keyboard for a second. I need them.';
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null }) {
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -297,18 +383,20 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     };
   }
   async function hands(...args) {
-    if (!HANDS) throw new Error('This needs the Jarvis app.');
+    if (!CAN_RUN) throw new Error('This needs the Jarvis app.');
     // Acting in an app may take the real cursor: meanwhile clicks go through the overlay, even where the Sidekick or
-    // its bubble sits on the spot being clicked.
-    const acting = args[0] === 'act';
+    // its bubble sits on the spot being clicked. Window commands move or focus things too; the read-only ones don't.
+    const wmAction = args[0] === 'wm' ? (() => { try { return JSON.parse(args[1]).action; } catch { return null; } })() : null;
+    const acting = args[0] === 'act' || (args[0] === 'wm' && !['list', 'monitors', 'workspaces'].includes(wmAction));
     if (acting) ui({ kind: 'hands', on: true });
     // While it acts, the Sidekick hops to where each step lands. Only the spot is passed on, never what is typed.
     const onLine = acting ? (line) => {
       if (line[0] !== '@') return;
       let ev;
       try { ev = JSON.parse(line.slice(1)); } catch { return; }
-      if (ev.ev === 'borrow') ui({ kind: 'hands', borrow: true });
-      else if (ev.ev === 'step' && Array.isArray(ev.bounds) && ev.bounds.length === 4 && ev.bounds.every(Number.isFinite)) ui({ kind: 'hands', step: { bounds: ev.bounds } });
+      // Taking the real cursor and keyboard: say so, so a hand on the mouse lets go (it waits for that, then gives up).
+      if (ev.ev === 'borrow') { ui({ kind: 'hands', borrow: true }); ui({ kind: 'say', text: BORROW_NOTE, mood: 'happy' }); }
+      else if (ev.ev === 'step' && Array.isArray(ev.bounds) && ev.bounds.length === 4 && ev.bounds.every(Number.isFinite)) ui({ kind: 'hands', step: { bounds: ev.bounds, ...(ev.do === 'hover' ? { hover: true } : {}) } });
     } : undefined;
     let r;
     try { r = await runHands(args, { timeout: 120_000, onLine }); } finally { if (acting) ui({ kind: 'hands', on: false }); }
@@ -327,16 +415,23 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   }
   async function readWindow(target = 'front') {
     const t = String(target || 'front');
-    const read = () => Promise.all([hands('ui', t === 'front' ? 'front' : `app:${t}`), hands('windows').catch(() => null)]);
+    const read = () => Promise.all([hands('ui', t === 'front' ? 'front' : t.startsWith('window:') ? t : `app:${t}`), hands('windows').catch(() => null)]);
     const [res, all] = await read().catch(async (err) => {
       if (t === 'front' || !/No matching window/.test(String(err?.message ?? err)) || !(await launchApp(t, hands))) throw err;
       return read();
     });
-    lastRead = { win: res.window.id, app: res.window.app, controls: res.controls, turn };
-    const others = (all?.windows ?? []).filter((w) => w.app === res.window.app && w.id !== res.window.id).length;
-    const head = `${res.window.app}${res.window.title ? ` — ${res.window.title}` : ''}${others ? ` (front window; ${res.window.app} has ${others} more, which draw with text also searches)` : ''}`;
-    if (!res.controls.length) return `${head}\n${res.note}`;
-    return `${head}\n${controlList(res.controls, res.texts)}${res.elsewhere?.length ? `\nElsewhere on the page (scrolled out of view): ${res.elsewhere.join(' | ')}` : ''}`;
+    // A helper without accessibility (Linux without AT-SPI) reports text only, so every field is checked rather than assumed.
+    const win = res.window ?? { id: null, app: t, title: '' };
+    const controls = Array.isArray(res.controls) ? res.controls : [];
+    const texts = Array.isArray(res.texts) ? res.texts : res.texts ? [String(res.texts)] : [];
+    const elsewhere = Array.isArray(res.elsewhere) ? res.elsewhere : res.elsewhere ? [String(res.elsewhere)] : [];
+    const appName = win.app ?? t;
+    lastRead = { win: win.id, app: appName, controls, turn };
+    const others = (all?.windows ?? []).filter((w) => w.app === appName && w.id !== win.id).length;
+    const head = `${appName}${win.title ? ` — ${win.title}` : ''}${others ? ` (front window; ${appName} has ${others} more, which draw with text also searches)` : ''}`;
+    if (!controls.length && !texts.length) return `${head}\n${res.note || 'No accessibility tree was available and no text was read from it (OCR found nothing). Use take_screenshot and click_at, or click_text with the visible words.'}`;
+    if (!controls.length) return `${head}\nText on screen: ${texts.join(' | ')}`;
+    return `${head}\n${controlList(controls, texts)}${elsewhere.length ? `\nElsewhere on the page (scrolled out of view): ${elsewhere.join(' | ')}` : ''}`;
   }
   // A yes/no in an input bubble. Stop (or the turn ending) counts as no.
   // Only the yes/no is skipped (skipAllow: the user turned "Skip Allow prompts" on). BLOCK verdicts never reach here.
@@ -373,7 +468,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   async function screenshot({ target = 'screen' } = {}, ctx) {
     const file = path.join(os.tmpdir(), `sidekick-${Date.now()}.jpg`);
     // Windows without the helper (or when it fails on the whole screen): PowerShell's screenshot below.
-    const viaHands = process.platform === 'darwin' || (process.platform === 'win32' && HANDS);
+    const viaHands = CAN_RUN;
     const t = String(target || 'screen').trim();
     const shot = viaHands ? await handsShot(file, t).catch((e) => { if (process.platform === 'win32' && t === 'screen') return null; throw e; }) : null;
     if (shot) return shot;
@@ -463,7 +558,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // its title, a document being edited, isn't the screen changing).
   // Its rect and app too, so a click can be told to be in it.
   const frontWin = async () => {
-    if (!HANDS) return null;
+    if (!CAN_RUN) return null;
     const r = await runHands(['locate', 'front'], { timeout: 900 });
     try { const w = JSON.parse(r.stdout.trim().split('\n').pop() || '{}').window; return w ? { key: `${w.id}|${(w.bounds ?? []).map((v) => Math.round(v / 4)).join(',')}`, rect: w.bounds ?? null, app: w.app ?? '' } : null; } catch { return null; }
   };
@@ -472,7 +567,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // own ("(3) Inbox", "— Edited"). '' when it can't be read, which never counts as a change.
   const pageOf = ({ url, title } = {}) => (url ? String(url).replace(/#.*$/, '') : String(title ?? '').replace(/^\(\d+\)\s*/, '').replace(/\s+[—–-]\s+Edited$/i, '').trim());
   const frontPage = async () => {
-    if (!HANDS) return '';
+    if (!CAN_RUN) return '';
     const r = await runHands(['front'], { timeout: 900 });
     try { return pageOf(JSON.parse(r.stdout.trim().split('\n').pop() || '{}')); } catch { return ''; }
   };
@@ -492,7 +587,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   }
   // When another window comes to the front, or that window moves or closes, the drawing no longer sits on what it was about.
   function watchStale() {
-    if (!HANDS || ink.watch) return;
+    if (!CAN_RUN || ink.watch) return;
     ink.watch = setInterval(async () => {
       if (ink.active) return;
       if (!windowBound()) { clearInterval(ink.watch); ink.watch = null; watchClicks(false); return; }
@@ -507,7 +602,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     ink.watch.unref?.();
   }
   // Steps that change what a window shows: the agent doing one is the screen changing under a drawing.
-  const CHANGING = new Set(['click', 'click_text', 'press_button', 'key', 'click_at', 'choose']);
+  const CHANGING = new Set(['click', 'click_text', 'press_button', 'key', 'click_at', 'choose', 'hover', 'tab', 'workspace', 'open_tab', 'close_tab', 'move_tab', 'workspace_create', 'workspace_rename']);
   const agentChangesScreen = () => { if (windowBound() && !ink.active) screenChanged('agent'); };
   const toClipboard = (text) => copyText(text, askShell);
   // Words read off a window's pixels (ocr-find): text in canvases and images too, which accessibility never sees.
@@ -558,14 +653,14 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       // Text read off the screen: words inside paragraphs, text in images and canvases, single characters (case
       // matters). Exact boxes; [] when it isn't there (or without the helper).
       async textAll(find) {
-        if (!HANDS) return [];
+        if (!CAN_RUN) return [];
         // The window the latest screenshot showed, when there's one from this request: the front app can change
         // between looking and drawing.
         const where = lastShot?.turn === turn && lastShot.win != null ? `window:${lastShot.win}` : spec;
         return ocrFind(where, find);
       },
       async findText(find) {
-        if (!HANDS) throw new Error('Finding words on screen needs the Jarvis app; take a screenshot and give x, y instead.');
+        if (!CAN_RUN) throw new Error('Finding words on screen needs the Jarvis app; take a screenshot and give x, y instead.');
         // Text read off the screen: one match, or where each of several is, so the right one can be picked with within.
         const readOne = async () => {
           const all = await this.textAll(find);
@@ -590,7 +685,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         }
       },
       async id(n) {
-        if (!HANDS) throw new Error('read_window ids need the Jarvis app; give x, y from a screenshot instead.');
+        if (!CAN_RUN) throw new Error('read_window ids need the Jarvis app; give x, y from a screenshot instead.');
         live ??= await liveControls(spec);
         const c = live(n);
         if (c.offscreen) throw new Error(`"${c.label || c.role}" is further down the page. Use its text instead; that scrolls to it.`);
@@ -599,7 +694,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       // A box guessed from screenshot pixels, fitted to what's really drawn there. The guesses of one beat come
       // together (its marks are found at once), so they go to the helper in one call.
       refine(rect) {
-        if (!HANDS || spec === 'screen' && !lastShot) return Promise.resolve(null);
+        if (!CAN_RUN || spec === 'screen' && !lastShot) return Promise.resolve(null);
         return new Promise((resolve) => {
           fitQueue ??= { list: [] };
           fitQueue.list.push({ rect, resolve });
@@ -613,13 +708,13 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       },
       // The controls on screen now (once per segment), for loops drawn from screenshot pixels to snap to.
       async snap(rect) {
-        if (!HANDS || spec === 'screen') return null;
+        if (!CAN_RUN || spec === 'screen') return null;
         controls ??= hands('ui', spec, 'controls').then((r) => (r.controls ?? []).filter((c) => !c.offscreen && c.bounds).map((c) => c.bounds), () => []);
         return snapRect(rect, await controls);
       },
       // The open windows' boxes, front to back (once per segment), for frames drawn round a whole window.
       windows() {
-        if (!HANDS) return Promise.resolve([]);
+        if (!CAN_RUN) return Promise.resolve([]);
         wins ??= hands('windows').then((r) => (r.windows ?? []).map((w) => w.bounds).filter(Array.isArray), () => []);
         return wins;
       },
@@ -664,7 +759,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       else if (m.kind === 'open') { await tools.find((x) => x.name === 'open').execute({ target: m.url }); }
       else if (m.kind === 'handoff') onHandoff(m.task || m.text || m.label || 'a task');
       else if (m.kind === 'type') {
-        if (!HANDS) throw new Error('Typing into apps needs the Jarvis app.');
+        if (!CAN_RUN) throw new Error('Typing into apps needs the Jarvis app.');
         const src = m.at.src, app = t === 'front' || t === 'screen' ? {} : { app: t };
         const steps = src.text != null ? [{ do: 'fill', field: src.text, text: m.text }]
           : src.id != null ? [{ do: 'click', id: m.at.live }, { do: 'type', text: m.text }]
@@ -705,7 +800,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const stopped = () => { if (ctx?.signal?.aborted) cancelInk(); return 'Stopped.'; };
     // Where there's room for cards: the screen minus the front window; and what's on it, so names avoid covering words.
     const hasCards = beats.some((b) => b.marks.some((m) => CARDS.includes(m.kind)));
-    const win = hasCards && HANDS ? (await hands('locate', 'front').catch(() => null))?.window?.bounds ?? null : null;
+    const win = hasCards && CAN_RUN ? (await hands('locate', 'front').catch(() => null))?.window?.bounds ?? null : null;
     const busy = lastRead?.turn === turn ? lastRead.controls.filter((c) => !c.offscreen && c.bounds).slice(0, 300).map((c) => c.bounds) : [];
     ink.active++;
     // Lookups are shared until a click or hover (then the screen may have changed, and words are retried a moment).
@@ -738,7 +833,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         for (const b of seg) for (const m of b.marks) if (m.action && m.part) buttons.set(m.part, m.action);
         for (const b of seg) for (const m of b.marks) if (m.kind === 'quiz' && m.part) quizzes.set(m.part, m);
         for (const b of seg) for (const m of b.marks) if (m.kind === 'list' && m.part) lists.set(m.part, m);
-        const out = seg.map((b, j) => ({ ...b, n: sg.from + j + 1, caption: plain(b.say), voiced: voice(b.say) }));
+        // A deep card is closed by the next one, so each but the last says how long its words take to read (#143).
+        const out = seg.map((b, j) => ({ ...b, n: sg.from + j + 1, caption: plain(b.say), voiced: voice(b.say), ...(args.deep && sg.from + j + 1 < beats.length ? { read: readSecs(b.marks) } : {}) }));
         said.push(...out.map((b) => b.caption));
         ui({ kind: 'agent', e: { type: 'draw', id, seg: k, beats: out, edits: k ? [] : edits, last: k === segs.length - 1, win, busy: k ? [] : busy, ...(opts.fade ? { fade: opts.fade } : {}), ...(args.deep ? { deep: true } : {}) } });
         // The first beat must show; later ones queue behind it on the overlay without holding this up.
@@ -822,38 +918,96 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   const tools = [
     {
       name: 'take_screenshot',
-      description: "Look at the user's screen. target: 'front' = just the window they're working in (best default when they say 'this' or 'here'), an app name like 'browser', 'Safari', 'Figma' or 'Notes' (works even if it's hidden behind other windows), 'window:<id>' from list_windows, or 'screen' for everything.",
+      description: "Look at the screen, only for what words can't show (images, layout, colours). target: 'front' (the window they're in: the default for 'this' or 'here'), an app name ('browser', 'Figma'; works behind other windows), 'window:<id>' from list_windows, or 'screen' (only when it must be everything).",
       parameters: z.object({ target: z.string().optional() }), execute: screenshot,
     },
-    // The hands helper's tools: on macOS always (they explain what's missing), elsewhere when the helper is there.
-    ...(process.platform === 'darwin' || HANDS ? [
-      {
-        name: 'list_windows', description: 'List the open app windows (app, title, id), front to back.',
-        parameters: z.object({}),
-        execute: async () => {
-          const res = await hands('windows');
-          return res.windows.map((w) => `window:${w.id}  ${w.app}${w.title ? ` — ${w.title}` : ''}${w.frontApp ? '  (frontmost app)' : ''}`).join('\n') || 'No windows open.';
-        },
+    {
+      name: 'pin_avatar',
+      description: "Keep Jarvis in one place on the screen instead of letting it follow the cursor and roam: 'stay in the top right' means {corner:'top-right'}. corner: top-left, top-right, bottom-left, bottom-right or center (add margin for the gap from the edge, default 14). Or put it anywhere with x and y in screen pixels. release: true frees it to follow the cursor again. It stays pinned until moved or released, including across restarts.",
+      parameters: z.object({
+        corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']).optional(),
+        x: z.number().optional(), y: z.number().optional(), margin: z.number().optional(), release: z.boolean().optional(),
+      }),
+      execute: async ({ corner, x, y, margin, release }) => {
+        if (release) {
+          saveAvatarPin(null);
+          ui({ kind: 'avatar_pin', release: true });
+          return 'Jarvis is free again: it follows the cursor and roams the screen.';
+        }
+        if (!corner && !Number.isFinite(x) && !Number.isFinite(y)) throw new Error('Give a corner (top-right, bottom-left, ...) or x and y in screen pixels.');
+        const pin = { corner: corner ?? null, x: Number.isFinite(x) ? Math.round(x) : null, y: Number.isFinite(y) ? Math.round(y) : null, margin: Number.isFinite(margin) ? Math.round(margin) : null };
+        saveAvatarPin(pin);
+        ui({ kind: 'avatar_pin', ...pin });
+        const where = pin.corner ? pin.corner.replace('-', ' ') : `${pin.x ?? 'the middle'}, ${pin.y ?? 'the middle'}`;
+        return `Pinned Jarvis to ${where}. It stays there until you move or release it.`;
       },
+    },
+    // The hands helper's tools: on macOS always (they explain what's missing), elsewhere when the helper is there.
+    ...(HANDS_OK ? [
+      {
+        name: 'list_windows', description: 'List every open app window grouped by workspace, with the current workspace, fullscreen and floating state, and the frontmost app.',
+        parameters: z.object({}),
+        execute: async () => formatWindows(await hands('windows')),
+      },
+      ...(process.platform === 'linux' ? [{
+        name: 'window_control',
+        description: "See and arrange the desktop the way the user would, no hyprctl needed (run_command refuses it): list every window grouped by workspace, focus a window or a direction, switch workspace, move a window to another workspace or a special one, open an app, close, float, pin, centre, resize, swap, pseudo-tile or fullscreen a window, bring it to the top, cycle windows, focus a monitor, move this workspace to a monitor, or read monitors, workspaces and Hyprland options (and set one with option + value). window: an id from list_windows or an app name. workspace: '1', '2', 'special:name'. name: a special workspace's name. monitor: e.g. 'eDP-1'. drag: from and to [x,y] in screen points. click/scroll: x, y. For a real held drag in a game or Electron app, use pointer_drag. option: key like 'general:gaps_in'.",
+        parameters: z.object({
+          action: z.enum(['list', 'focus', 'workspace', 'move', 'open', 'close', 'fullscreen', 'drag', 'click', 'scroll', 'float', 'pin', 'center', 'resize', 'swap', 'pseudo', 'bring_to_top', 'special', 'move_to_special', 'focus_direction', 'focus_monitor', 'workspace_to_monitor', 'last', 'urgent', 'cycle', 'monitors', 'workspaces', 'option', 'rename_workspace', 'swap_monitors', 'group_toggle', 'group_next', 'group_prev', 'dpms']),
+          window: z.string().optional(), workspace: z.string().optional(), app: z.string().optional(),
+          from: z.array(z.number()).length(2).optional(), to: z.array(z.number()).length(2).optional(), x: z.number().optional(), y: z.number().optional(),
+          button: z.number().int().optional(), amount: z.number().int().optional(), direction: z.enum(['up', 'down', 'left', 'right']).optional(),
+          width: z.number().int().optional(), height: z.number().int().optional(), relative: z.boolean().optional(), mode: z.string().optional(),
+          name: z.string().optional(), monitor: z.string().optional(), key: z.string().optional(), value: z.string().optional(), target: z.string().optional(),
+        }),
+        execute: async (args) => {
+          if (!allowActions()) throw new Error(actionsOff);
+          if (args.action === 'open') {
+            // The helper passes this straight to xdg-open, so it gets the open tool's check (system files, executables).
+            const t = String(args.app ?? args.target ?? '');
+            const isFile = /^[~/.]/.test(t) && await fs.stat(expand(t)).then((s) => s.isFile() && (s.mode & 0o111) !== 0, () => false);
+            allowed(checkOpen(t, HOME, { executable: isFile }));
+          }
+          const res = await hands('wm', JSON.stringify(args));
+          if (res.ok === false) throw new Error(res.error || 'That did not work.');
+          return args.action === 'list' ? formatWindows(res) : res.text || res.done || 'Done.';
+        },
+      }, {
+        name: 'pointer_drag',
+        description: 'A real button-held drag through a uinput virtual mouse: press at from, move in small interpolated steps, release at to. Use for games and Electron apps (shapez belts, camera pan) where a click plus separate moves does not hold the button. button: 1 left (default), 2 right, 3 middle. from and to are screen points. Existing click and click_at are unchanged.',
+        parameters: z.object({
+          from: z.array(z.number()).length(2), to: z.array(z.number()).length(2),
+          button: z.number().int().min(1).max(3).optional(), steps: z.number().int().min(2).max(200).optional(), delay_ms: z.number().min(1).max(100).optional(),
+        }),
+        execute: async ({ from, to, button = 1, steps = 24, delay_ms = 12 }) => {
+          if (!allowActions()) throw new Error(actionsOff);
+          const res = await hands('pointer', JSON.stringify({ action: 'drag', from, to, button, steps, delay: delay_ms / 1000 }));
+          if (res.ok === false) throw new Error(res.error || 'The drag did not work.');
+          return res.done;
+        },
+      }] : []),
       {
         name: 'read_window',
-        description: "List the buttons, links, fields, checkboxes and other controls in an app's front window (id, role, label, value), plus the text on screen and the text scrolled out of view above and below it, so you can read a whole page without scrolling or a screenshot. Needed before act_in_app steps that use ids. To mark or click something by its visible words you don't need this: use draw or click_text with text. target: 'front', an app name, or 'browser'.",
+        description: "List an app window's controls (id, role, label, value) and all its text, including what's scrolled out of view, so you can read a whole page without scrolling or a screenshot. Needed for act_in_app ids; not for marking or clicking by visible words (draw or click_text do that). target: 'front', an app name, or 'browser'.",
         parameters: z.object({ target: z.string().optional() }),
         execute: async ({ target = 'front' }) => readWindow(target),
       },
       {
         name: 'act_in_app',
-        description: "Do things in another app for the user: click, fill in forms, pick from dropdowns and date pickers, scroll, press keys. Steps run in order; put a whole task in one call. {do:'click_text', text} clicks a link, button or tab by its visible words (no read_window needed). {do:'fill', field, text} fills one text field: field is its label or placeholder as shown (or id), it replaces the text and checks it took; use one fill per field, never click a label and type. {do:'choose', field, option} picks an option in a dropdown, select menu, type-to-search box or picker: it opens it, types or scrolls through the list (hundreds of options, even lists that only load rows as they scroll) and picks; field is its label or id. Never scroll a dropdown list yourself. To go to a web address, use the open tool (instant), not the address bar. To search a site that has a search page (YouTube, Google, Amazon, Wikipedia…), open its search URL (e.g. https://www.youtube.com/results?search_query=…) instead of typing into its search box, unless the user asks you to use the box: then fill it (fill replaces any old search) and press return. Many identical buttons or fields (a Reply under every post): add near, words from that item (author or first words of the post), to click_text or fill and it uses the one belonging to that item, scrolling to it. {do:'scroll', direction:'down'|'up'|'left'|'right', amount, text or id} scrolls the page, or the list or panel under that text or control; needed only for content that loads as you scroll: {do:'scroll', direction:'down', to_end:true} keeps going until the feed stops loading more, in one step; then read_window lists everything that loaded. Things already on the page don't need scrolling: click_text, fill and draw find them anywhere on it and scroll there themselves. {do:'click', id}; {do:'key', key} e.g. 'return', 'tab', 'escape'; {do:'type', text} only when the cursor is already in a text field; {do:'click_at', x, y} pixels in your latest screenshot, last resort; {do:'wait', seconds}. Dates: fill the date field with the date as the page shows dates (e.g. 10/30/2026); if a calendar opens instead, choose the month and year, then click_text the day (its label often reads like 'Choose Friday, October 30th, 2026'). After the steps the result lists the window's controls and text as they are now (after scrolls too), with fresh ids and field values, so check them there instead of calling read_window again. Every item on a long page ('reply to each post'): scroll with to_end if it loads more, one read_window, then one act_in_app call doing every item with near. Never survey a page by scrolling and screenshotting, and never stop at the first screenful. Never submit payments, send messages or delete things unless the user clearly asked for exactly that; showing or pointing at a button is not a request to click it. Clicks on delete, pay, send or sign-out buttons always ask the user first, so when they asked you to click one, call act_in_app right away instead of asking in your reply; the app asks them. After a click that sends (Reply, Send, Post, Comment, Submit), take_screenshot to check it went through before saying so.",
+        description: "Do things in another app: click, fill forms, pick from dropdowns and date pickers, scroll, press keys. Steps run in order: put a whole task in one call. {do:'click_text', text}: a link, button or tab by its visible words (no read_window needed). {do:'fill', field, text}: one text field by its label, placeholder or id; replaces its text and checks it took (never click a label and type). {do:'choose', field, option}: an option in a dropdown, menu, type-to-search box or picker, however long the list (never scroll a list yourself). {do:'hover', text, near} (or id, or x, y): rests the pointer to show hidden controls (a ⋯ menu), then click_text what appears, in the same call. {do:'scroll', direction, amount, text or id}: only for content that loads as you scroll; to_end: true keeps going until a feed stops loading (things already on the page need no scrolling: click_text, fill and draw find them). {do:'click', id}; {do:'key', key} ('return', 'tab', 'escape'); {do:'type', text} only with the cursor already in a field; {do:'click_at', x, y} screenshot pixels, last resort; {do:'tab', text} (or workspace + index, or a control id) switches browser tabs through the browser itself, not by clicking the sidebar; {do:'workspace', name} switches a browser workspace and reports the tab it lands on; {do:'open_tab', url, workspace} opens a page there; {do:'close_tab', text|url|index, workspace} closes one; {do:'move_tab', text|url|index, workspace, to} moves one by reopening it there; {do:'workspace_create', name} and {do:'workspace_rename', workspace, name} change the workspace list; {do:'wait', seconds}. near: words from one item (its author, a post's first words) when many controls look alike (a Reply under every post). Dates: fill them as the page writes them (10/30/2026); if a calendar opens, choose the month and year, then click_text the day. Web addresses: use open, not the address bar; to search a site, open its search URL (youtube.com/results?search_query=…) unless asked to use its box (then fill it and press return). The result shows the window after the steps, with fresh ids and values: check it there, not with read_window. Every item on a long page: to_end if it loads more, one read_window, then one call doing every item with near; never survey a page by scrolling and screenshots. Never pay, send or delete unless asked for exactly that; pointing at a button isn't a request to click it. Delete, pay, send and sign-out clicks ask the user themselves, so when asked to click one, call this straight away instead of asking. After a click that sends (Reply, Send, Post, Comment, Submit), take_screenshot to check it went through before saying so.",
         parameters: z.object({
           target: z.string().optional(),
-          steps: z.array(z.object({
+          // Steps sent as JSON text (or near-JSON, #240), or one step on its own, as some free models do (#159), are read
+          // as the list they mean. The length checks skip text, so a model isn't told its text is too long instead of not a list.
+          steps: z.preprocess((v) => { const x = unjson(v); return x && typeof x === 'object' && !Array.isArray(x) ? [x] : x; }, z.array(z.object({
             // read_window and take_screenshot aren't steps (the result already shows the window), but models put them
             // in anyway; they're dropped instead of failing the whole call.
-            do: z.enum(['click_text', 'fill', 'choose', 'scroll', 'set', 'focus', 'click', 'type', 'key', 'click_at', 'wait', 'read_window', 'take_screenshot', 'screenshot']),
+            do: z.enum(['click_text', 'fill', 'choose', 'scroll', 'set', 'focus', 'click', 'type', 'key', 'click_at', 'hover', 'wait', 'tab', 'workspace', 'open_tab', 'close_tab', 'move_tab', 'workspace_create', 'workspace_rename', 'read_window', 'take_screenshot', 'screenshot']),
             id: z.number().int().optional(), field: z.string().optional(), text: z.string().optional(), option: z.string().optional(), near: z.string().optional(),
             key: z.string().optional(), direction: z.enum(['down', 'up', 'left', 'right']).optional(), amount: z.number().int().optional(), to_end: z.boolean().optional(),
             x: z.number().optional(), y: z.number().optional(), seconds: z.number().optional(),
-          })).min(1).max(40),
+            workspace: z.string().optional(), index: z.number().int().optional(), url: z.string().optional(), to: z.string().optional(), name: z.string().optional(), current: z.string().optional(),
+          })).min(1, ARRAYS_ONLY).max(40, ARRAYS_ONLY)),
         }),
         executionMode: 'sequential',
         execute: async ({ target = 'front', steps: given }, ctx) => {
@@ -873,14 +1027,31 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           // Stay on the exact window read for this request: an app can have several, and keystrokes must land in this one.
           const sameApp = lastRead?.turn === turn && (asked === 'front' || (lastRead.app ?? '').toLowerCase().includes(asked.toLowerCase()) || (asked.toLowerCase() === 'browser'));
           const t = sameApp ? `window:${lastRead.win}` : asked;
-          // Ids up to the first click come from read_window; after a click the helper re-reads the page itself.
-          const firstClick = steps.findIndex((s) => s.do === 'click' || s.do === 'click_text');
+          // Ids up to the first click (or hover) come from read_window; after one the helper re-reads the page itself.
+          const firstClick = steps.findIndex((s) => ['click', 'click_text', 'hover'].includes(s.do));
           const upTo = firstClick < 0 ? steps.length : firstClick + 1;
           const spec = t === 'front' || t.startsWith('window:') ? t : `app:${t}`;
           const live = steps.slice(0, upTo).some((s) => s.id != null) ? await liveControls(spec) : null;
+          // A point from an old screenshot can be in the wrong window: take a fresh one when it may not match.
+          const wantsPoint = steps.some((s) => (s.do === 'click_at' || s.do === 'hover') && s.x != null && s.y != null);
+          // Linux (Hyprland helper) only: macOS and Windows refuse a point from a used-up or stale screenshot instead
+          // (shotPoint → shotProblem: "Take a new screenshot"), since the old picture may no longer match the window.
+          if (wantsPoint && process.platform === 'linux') {
+            let targetWin = null;
+            if (t.startsWith('window:')) targetWin = t.slice(7);
+            else {
+              const loc = await hands('locate', t === 'front' ? 'front' : spec).catch(() => null);
+              targetWin = loc?.window?.id ?? null;
+            }
+            const wrong = lastShot && targetWin && lastShot.win != null && String(lastShot.win) !== String(targetWin);
+            if (wrong || lastShot?.used || !lastShot || lastShot.unmapped || lastShot.turn !== turn) {
+              const file = path.join(os.tmpdir(), `sidekick-${Date.now()}.jpg`);
+              await handsShot(file, t).catch(() => null);
+            }
+          }
           const mapped = [];
           for (const [i, s] of steps.entries()) {
-            if (s.do === 'click_at' && s.x != null && s.y != null) { const [x, y] = await shotPoint(s.x, s.y); mapped.push({ ...s, x, y, global: true }); }
+            if ((s.do === 'click_at' || s.do === 'hover') && s.x != null && s.y != null) { const [x, y] = await shotPoint(s.x, s.y); mapped.push({ ...s, x, y, global: true, rel: [s.x, s.y] }); }
             else if (live && i < upTo && s.id != null) { const c = live(s.id); mapped.push({ ...s, id: c.id, label: c.label }); }
             else mapped.push(s);
           }
@@ -907,7 +1078,9 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
             }
             delete s.label;
           }
-          const plan = { steps: mapped, ...(t === 'front' ? {} : t.startsWith('window:') ? { window: +t.slice(7) } : { app: t }) };
+          // macOS and Windows ids are numbers; Linux (Hyprland) ids are hex strings. Keep each helper's shape.
+          const winId = t.startsWith('window:') ? t.slice(7) : '';
+          const plan = { steps: mapped, ...(t === 'front' ? {} : t.startsWith('window:') ? { window: /^\d+$/.test(winId) ? Number(winId) : winId } : { app: t }) };
           const act = () => runAct(plan, ctx);
           let res;
           try {
@@ -927,41 +1100,47 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
           }
           return finish(res);
           function finish(res) {
+            // A helper without accessibility reports no controls: still say what happened, and never assume a window.
+            const win = res.window ?? lastRead ?? { id: null, app: asked, title: '' };
+            const appName = win.app ?? asked;
+            const done = Array.isArray(res.done) ? res.done : [];
+            const controls = Array.isArray(res.controls) ? res.controls : [];
             // Typing the helper couldn't read back (a field with no value to check, hands/main.swift TYPED_UNCONFIRMED):
             // it may not have landed, so the model looks before saying anything was sent.
-            const note = (res.done ?? []).some((d) => /couldn't confirm the field took it/.test(d))
+            const note = done.some((d) => /couldn't confirm the field took it/.test(d))
               ? '\nNot confirmed: the typed text couldn\'t be read back, so it may not be there. take_screenshot and check the text is in the field (or posted, with the box cleared) before telling the user it was done, sent or replied; if it isn\'t, say so.' : '';
-            if (!res.controls) return `In ${res.window.app}: ${res.done.join(', ')}.${note}`;
-            lastRead = { win: res.window.id, app: res.window.app, controls: res.controls, turn };
-            return `In ${res.window.app}: ${res.done.join(', ')}.${note}\nNow showing: ${res.window.title || res.window.app}\n${controlList(res.controls, res.texts)}`;
+            if (!controls.length) return `In ${appName}: ${done.join(', ') || 'done'}.${note}`;
+            lastRead = { win: win.id, app: appName, controls, turn };
+            return `In ${appName}: ${done.join(', ') || 'done'}.${note}\nNow showing: ${win.title || appName}\n${controlList(controls, res.texts)}`;
           }
         },
       },
     ] : []),
     {
       name: 'draw',
-      description: `Draw on the user's screen while you talk. Your Jarvis turns into its cursor and draws with its tip, each beat's marks paced to its spoken line (also shown as a caption). One call holds a whole explanation or walkthrough.
-beats: [{say, marks, wait?}]. say: one short line, under 20 words, spoken and captioned while that beat's marks draw, so your reply after draw never repeats or rephrases it (no restating the steps). Keep 1 to 4 marks per beat, in the order you mention them.
-Places (at, to, tie), best first: {text: the exact words shown on screen} (exact bounds, scrolls to it; target 'screen' searches every app; also words inside paragraphs, text in images or canvases, and a single character, which matches case); add every: true to mark every place that text appears (each letter s, each mention of a word), one mark per place, and within: {x, y, w, h} (screenshot pixels, x, y the centre) to keep to one part of the screen (every s in one sentence); {id} from read_window, for controls without words; {x, y, w, h} pixels in your latest screenshot, for icons, shapes and areas without words: x, y is the thing's centre, and w, h its whole width and height; the box is then fitted to what's really drawn there, so a close guess is enough.
-Which mark: one control they should click: target (with wait 'click' in a walkthrough); one thing to notice: ring (follows its shape; r sets the corner radius); a small spot or icon: point; a region or panel: frame; key words: underline (outdated ones: strike); right or wrong: check, cross; order of steps: num; a name beside something: label (text) or label on any mark; how two things relate: connect (at → to; flow: true runs moving dots along it, for something that travels or keeps happening); an odd-shaped group: trace (points); scroll here: scroll (dir); one thing above all else: spotlight (sparingly); something to hover: hover with wait 'hover'; big words: write (text, size).
-Walkthroughs ("how do I…"): one beat per step, each a target on that step's control with label and wait 'click'; the next step is found after they click, on the screen as it is then.
-Explanations that a picture makes clearer go on cards beside the window (tie connects a card to what it explains; every card can take a title, and card_size: small for an aside, large for something to read closely (a dense table, a detailed graph or diagram), full to fill the screen for something to study; normal by default. They can still resize it or make it full screen themselves): card (heading, text, items, sources), note (text, tone), list (title, items): a checklist; the user can tick items off, add items and edit them on the card, and what they changed reaches you with their next message (to-dos they want kept and reminded of go in remember_commitment instead), mindmap (title: the topic; branches [{text, items: up to 6 short points, tone}], 2 to 8) for a topic and its parts at a glance (the user clicks a branch to open its points), clip (title, text), sources ([{name, url}]), legend (keys [{tone, text}]).
-photo (query: a thing with a Wikipedia page, or url; text = caption). To name its parts add labels [{text, x, y}], x and y as fractions of the picture from its top left (0 to 1): only after see_photo has shown you that same picture, never from memory.
-Numbers: bars (bars [{label, value, tone}], unit) compares amounts; graph (x_range, y_range, plots [{points, tone, label}], dots [{x, y, label}]) is for curves and change over time; timeline (events [{when, text}]) for dates. table (columns [headings], rows [[one cell per column]], up to ${LIMITS.columns} by ${LIMITS.rows}) compares things side by side: the first column names each row, cells stay short, and a cell of exactly "yes" or "no" is drawn as a tick or a cross.
-flow (nodes [{id, text, shape: box|round|diamond, tone}], links [{from, to, label, flow}] by node id, dir: down|right) for a process, cause and effect or a decision: round for a start or an end, diamond for a question, flow: true runs moving dots along a link (what travels: data, blood, current), animate: true on the flow runs them along every link. Up to ${LIMITS.nodes} nodes, a few words each; it lays itself out.
-map (region: world, a continent, or country names with commas between; shade [{name, tone}] colours countries in; pins [{name, lat, lon}]; routes [{from, to}] between pins by name). Country outlines only, no streets: cities, states and very small countries have no outline, so mark them with pins. Without region it fits what is shaded and pinned.
-math (steps [{tex, note}]) writes worked maths one step at a time. tex: one line of LaTeX per step (\\frac{a}{b}, \\sqrt{x}, x^{2}, x_{1}, \\left( \\right), \\text{words}, Greek, \\times \\cdot \\pm \\le \\ne \\approx \\pi \\infty; no \\begin, & or \\\\ line breaks); note: a few plain words on what changed. geometry (vertices [{id, x, y}] in your own units with y up, lines [{from, to, label, dash}], angles [{at, from, to, label}] with at the corner, circles [{at, r, label}]) for triangles, circles and angles.
-molecule (smiles, label) for chemistry. model (parts [{shape: box|sphere|cylinder|cone|torus, at [x,y,z], size [x,y,z], rot [deg x,y,z], tone, label, motion}] within about -1 to 1, title) for objects and machines. motion {do: spin|orbit|slide|pulse, axis: x|y|z, around [x,y,z], to [x,y,z], secs} makes a part move to show how the thing works: slide goes from at to "to" and back (a piston), orbit circles the point "around" (a planet, a crank pin), spin turns it in place (a round part spinning on its own axis looks still, so spin a box or orbit one round it), pulse swells and shrinks (a heart).
-quiz (questions [{text, options: 2 to 4, answer: the right option word for word, explain}], up to ${LIMITS.questions}) for "test me": they answer by clicking and see right or wrong at once, and their score comes to you with their next message, so say a line and stop: never ask the questions in words too, or ask them for their answers or score.
-Deep explanations: when they want to really understand something ("explain gene transcription in depth", "teach me how a jet engine works", "walk me through photosynthesis"), or the answer is a process with several stages, set deep: true. Each card then opens big in the middle of the screen and replaces the one before, so plan 4 to 10 beats with one card each that build on each other: the big picture first, then one stage or idea per card (flow, model, molecule, graph, timeline, table, math, photo with labels), then a short summary card. Each say line tells that part of the story; the cards show it. Not for quick answers.
-Actions: type (text into the field at; needs actions allowed), copy (text to the clipboard), open (url), handoff (task), button (text + action {do: ask|open|copy, value}: a likely next step they can click), emote (name: hype, wave, upset, remind, motivate), sfx (name). tone: accent, teal, amber, coral, lilac, sky, lime, red, white.
-A drawing stays until the user clears it or the window changes; your next drawing replaces it, unless you set keep: true, which keeps the cards already up (marks on the screen still go): use it whenever they ask to keep what's there, or the new drawing adds to it. At most ${LIMITS.cardsShown} cards show at once (one more closes the oldest), so make a point with the fewest cards. Every drawn piece gets an id (p1, p2 …) in the result. To change what's drawn ("make that red", "move it left", "never mind"): edit [{do: recolor|move|erase|clear, part, tone, dx, dy}] with no beats. Up to 12 beats, 40 marks each.${POINTER_OK ? '' : " On this desktop (Wayland) clicks and hovers in other apps can't be seen: never use wait; beats play one after another, so say each step's line in an order that reads well without pausing."}`,
-      parameters: DrawArgs, executionMode: 'sequential', timeoutMs: 30 * 60_000,
+      description: `Draw on the user's screen while you talk: your Jarvis becomes a cursor and draws each beat's marks while its line is spoken and captioned. One call holds a whole explanation or walkthrough; up to 12 beats, 40 marks each.
+beats [{say, marks, wait?}]: say is one line under 20 words, and your reply after draw never repeats or rephrases it (no restating the steps). 1 to 4 marks a beat, in the order you mention them. A mark is a kind plus that kind's fields below.
+Places (at, to, tie), best first: {text}: exact words on screen, in any text, image or canvas, even one character (case-sensitive); it scrolls there, target 'screen' searches every app, every: true marks each place it appears, within {x, y, w, h} keeps to one area. {id} from read_window, for controls without words. {x, y, w, h}: a thing's centre and size in pixels of your latest screenshot, for icons and shapes (a close guess is fitted to what's there).
+Screen: target (a control to click), ring (one thing to notice; r: corner radius), point (a small spot or icon), frame (a region), underline or strike (key or outdated words), check, cross, num (step order), label (text beside something; any mark takes label), connect (at → to; flow: true runs moving dots), trace (points: an odd-shaped group), scroll (dir), spotlight (one thing above all, sparingly), hover (with wait 'hover'), write (text, size: big words).
+Walkthroughs ("how do I…"): a beat per step, each a labelled target with wait 'click'; the next step is found after the click.
+Cards go beside the window. Each takes title, tie (what it explains) and card_size: small for an aside, large for something to read closely, full to fill the screen; normal by default:
+card (heading, text, items, sources); note (text); clip (title, text); sources ([{name, url}]); legend (keys [{tone, text}]); list (title, items): a checklist; the user can tick items off, add items and edit them, and changes reach you with their next message (reminders go in remember_commitment instead); mindmap (title, branches [{text, items: up to 6, tone}], 2 to 8): a topic's parts, opened by clicking.
+photo (query: a thing with a Wikipedia page, or url; text: caption): the parts of a thing, named with labels [{text, x, y}] (0 to 1 from the top left) only after see_photo has shown you that same picture.
+bars (bars [{label, value, tone}], unit): how much, biggest. graph (x_range, y_range, plots [{points, tone, label}], dots [{x, y, label}]): a curve or change over time. timeline (events [{when, text}]): when, in what order. table (columns [headings], rows [[one cell per column]], up to ${LIMITS.columns} by ${LIMITS.rows}): comparing; the first column names each row, cells stay short, "yes" or "no" draws a tick or a cross.
+flow (nodes [{id, text, shape: box|round|diamond, tone}], links [{from, to, label, flow}], dir: down|right; animate: true moves dots on every link): a process, a chain of causes or a decision; round starts or ends, a diamond asks; flow: true dots show what travels; up to ${LIMITS.nodes} nodes of a few words.
+map (region: world, a continent, or countries with commas; shade [{name, tone}], pins [{name, lat, lon}], routes [{from, to}] between pins): where; country outlines only, so cities, states and small countries are pins.
+math (steps [{tex, note}]): working, one LaTeX line a step (\\frac{a}{b}, \\sqrt{x}, x^{2}, x_{1}, \\left( \\right), \\text{words}, Greek, \\times \\cdot \\pm \\le \\ne \\approx \\pi \\infty; no \\begin, & or \\\\ line breaks); note: what changed. geometry (vertices [{id, x, y}] y up, lines [{from, to, label, dash}], angles [{at, from, to, label}], circles [{at, r, label}]): a figure.
+molecule (smiles, label): a compound. model (title, parts [{shape: box|sphere|cylinder|cone|torus, at, size, rot [x,y,z] within -1 to 1, tone, label, motion}]): a physical thing or machine (a flow beside it only if it runs in stages); motion {do: spin|orbit|slide|pulse, axis, around, to, secs} shows it working: slide goes at → to and back, orbit circles "around", spin turns in place (a ball looks still), pulse swells.
+quiz (questions [{text, options: 2 to 4, answer: the right option word for word, explain}], up to ${LIMITS.questions}): "test me"; their score comes to you with their next message, so say a line and stop: never ask the questions in words too, or ask them for their answers or score.
+deep: true for "explain X in depth", "teach me how…", "walk me through…": one big card at a time, each replacing the last; 4 to 10 beats of a card each: the big picture, a stage per card, a short summary.
+Actions: type (text into the field at; needs actions allowed), copy (text), open (url), handoff (task), button (text, action {do: ask|open|copy, value}: a likely next step), emote (name: hype|wave|upset|remind|motivate), sfx (name). tone: accent, teal, amber, coral, lilac, sky, lime, red, white.
+A drawing stays until it's cleared, the window changes or the next one replaces it; keep: true keeps the cards up (screen marks still go) when adding to them or asked to. At most ${LIMITS.cardsShown} cards show at once (one more closes the oldest), so use the fewest. Each piece gets an id (p1, p2…); to change one: edit [{do: recolor|move|erase|clear, part, tone, dx, dy}] with no beats.${POINTER_OK ? '' : " On this desktop (Wayland) clicks and hovers in other apps can't be seen: never use wait; beats play one after another, so word each step to read well without pausing."}`,
+      parameters: DrawArgs, modelSchema: drawModelSchema, executionMode: 'sequential', timeoutMs: 30 * 60_000,
       execute: draw,
     },
     {
       name: 'see_photo',
-      description: "Look at a picture before naming its parts. Give the same query (a thing with a Wikipedia page) or url you will give draw's photo mark: you get that picture back, so you can see where each part is. Needed once before a photo with labels; a photo without labels doesn't need it.",
+      description: "Look at a picture before naming its parts: the same query or url as draw's photo mark. Needed once before a photo with labels.",
       parameters: z.object({ query: z.string().max(100).optional(), url: z.string().max(2000).optional() }),
       execute: async ({ query, url }) => {
         const p = await photos.see({ query, url });
@@ -969,6 +1148,62 @@ A drawing stays until the user clears it or the window changes; your next drawin
           { type: 'text', text: `This is the picture a photo mark with ${url ? 'this url' : `query "${query}"`} shows${p.title ? ` (${p.title})` : ''}. To name its parts, draw that photo with labels [{text, x, y}]: x and y are fractions of this picture, x from 0 at its left edge to 1 at its right, y from 0 at its top to 1 at its bottom. Put each point on the middle of the part it names, and only name parts you can see here.` },
           { type: 'image', mediaType: p.mediaType, data: p.data },
         ] };
+      },
+    },
+    {
+      name: 'look_through_camera',
+      description: "Take one photo with the computer's camera (the desk or room in front of the screen) and look at it. For things in the real world, not on screen. purpose: find (where something is: \"where are my keys?\"), what (what something they hold up is: \"what is this?\"), read (read out a letter, receipt, label or page they hold up), save (put a whiteboard or handwritten page into their notes). find: the thing, in a few words.",
+      parameters: z.object({ purpose: z.enum(CAMERA_PURPOSES).optional(), find: z.string().max(80).optional() }),
+      execute: async ({ purpose, find }) => {
+        if (!camera?.on?.()) return CAMERA_OFF;
+        const memory = !!camera.memory?.() && !!camera.sightings;
+        const seen = memory && find && (purpose ?? 'find') === 'find' ? await camera.sightings.last(find).catch(() => null) : null;
+        const shot = await camera.shot();
+        const title = find ? String(find).slice(0, 40) : purpose === 'read' || purpose === 'save' ? 'From your camera' : 'Your desk';
+        const url = photos.add({ src: `data:${shot.mediaType};base64,${shot.data}`, title, credit: 'Camera' });
+        return { content: [
+          { type: 'text', text: cameraNote({ purpose, find, url, w: shot.w, h: shot.h, seen, memory }) },
+          { type: 'image', mediaType: shot.mediaType, data: shot.data },
+        ] };
+      },
+    },
+    {
+      name: 'camera_memory',
+      description: "Where things were the last times the camera found them (\"where did I last see my keys?\"), kept as words only, and only with \"Remember where things are\" on. thing alone: look it up (answer from it before taking a new photo, and say how long ago). thing + seen_where: note where you just found it through the camera (the few words you said).",
+      parameters: z.object({ thing: z.string().max(80), seen_where: z.string().max(160).optional() }),
+      execute: async ({ thing, seen_where: where }) => {
+        if (!camera?.memory?.() || !camera.sightings) return MEMORY_OFF;
+        if (where) { await camera.sightings.add({ thing, where }); return `Noted: ${thing}, ${where}.`; }
+        const found = await camera.sightings.find(thing);
+        if (!found.length) return `No sighting of ${thing} in the last 30 days. Look through the camera (purpose find) if it's on.`;
+        return found.slice(0, 3).map((s) => `${s.thing}: ${s.where} (${ago(Date.now() - s.at)} ago)`).join('\n') + '\nSay where, and how long ago; it may have moved since.';
+      },
+    },
+    {
+      name: 'hand_tracking',
+      description: 'Hand tracking: the user draws, moves shapes, steers the mouse or builds 3D shapes with their hands in the air, seen by the camera (worked out on this computer; no picture leaves it). action: start (mode draw | mouse | 3d; also switches mode while it runs), stop, tidy ("clean it up": sketches into neat lines, circles, rectangles, triangles), clear, undo, make3d (turn the drawn shapes into 3D solids), add (a 3D solid, shape: cube | pyramid | sphere | cylinder | cone | torus), describe (what they have drawn, as kinds and boxes in screen points: to answer about it or redraw it neatly with draw), save (keep the drawing as a PNG picture in their Pictures folder, Jarvis drawings; works just after it stops too; always a new file).',
+      parameters: z.object({ action: z.enum(AIR_ACTIONS), mode: z.enum(AIR_MODES).optional(), shape: z.enum(AIR_SOLIDS).optional() }),
+      execute: async (args) => (air?.on?.() ? air.run(args) : AIR_OFF),
+    },
+    {
+      name: 'save_photo',
+      description: 'Save a camera picture (a camera:N url from look_through_camera) as a .jpg file, when they ask to keep it, such as beside a note made from it. A new file needs no yes; overwriting asks.',
+      parameters: z.object({ url: z.string().max(20), path: z.string() }), executionMode: 'sequential',
+      execute: async ({ url, path: p }, ctx) => {
+        if (!allowActions()) throw new Error(actionsOff);
+        if (!/^camera:\d+$/.test(String(url).trim())) throw new Error('Only pictures from the camera (camera:N urls) can be saved this way.');
+        if (!/\.jpe?g$/i.test(String(p))) throw new Error('The path must end in .jpg.');
+        const got = await photos.get({ url: String(url).trim() });
+        const m = /^data:image\/jpe?g;base64,(.+)$/s.exec(String(got?.src ?? ''));
+        if (!m) throw new Error('That camera picture is gone: call look_through_camera again for a new one.');
+        p = at(p);
+        const exists = await fs.stat(expand(p)).then(() => true, () => false);
+        const v = checkWrite(p, HOME, { exists, own, readOnly: readOnly() });
+        const f = allowed(v);
+        if (v.level === ASK && !(await confirm(v.reason, ctx))) throw new Error(`${userName} said no, so I didn't save ${p}.`);
+        await fs.mkdir(path.dirname(f), { recursive: true });
+        await fs.writeFile(f, Buffer.from(m[1], 'base64'));
+        return `Saved the picture to ${f}.`;
       },
     },
     {
@@ -989,14 +1224,11 @@ A drawing stays until the user clears it or the window changes; your next drawin
       parameters: z.object({ pattern: z.string(), dir: z.string() }),
       execute: async ({ pattern, dir }) => {
         const d = allowed(checkRead(at(dir), HOME, { recursive: true }));
-        // -e and -- keep a pattern like "--pre=cmd" from being read as an option (rg --pre runs programs).
-        let r = await run('rg', ['-n', '--max-count', '5', '--max-columns', '200', '-e', pattern, '--', d]);
-        if (r.err?.code === 'ENOENT') r = await run('grep', ['-rnI', '-m', '5', '-E', '-e', pattern, '--', d]);
-        return clip(r.stdout || 'No matches.', 12_000);
+        return clip(await searchText(pattern, d), 12_000);
       },
     },
     {
-      name: 'write_file', description: 'Create or overwrite a text file with the given content (missing folders are made). Use this, not run_command, to create or change files: a new file needs no yes from the user; overwriting asks them. Several new files: one write_file call each, all in the same turn (a shell loop that makes files has to ask).',
+      name: 'write_file', description: "Create or overwrite a text file (missing folders are made). Use this, not run_command, to create or change files: a new file needs no yes, overwriting asks. Several files: one call each, in the same turn (a shell loop that makes files has to ask).",
       parameters: z.object({ path: z.string(), content: z.string() }), executionMode: 'sequential',
       execute: async ({ path: p, content }, ctx) => {
         if (!allowActions()) throw new Error(actionsOff);
@@ -1011,10 +1243,11 @@ A drawing stays until the user clears it or the window changes; your next drawin
       },
     },
     {
-      name: 'run_command', description: `Run a shell command in ${where} (in the user's second brain instead, when one is set) and return its output. Use it for what the other tools can't do (counting, sorting, wc, mdfind, git, moving or copying); to open a file, folder, app or link use the open tool, which needs no yes. Prefer write_file for creating or editing files (several files: one write_file call each, in the same turn); never edit with sed -i or tee, and never make files in a shell loop (for/while), which always needs a yes. A > redirect into a new file is fine; overwriting an existing file, and commands that change things, make the user confirm first, which is slow.`,
+      name: 'run_command', description: `Run a shell command in ${where} (in the user's second brain instead, when one is set) and return its output, for what other tools can't do (counting, sorting, mdfind to find files by name, git, moving or copying). Open things with open, and make or edit files with write_file (several: one call each, in the same turn): never sed -i or tee, and never a shell loop that makes files, which always needs a yes. A > redirect into a new file is fine; overwriting a file or changing things asks the user first, which is slow.`,
       parameters: z.object({ command: z.string() }), executionMode: 'sequential', timeoutMs: 190_000, // up to 2 min to answer, then the 60 s run
       execute: async ({ command }, ctx) => {
         if (!allowActions()) throw new Error(actionsOff);
+        // With the Linux helper there is a real tool for this: one that respects the window the user means.
         const cwd = fileDir() || workdir;
         const v = classifyCommand(command, HOME, { exists: existsSync, cwd, own, readOnly: readOnly() });
         if (v.level === BLOCK) throw new Error(`Blocked for safety: ${v.reason} Don't try to get around this; tell ${userName} what you wanted to do instead.`);
@@ -1029,10 +1262,10 @@ A drawing stays until the user clears it or the window changes; your next drawin
       },
     },
     // GG Coder's own web tools: search with a side search or keyless engines, pages as Markdown with offset to read on.
-    createWebSearchTool(undefined, async (req) => {
+    fastWebSearch(createWebSearchTool(), createWebSearchTool(NO_ENGINES, async (req) => {
       const side = sideSearchFor(await Promise.resolve().then(sideSearch).catch(() => null));
       return side ? side(req) : null;
-    }),
+    })),
     createWebFetchTool(undefined, { guardUrl: guardFetch }),
     {
       name: 'open', description: 'Open a website, a file or folder, or an app by name (e.g. "Safari", "https://skool.com", "~/Documents"). Links open in the default browser; set app to open one in a particular browser or app (e.g. app "Safari" when the user says "in Safari").',
@@ -1042,12 +1275,16 @@ A drawing stays until the user clears it or the window changes; your next drawin
         // A bare web address ("example.com", "www.bbc.co.uk/news") is a link, not an app name: it used to fail as
         // "Unable to find application named example.com" and cost a retry. App bundles ("Notes.app") stay apps.
         if (/^(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?$/i.test(t) && !/\.app$/i.test(t)) t = `https://${t}`;
+        // A file:// link is a file on this computer: opened as its path, with the same checks as any path (#159).
+        if (/^file:\/\//i.test(t)) { try { t = fileURLToPath(t); } catch { /* not a local file link: checkOpen refuses it */ } }
         const isFile = /^[~/.]/.test(t) && await fs.stat(expand(t)).then((s) => s.isFile() && (s.mode & 0o111) !== 0, () => false);
         allowed(checkOpen(t, HOME, { executable: isFile }));
         agentChangesScreen();
         lastRead = null; // an app or page comes to the front: act_in_app's "front" isn't the window read before any more
         // mailto: has no //, but it's a link too (it used to be taken for an app name and fail).
-        const isUrl = /^[a-z][a-z0-9+.-]*:\/\//i.test(t) || /^mailto:/i.test(t), isPath = /^[~/.]/.test(t) || /^[a-z]:\\/i.test(t);
+        const isUrl = /^[a-z][a-z0-9+.-]*:\/\//i.test(t) || /^mailto:/i.test(t), isPath = /^[~/.]/.test(t) || /^[a-z]:[\\/]/i.test(t);
+        // A missing file used to come back as "There's no app called C:\…" (#159).
+        if (isPath && !(await fs.stat(expand(t)).then(() => true, () => false))) throw new Error(`There's nothing at ${t}: no such file or folder. Check the path (or make the file first).`);
         let r;
         const inApp = app && ['darwin', 'win32'].includes(process.platform) && (isUrl || isPath) ? ['-a', String(app)] : [];
         if (process.platform === 'darwin') r = await run('open', isUrl || isPath ? [...inApp, isPath ? expand(t) : t] : ['-a', t]);
@@ -1064,7 +1301,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
     },
     {
       name: 'remember_commitment',
-      description: `Save something ${userName} has committed to doing, or anything they ask to be reminded about, so you can remind them at the right moment. Use it whenever they say they will do something or say "remind me". kind: 'reminder' for a plain "remind me to X at/in …" (it clears itself once the nudge is given), 'commitment' (default) for something they say they'll do or finish ("I'll finish the slides by Friday"), which stays open until they say it's done. due: a relative time like "in 90s", "in 5m", "in 1h30m" or "in 2 days" (best for short timers), or a local time YYYY-MM-DDTHH:mm:ss, YYYY-MM-DDTHH:mm, or YYYY-MM-DD if only the day is known; omit if there's no time at all. Resolve words like "Thursday", "at 2" or "tonight" from the timestamp on their message. repeat: only when they ask for it again and again ("every morning", "every weekday at 9", "every 2 hours", "on Mondays and Thursdays"): one of daily, weekdays, weekends, weekly, monthly, yearly, "every N minutes|hours|days|weeks|months" (at least 5 minutes), or days like "mon,wed,fri". It needs due, set to the first time (e.g. tomorrow 09:00 for "every morning at 9"). A repeating 'reminder' moves to its next time each time it fires; a repeating 'commitment' (a habit they want held to, like the gym) moves on when they mark it done. One saved item covers the whole series: never save one per day.`,
+      description: `Save what ${userName} commits to doing or asks to be reminded about (never small talk or what you'll do yourself). Saving shows their reminders list on screen by itself, so don't also draw one. kind: 'reminder' only for a plain "remind me to X at/in …" (clears once nudged); 'commitment' (default) for anything they say they'll do ("I'll finish the slides by Friday", "hold me to it"), open until they say it's done. due: "in 90s", "in 5m", "in 1h30m", "in 2 days", or local YYYY-MM-DDTHH:mm[:ss] or YYYY-MM-DD; none if no time. Resolve "Thursday", "at 2" or "tonight" from their message's timestamp. repeat, only when asked again and again: daily, weekdays, weekends, weekly, monthly, yearly, "every N minutes|hours|days|weeks|months" (5 minutes at least) or days like "mon,wed,fri", with due as the first time. A repeating reminder moves on as it fires, a repeating commitment (a habit, like the gym) when marked done. One saved item covers the whole series: never save one per day.`,
       parameters: z.object({ text: z.string().min(2).max(200), due: z.string().optional(), kind: z.enum(['reminder', 'commitment']).optional(), repeat: z.string().max(60).optional() }),
       execute: async ({ text, due, kind, repeat }) => {
         const ms = parseDue(due);
@@ -1080,7 +1317,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
     },
     {
       name: 'update_commitment',
-      description: 'Mark a saved commitment done or dropped, or change its due time (same format as remember_commitment; use "none" to clear it) or its repeat (same format; "none" stops it repeating). Done on a repeating one ticks off this time and moves it to the next; dropped ends the whole series, so only drop one when they want it gone for good.',
+      description: "Mark a commitment done or dropped, or change its due or repeat (as in remember_commitment; \"none\" clears either). Done on a repeating one moves it to the next time; dropped ends the whole series, so only when they want it gone.",
       parameters: z.object({ id: z.string(), status: z.enum(['open', 'done', 'dropped']).optional(), due: z.string().optional(), repeat: z.string().max(60).optional() }),
       execute: async ({ id, status, due, repeat }) => {
         const ms = due === undefined ? undefined : due === 'none' ? null : parseDue(due);
@@ -1102,7 +1339,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
     {
       // The step trail on screen. Free to call: always alongside other tool calls, never in a turn of its own.
       name: 'plan_steps',
-      description: 'Shows the user a checklist of the parts of a request with 3 or more separate parts (do x, then y, then z). First call: steps, a few words each, in order, in the same turn as your first action. After that, in the same turn as the tool calls that do a part, call it with now: [that part\'s number(s), from 1]; it ticks off by itself when those calls succeed. A part you skip or can\'t do: skipped: [{step, why}], why in a few plain words, in the same turn as your next tool call. Never call it in a turn on its own, and never for one- or two-part requests.',
+      description: "A checklist on screen for a request with 3 or more parts (do x, then y, then z). First call: steps (a few words each, in order) with your first action. Then, with the calls that do a part: now: [its number(s), from 1]; it ticks off when they succeed. A part you skip or can't do: skipped: [{step, why}] with your next call. Never in a turn on its own, never for one or two parts.",
       parameters: z.object({
         steps: z.array(z.string()).min(2).max(8).optional(),
         now: z.array(z.number().int()).optional(),
@@ -1117,7 +1354,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
     },
     {
       name: 'snooze_reminder',
-      description: `Snooze a reminder or commitment that just went off, when ${userName} says "snooze", "snooze 10 minutes", "remind me again in an hour", "move it to tomorrow" or "later tonight". until: "in 10m" / "10 minutes" / "1h", "tomorrow" (same time of day, next day), "tonight" (8 pm), or a local time YYYY-MM-DDTHH:mm; "snooze" alone means 10 minutes. Leave id out for the one that just went off; give it when they name another. This brings back a plain reminder that already cleared itself.`,
+      description: `Snooze a reminder that just went off ("snooze", "remind me again in an hour", "move it to tomorrow"). until: "in 10m" (the default), "1h", "tomorrow" (same time), "tonight" (8 pm) or local YYYY-MM-DDTHH:mm. Leave id out for the one that just went off. It also brings back a plain reminder that cleared itself.`,
       parameters: z.object({ until: z.string().max(40).optional(), id: z.string().optional() }),
       execute: async ({ until = 'in 10m', id }) => {
         const target = snoozeTarget(id, firedReminders());
@@ -1139,7 +1376,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
     },
     ...(jobs ? [{
       name: 'schedule_job',
-      description: `Schedule work for a background agent to do at a set time, once or again and again: "every weekday at 8, sum up the tech news", "on Fridays, tidy my Downloads", "tomorrow at 9, check flight prices to Rome". Unlike remember_commitment (a nudge for ${userName} to do something themselves), the agent does the work at that time and you pass on what it reports. title: 2 to 5 words. brief: everything the agent needs each time it runs, complete and specific (it sees none of this conversation). due: the first time, as in remember_commitment ("in 10m", YYYY-MM-DDTHH:mm). repeat: as in remember_commitment (daily, weekdays, weekly, "every 2 hours", "mon,wed,fri"); leave out for a one-off. type and returns: as in send_agent (a researcher that returns answer suits most checks and summaries). subagent: a specialist from the Subagents list, if one fits.`,
+      description: `Have a background agent do work at a set time, once or repeating ("every weekday at 8, sum up the tech news", "tomorrow at 9, check flight prices to Rome"). Unlike remember_commitment (a nudge for ${userName} to do something themselves), the agent does the work and you pass on its report. title: 2 to 5 words. brief: complete and specific (it sees none of this conversation). due, repeat: as in remember_commitment (no repeat for a one-off). type, returns, subagent: as in send_agent (a researcher returning an answer suits most checks and summaries).`,
       parameters: z.object({
         title: z.string().min(1).max(60), brief: z.string().min(1).max(8000), due: z.string().max(40), repeat: z.string().max(60).optional(),
         type: z.enum(['maker', 'researcher', 'organizer']).optional(), returns: z.enum(['files', 'answer']).optional(), subagent: z.string().max(40).optional(),
@@ -1151,7 +1388,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
       },
     }, {
       name: 'update_job',
-      description: 'Change a scheduled job (ids are in the Scheduled jobs part of the memory section, or from list_jobs). action: pause, resume, run_now (runs it straight away, the schedule stays as it was) or remove (gone for good). due: a new next time (moves the series). repeat: a new repeat, or "none" to make it a one-off.',
+      description: "Change a scheduled job (ids in the memory section's Scheduled jobs, or list_jobs). action: pause, resume, run_now (the schedule stays) or remove. due: a new next time. repeat: a new one, or \"none\" for a one-off.",
       parameters: z.object({ id: z.string().max(12), action: z.enum(['pause', 'resume', 'run_now', 'remove']).optional(), due: z.string().max(40).optional(), repeat: z.string().max(60).optional() }),
       execute: async ({ id, action, due, repeat }) => {
         if (!getJob(id)) throw new Error(`No scheduled job with id ${id}. Call list_jobs to see the ids.`);
@@ -1184,7 +1421,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
       },
     }, {
       name: 'install_skill',
-      description: `Install a skill (a SKILL.md how-to, often with reference files) when ${userName} asks to add or install one. source: what they gave: a GitHub repo, folder or file link, a skills.sh page, owner/repo, or "npx skills add owner/repo". Given only a name ("the frontend-design skill"), search the web for it (skills.sh or GitHub) and pass its link. skill: which one when a repo has several (the result lists them; ask ${userName} which, unless they said), or "all". It always asks ${userName} first, says where it comes from, and refuses one with unsafe instructions. Installed skills sit with the learned ones: use them with use_skill.`,
+      description: `Install a skill (a SKILL.md how-to) when ${userName} asks. source: what they gave: a GitHub repo, folder or file link, a skills.sh page, owner/repo, or "npx skills add owner/repo". Given only a name ("the frontend-design skill"), search the web for it (skills.sh or GitHub) and pass its link. skill: which one when a repo has several (ask ${userName}, unless they said), or "all". It asks them first and refuses unsafe ones. Use it with use_skill; a skill is never a connection (add_connection).`,
       parameters: z.object({ source: z.string().min(3).max(400), skill: z.string().max(80).optional() }),
       execute: async ({ source, skill }, ctx) => {
         const got = await (skills.fetch ?? fetchSkills)(source, { pick: skill || null });
@@ -1209,7 +1446,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
       },
     }, {
       name: 'save_skill',
-      description: `Save how to do something as a skill, so next time you can follow it: when ${userName} says "remember how to do this" (or "save that as a skill"), or when a skill you used had a step that was wrong or missing (save it again under the same name, corrected). name: 2 to 5 words; the same name replaces that skill. description: one line saying when to use it. steps: short numbered steps that worked, with the exact app, menu, site or command names, and no passwords, keys or personal details.`,
+      description: `Save how to do something as a skill: when ${userName} says "remember how to do this" or "save that as a skill", or a skill you used had a wrong or missing step (save it again under the same name). name: 2 to 5 words (the same name replaces it). description: one line on when to use it. steps: short numbered steps that worked, with exact app, menu, site or command names; no passwords, keys or personal details.`,
       parameters: z.object({ name: z.string().min(1).max(60), description: z.string().min(1).max(200), steps: z.string().min(1).max(6000) }),
       execute: async (args) => {
         const s = await saveSkill(args);
@@ -1223,7 +1460,7 @@ A drawing stays until the user clears it or the window changes; your next drawin
     }] : []),
     ...(focus ? [{
       name: 'start_focus',
-      description: `Start a focus block when ${userName} wants to focus or work without distractions for a while ("focus for 45 minutes", "help me stay on task"). While it runs you look at the window in front every 20 seconds and get a note when they stay on a distraction (from their list: YouTube, Reddit, games and so on), so you can nudge them back. minutes: 5 to 240 (25 if they don't say). task: what they're working on, if they said. Starting one replaces a running block.`,
+      description: `Start a focus block when ${userName} wants to focus ("focus for 45 minutes", "help me stay on task"). While it runs you check the front window every 20 seconds and get a note when they stay on a distraction from their list, so you can nudge them back. minutes: 5 to 240 (25 by default). task: what they're working on, if said. A new block replaces a running one.`,
       parameters: z.object({ minutes: z.number().optional(), task: z.string().max(120).optional() }),
       execute: async ({ minutes, task }) => focus.start(minutes, task),
     }, {
@@ -1236,19 +1473,19 @@ A drawing stays until the user clears it or the window changes; your next drawin
 
   // What's in front, for the live state. Quick and never fails: '' if the helper is missing, slow or denied.
   async function whereNow() {
-    if (!HANDS) return '';
+    if (!CAN_RUN) return '';
     const r = await runHands(['front'], { timeout: 900 });
     try { return frontLine(JSON.parse(r.stdout.trim().split('\n').pop() || '{}'), userName); } catch { return ''; }
   }
   // The window in front as data ({ app, title, url }), for focus mode; null if the helper is missing or slow.
   async function frontNow() {
-    if (!HANDS) return null;
+    if (!CAN_RUN) return null;
     const r = await runHands(['front'], { timeout: 900 }).catch(() => null);
     try { const f = JSON.parse(r?.stdout.trim().split('\n').pop() || '{}'); return f.app ? f : null; } catch { return null; }
   }
   // The front window's bounds ([x, y, w, h], screen points) for game mode, or null (no helper, no permission, too slow).
   async function frontBounds() {
-    if (!HANDS) return null;
+    if (!CAN_RUN) return null;
     const r = await Promise.race([hands('locate', 'front').catch(() => null), new Promise((res) => setTimeout(() => res(null), 1500))]);
     const b = r?.window?.bounds;
     return Array.isArray(b) && b.length === 4 && b.every(Number.isFinite) ? b : null;

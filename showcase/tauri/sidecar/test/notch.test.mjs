@@ -81,6 +81,13 @@ R.notch.close(); flush();
 R.notch.prompt('Run npm test?', ['Allow', "Don't allow"], noop);
 flush();
 assert.equal(sr.textContent, 'Run npm test?');
+// The keys that answer it sit in the buttons as keycaps (a lone "Y or N" floated at the card's far edge).
+{
+  const bs = capsule.querySelector('.nc-choices').children;
+  assert.deepEqual(bs.map((b) => b.textContent), ['Allow', "Don't allow"], 'just the buttons, no separate key hint');
+  assert.deepEqual(bs.map((b) => b.children.map((k) => k.textContent)), [['Y'], ['N']]);
+  assert.ok(bs.every((b) => b.children[0].attrs['aria-hidden'] === 'true'), 'the keycap is not part of the button name');
+}
 assert.equal(R.notchHit(100, 20), true, 'Allow buttons take clicks');
 assert.equal(R.notchHit(900, 20), false, 'outside it, never');
 assert.equal(R.notchTakes(), true, 'Linux gets its box as a click area while it has buttons');
@@ -120,5 +127,131 @@ R.notch.close(); flush(); frames();
   t.fire('wheel'); t.scrollTop = 300; t.fire('scroll');
   R.notch.close(); flush(); frames(); R.notch.text('a new reply'); frames();
   assert.equal(t.scrollTop, 1000, 'a new reply starts at its newest line');
+}
+// Regression: on the capsule the Allow buttons sometimes vanished while the question still waited. A turn that ended
+// (or a line said) under the prompt started it lingering, and the next status (a tool, thinking) then wiped the card.
+R.notch.close(); flush(); frames();
+{
+  const choices = capsule.querySelector('.nc-choices');
+  let chose = -1;
+  R.notch.think();
+  const h = R.notch.prompt('Open Notepad?', ['Allow', "Don't allow"], (i) => { chose = i; });
+  R.notch.done();
+  R.notch.tool('Searching');
+  R.notch.think();
+  R.notch.text('More words.');
+  R.notch.say('A reminder.');
+  frames();
+  assert.equal(choices.hidden, false, 'the Allow buttons stay while the question waits');
+  assert.equal(R.notchHit(100, 20), true, 'and still take clicks');
+  assert.equal(capsule.dataset.mode, 'ask', 'it still says it needs an OK');
+  assert.match(capsule.querySelector('.nc-text').children.map((c) => c.textContent).join('\n'), /^Open Notepad\?$/, 'the question stays as asked');
+  h.close();
+  assert.equal(choices.hidden, true, 'answered, they go');
+  assert.match(capsule.querySelector('.nc-text').children.map((c) => c.textContent).join('\n'), /More words\./, 'the words that came meanwhile show after');
+}
+// Rating a reply: Was this right? Yes / No under a rated reply only, never during an Allow question, and gone with a
+// new turn. Either answer is acknowledged where the buttons were.
+R.notch.close(); flush(); frames();
+{
+  const rate = capsule.querySelector('.nc-rate'), choices = capsule.querySelector('.nc-choices');
+  const said = [];
+  R.notch.think(); R.notch.text('Exported 3 frames.'); R.notch.done({ rate: (good) => said.push(good) });
+  assert.equal(rate.hidden, false, 'a rated reply shows Yes and No');
+  assert.deepEqual(rate.children.map((b) => b.textContent), ['Was this right?', 'Yes', 'No']);
+  assert.deepEqual(rate.children.slice(1).map((b) => b.attrs['aria-label']), ['Yes, that was right', 'No, that was wrong']);
+  assert.equal(capsule.querySelector('.nc-label').textContent, 'Done', 'the status says it finished (the pill was left empty)');
+  assert.notEqual(choices.hidden, false, 'not the Allow buttons');
+  assert.equal(R.notchHit(100, 20), true, 'they take clicks');
+  rate.children[2].fire('click');
+  assert.deepEqual(said, [false], 'No sends once');
+  assert.equal(rate.hidden, false, 'and is acknowledged');
+  assert.equal(rate.children.at(-1).className, 'nc-thanks');
+  assert.match(rate.children.at(-1).textContent, /^Noted/, 'No used to make the buttons vanish without a word');
+  R.notch.begin();
+  R.notch.text('Done.'); R.notch.done();
+  assert.equal(rate.hidden, true, 'a reply that is not rated has none');
+  R.notch.begin(); R.notch.text('Done again.'); R.notch.done({ rate: (good) => said.push(good) });
+  rate.children.find((c) => c.textContent === 'Yes').fire('click');
+  assert.deepEqual(said, [false, true], 'Yes sends');
+  assert.match(rate.children.at(-1).textContent, /^Thanks/, 'and says thanks');
+  R.notch.begin(); R.notch.text('More.'); R.notch.done({ rate: noop });
+  R.notch.think();
+  assert.equal(rate.hidden, true, 'a new turn clears them');
+  R.notch.text('Opening it.');
+  const h = R.notch.prompt('Open Notepad?', ['Allow', "Don't allow"], noop);
+  R.notch.done({ rate: noop });
+  assert.equal(rate.hidden, true, 'never while an Allow question waits');
+  h.close();
+  R.notch.close(); flush(); frames();
+  R.notch.text('Hi.'); R.notch.done({ rate: noop });
+  R.notch.prompt('Run it?', ['Allow', "Don't allow"], noop);
+  assert.equal(rate.hidden, true, 'an Allow question hides them');
+  R.notch.fail('stopped');
+  assert.equal(rate.hidden, true);
+}
+// Launch and summon with the capsule on: it says hi itself (Jarvis no longer pops out by the cursor), and never
+// over a reply or a question already in it.
+R.notch.close(); flush(); frames();
+{
+  const label = capsule.querySelector('.nc-label');
+  assert.equal(R.notch.hello(), true, 'it comes out');
+  assert.equal(R.notch.active, true);
+  assert.equal(capsule.dataset.mode, 'done');
+  assert.equal(label.textContent, 'Hi there');
+  assert.equal(R.notchHit(100, 20), false, 'nothing to click: clicks go to the app below');
+  R.notch.close(); flush(); frames();
+  R.notch.text('A reply.'); R.notch.done();
+  assert.equal(R.notch.hello(), false, 'a reply on show stays');
+  assert.match(capsule.querySelector('.nc-text').children.map((c) => c.textContent).join(''), /A reply\./);
+  R.notch.close(); flush(); frames();
+  R.notch.think();
+  assert.equal(R.notch.hello(), false, 'thinking stays');
+  R.notch.close(); flush(); frames();
+  R.notch.prompt('Open Notepad?', ['Allow', "Don't allow"], noop);
+  assert.equal(R.notch.hello(), false, 'a question stays');
+  R.notch.close(); flush(); frames();
+}
+// Regression: the hello at launch stayed up for good. The notch style arrives just after it, and the capsule came back
+// in the new style without its timer.
+{
+  R.notchHit(900, 20); // the cursor is away from it (resting on it keeps it up)
+  R.notch.style = 'drop'; // the pill until the notched screen is known
+  assert.equal(R.notch.style, 'drop');
+  R.notch.hello();
+  R.notch.style = 'spread';
+  flush();
+  assert.equal(R.notch.active, true, 'back out in the new style');
+  await new Promise((r) => setTimeout(r, 2800));
+  for (let i = 0; i < 3; i++) rafs.splice(0).forEach((f) => f(performance.now()));
+  assert.equal(R.notch.active, false, 'and it still folds away');
+}
+// Keep Replies Up (#213): a reply stays until it's clicked away or Esc, however long it's been; off, it folds away.
+{
+  const later = (ms) => { for (let i = 0; i < 3; i++) rafs.splice(0).forEach((f) => f(performance.now() + ms)); };
+  R.keepReplies = true;
+  R.notch.begin(); R.notch.text('A long answer to read slowly.'); R.notch.done();
+  later(10 * 60_000);
+  assert.equal(R.notch.active, true, 'kept up after ten minutes');
+  R.notch.close(); flush(); frames();
+  R.keepReplies = false;
+  R.notch.begin(); R.notch.text('A short one.'); R.notch.done();
+  later(60_000);
+  assert.equal(R.notch.active, false, 'folds away once read');
+}
+// Regression (#134): Linux's WebKitGTK drew the liquid pour (SVG blur and threshold filters) as a solid black shape
+// that broke into stripes, so on Linux the capsule opens without it; elsewhere it still pours.
+for (const linux of [false, true]) {
+  els.length = 0;
+  const c = {
+    ...ctx, matchMedia: () => ({ matches: false, addEventListener: noop }),
+    window: { ...(linux ? { JARVIS_LINUX: 'x11' } : {}), Jarvis: { safe: { top: 30 }, wake: noop } },
+  };
+  vm.runInNewContext(fs.readFileSync(new URL('../../../jarvis/notch.js', import.meta.url), 'utf8'), c);
+  const cap = els.find((e) => e.className?.startsWith?.('nc '));
+  c.window.Jarvis.notch.enabled = true;
+  c.window.Jarvis.notch.style = 'drop';
+  c.window.Jarvis.notch.hello();
+  assert.equal(cap.classList.contains('liquid'), !linux, linux ? 'no liquid pour on Linux' : 'the liquid pour elsewhere');
 }
 console.log('notch tests: passed');

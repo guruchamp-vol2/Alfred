@@ -20,6 +20,9 @@ const STDERR_TAIL_CHARS = 4_000;
 const SYNTHETIC_MODEL = '<synthetic>';
 const SPARE_IDLE_MS = 5 * 60_000; // a warm process unused this long is let go (it holds ~250 MB)
 
+// Claude Code runs our tools side by side only when they're marked read-only; the rest wait for each other.
+export const READ_ONLY_TOOLS = new Set(['web_search', 'web_fetch', 'read_file', 'list_files', 'search_files', 'take_screenshot', 'read_window', 'list_windows', 'desktop_snapshot', 'see_photo', 'about_jarvis', 'list_commitments', 'list_jobs', 'use_skill']);
+
 export const stripToolPrefix = (name) => (name.startsWith(TOOL_PREFIX) ? name.slice(TOOL_PREFIX.length) : name);
 export const effortForThinking = (level) => (!level ? undefined : level === 'ultra' ? 'max' : level);
 
@@ -282,7 +285,7 @@ export function createToolBridge({ tools, signal, maxToolResultChars, onEvent })
         if (method === 'tools/list') {
           const list = [];
           for (const tool of tools) {
-            try { list.push({ name: tool.name, description: tool.description, inputSchema: resolveToolSchema(tool), _meta: { 'anthropic/alwaysLoad': true } }); } catch {} // unconvertible schema: left out
+            try { list.push({ name: tool.name, description: tool.description, inputSchema: resolveToolSchema(tool), ...(READ_ONLY_TOOLS.has(tool.name) ? { annotations: { readOnlyHint: true } } : {}), _meta: { 'anthropic/alwaysLoad': true } }); } catch {} // unconvertible schema: left out
           }
           return reply(id, { result: { tools: list } });
         }
@@ -338,6 +341,9 @@ export function closeSpare() {
   clearTimeout(s.timer);
   s.warm.then((w) => w?.close()).catch(() => {});
 }
+// Claude Code cuts each tool's description at 4,096 characters unless told otherwise, and draw's is about twice that:
+// Claude never saw maps, tables, maths or deep explanations. Ours fit in this.
+export const MAX_TOOL_DESCRIPTION = 16_384;
 // Everything a query is started with; `link` carries what's only known once a request takes it.
 function sdkOptions(o, resume, link) {
   const bridge = createToolBridge({ tools: o.tools ?? [], signal: () => link.signal, onEvent: (event) => link.onEvent?.(event) });
@@ -355,7 +361,7 @@ function sdkOptions(o, resume, link) {
     canUseTool: async (name, toolInput) => (name.startsWith(TOOL_PREFIX) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: `${name} is not available in Jarvis.` }),
     includePartialMessages: true,
     pathToClaudeCodeExecutable: o.executable,
-    env: o.env,
+    env: { ...(o.env ?? process.env), CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(MAX_TOOL_DESCRIPTION) },
     abortController,
     stderr: (d) => link.stderr?.(d),
     ...(resume ? { resume } : {}),
@@ -530,10 +536,12 @@ export class ClaudeCodeAgent {
 export const CLAUDE_CODE_UPDATING = 'Claude Code is updating. Ask me again in a minute.';
 // An app update can move gg-core's pinned Claude Code version, leaving a signed-in user without the binary (#101):
 // fetch the pinned one in the background instead of asking them to sign in again. resolve/ensure: gg-core's.
-export function claudeCodeInstaller({ resolve, ensure, log = () => {} }) {
-  let running = null, failed = null;
+// A failure that doesn't clear (checksum, blocked download, full disk) stops after maxTries per launch (#190).
+export function claudeCodeInstaller({ resolve, ensure, log = () => {}, maxTries = 3 }) {
+  let running = null, failed = null, tries = 0;
   const start = () => {
-    if (running || resolve()) return running;
+    if (running || resolve() || tries >= maxTries) return running;
+    tries++;
     failed = null;
     running = ensure().then(() => log({ ok: true }), (e) => { failed = e; log({ ok: false, error: String(e?.message ?? e) }); })
       .finally(() => { running = null; });
@@ -544,9 +552,10 @@ export function claudeCodeInstaller({ resolve, ensure, log = () => {} }) {
     // The binary, else an error to show: it's being fetched, or why the last try failed (asking again retries).
     binary() {
       const bin = resolve();
-      if (bin) return bin;
+      if (bin) { tries = 0; return bin; }
       const last = running ? null : failed;
       start();
+      if (last && !running) throw new Error(`Claude Code didn't update: ${last?.message ?? last}. Quit and reopen Jarvis to try again.`);
       throw new Error(last ? `Claude Code didn't update: ${last?.message ?? last}` : CLAUDE_CODE_UPDATING);
     },
   };

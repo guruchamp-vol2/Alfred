@@ -1,6 +1,29 @@
 {
   "updates": [
     {
+      "version": "0.3.0",
+      "date": "2026-12-06",
+      "items": [
+        { "kind": "new", "title": "Find lost things", "text": "Ask where your keys or phone went: I look through your camera and point it out." },
+        { "kind": "new", "title": "What is this?", "text": "Hold something up to the camera and ask. I can read letters and receipts out too." },
+        { "kind": "new", "title": "Save from the camera", "text": "Show me a whiteboard or a handwritten page and I put it in your notes." },
+        { "kind": "new", "title": "Where did I last see it?", "text": "Turn on Remember where things are and I keep a line about where I found things." },
+        { "kind": "new", "title": "Hands in the air", "text": "Draw, move shapes, steer the mouse and build 3D shapes with your hands. Camera on." },
+        { "kind": "new", "title": "Phone link", "text": "Pair a Discord or Telegram bot and message me from your phone. Risky steps wait here." },
+        { "kind": "new", "title": "Live conversation", "text": "Say \"let's talk\" and keep talking, no keys. Bye or a pause ends it. (Classic mode)" },
+        { "kind": "new", "title": "Rate my replies", "text": "Tell me Good or Wrong under any reply, and I learn from it." },
+        { "kind": "new", "title": "Pin me in one place", "text": "Ask me to stay in a corner instead of following your cursor." },
+        { "kind": "new", "title": "Your own Fish voice", "text": "Paste a Fish Audio voice ID for any look on the Speaking page." },
+        { "kind": "new", "title": "Cheaper long replies", "text": "Long Fish replies can end in S2.1 Pro to cost less." },
+        { "kind": "new", "title": "Hands on Hyprland", "text": "On Linux with Hyprland I can read windows, click and type in apps." },
+        { "kind": "new", "title": "Agents use connections", "text": "Background agents can use the apps you connected, and ask before sending." },
+        { "kind": "improved", "title": "Much faster web searches", "text": "Searches answer from fast engines first, usually in under a second." },
+        { "kind": "improved", "title": "Tokens on Home", "text": "Home shows how many tokens I used, and a volume slider sits under Speaking." },
+        { "kind": "fixed", "title": "Video stays on", "text": "On Windows, moving me no longer blacks out video calls below me." },
+        { "kind": "fixed", "title": "Stays in front on Windows", "text": "After sleep or a screen change, Show Jarvis brings me to the front." }
+      ]
+    },
+    {
       "version": "0.2.12",
       "date": "2026-11-27",
       "items": [

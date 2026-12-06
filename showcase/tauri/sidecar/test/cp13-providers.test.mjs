@@ -69,7 +69,7 @@ const callbacks = (log) => ({ onOpenUrl: (u) => log.push(['open', u]), onStatus:
   const ac = new AbortController();
   const p = signInWithClaudeCode(auth, callbacks([]), claudeOpts(ac.signal));
   setTimeout(() => ac.abort(), 100);
-  await assert.rejects(p, /cancelled/i);
+  await assert.rejects(p, /cancelled|aborted/i); // aborted when the cancel lands during the status check (gg-core 5.109)
   assert.equal(await auth.hasClaudeCodeLogin(), false);
 }
 
@@ -98,7 +98,7 @@ const callbacks = (log) => ({ onOpenUrl: (u) => log.push(['open', u]), onStatus:
 // ---- CP-13 crew slot "codex:<model>" routes the subagent to Codex headless (fake codex binary), happy and failure.
 const codex = { bin: process.execPath, args: [fakeCodex] };
 // The Codex models a slot can run on are the ones the probe found on the account (codex debug models), as offered.
-assert.match(side, /const crewRunnable = \(p, id\) => \(p === 'codex' \? codexState\.ok && codexModels\(codexState\)\.some\(\(m\) => m\.id === id\) : runnableSpec\(p, id\)\);/, 'mirrors sidekick crewRunnable');
+assert.match(side, /const crewRunnable = \(p, id\) => \(p === 'codex' \? codexState\.ok && codexModels\(codexState\)\.some\(\(m\) => m\.id === id\) : crewSpec\(p, id\)\);/, 'mirrors sidekick crewRunnable');
 assert.match(side, /codex: \{ \.\.\.codexState, models: codexModels\(codexState\) \}/, 'the Subagents page offers the same models');
 const crewRunnable = (st) => (p, id) => (p === 'codex' ? st.ok && codexModels(st).some((m) => m.id === id) : false);
 const crewCfg = { builder: 'codex:gpt-5.5', scout: 'codex:gpt-bogus' };

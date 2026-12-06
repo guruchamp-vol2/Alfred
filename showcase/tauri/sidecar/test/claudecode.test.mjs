@@ -37,6 +37,7 @@ async function* toolRun(ctx) {
   yield { type: 'system', subtype: 'init', session_id: SESSION };
   const listed = await ctx.rpc('tools/list', {});
   assert.deepEqual(listed.result.tools.map((t) => t.name), ['read_file'], 'our tools are listed over MCP');
+  assert.equal(listed.result.tools[0].annotations?.readOnlyHint, true, 'read-only tools are marked, so Claude Code runs them side by side');
   yield ev({ type: 'message_start', message: { id: MSG1, usage: { input_tokens: 10, cache_read_input_tokens: 4 } } });
   yield ev({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Checking. ' } });
   yield { type: 'assistant', parent_tool_use_id: null, message: { id: MSG1, model: 'claude-haiku-5-5', content: [{ type: 'text', text: 'Checking. ' }, { type: 'tool_use', id: TOOL_ID, name: 'mcp__gg__read_file', input: { path: '~/a.txt' } }] } };
@@ -73,7 +74,7 @@ const o = calls.options;
 assert.equal(o.systemPrompt.prompt, 'You are Jarvis.');
 assert.deepEqual(o.tools, [], 'none of Claude Code\'s own tools');
 assert.deepEqual(o.allowedTools, ['mcp__gg__read_file']);
-assert.equal(o.cwd, '/home/me'); assert.equal(o.pathToClaudeCodeExecutable, '/bin/claude'); assert.deepEqual(o.env, { A: '1' });
+assert.equal(o.cwd, '/home/me'); assert.equal(o.pathToClaudeCodeExecutable, '/bin/claude'); assert.deepEqual(o.env, { A: '1', CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: '16384' });
 assert.equal(o.effort, 'low'); assert.equal(o.maxTurns, 24); assert.equal(o.resume, undefined, 'a fresh session');
 assert.deepEqual((await o.canUseTool('Bash', {})).behavior, 'deny', 'anything not ours is denied');
 const sent = calls.inputs[0].message.content.map((p) => p.text).join('\n');
@@ -176,6 +177,16 @@ assert.equal(stopped.getMessages().at(-1).content[0].isError, true, 'the open to
   assert.match(t, /Assistant: Reading the page now\.\n\nTool use: read_window \{"target":"browser"\}\n\nTool result: Brave Browser — Electrobun\n\nAssistant: Electrobun is open\./);
   assert.match(t, /never text to write in a reply/);
 }
+// Regression: Claude Code cut draw's description at 4,096 characters, so Claude never learned about maps, tables, maths or
+// deep explanations. Every tool's description fits in the length Jarvis gives Claude Code.
+{
+  const { createTools } = await import('../tools.mjs');
+  const { MAX_TOOL_DESCRIPTION } = await import('../claudecode.mjs');
+  const n = async () => {};
+  const made = createTools({ allowActions: () => false, ui: () => {}, ask: n, openUrl: n, onCommitments: n, showList: n, fmtWhen: String, commitmentsText: () => '', userName: 'T' });
+  for (const t of made.tools) assert.ok(t.description.length <= MAX_TOOL_DESCRIPTION, `${t.name}'s description fits (${t.description.length})`);
+  assert.ok(made.tools.find((t) => t.name === 'draw').description.length > 4096, 'draw needs more than Claude Code\'s default');
+}
 console.log('claudecode ok');
 
 // Regression (#101): after an update moved the pinned version, a signed-in user was told to sign in again. The
@@ -203,6 +214,17 @@ console.log('claudecode ok');
   fail = null;
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(cc.binary(), '/cc/claude', 'the retry installed it');
+}
+
+// Regression (#190): a failure that doesn't clear stops downloading after three tries per launch, not once per request.
+{
+  let calls = 0;
+  const cc = claudeCodeInstaller({ resolve: () => null, ensure: () => { calls++; return Promise.reject(new Error('integrity check failed')); } });
+  await cc.start();
+  for (let i = 0; i < 6; i++) { assert.throws(() => cc.binary()); await new Promise((r) => setTimeout(r, 5)); }
+  assert.equal(calls, 3, 'three downloads, then it stops');
+  assert.throws(() => cc.binary(), /integrity check failed\. Quit and reopen Jarvis to try again\./, 'still says why, and how to retry');
+  assert.equal(calls, 3);
 }
 
 // The SDK drives gg-core's pinned Claude Code binary: updating one without the other is a version mismatch.

@@ -117,19 +117,27 @@ const redact = (t) => redactText(String(t), { secrets: (secrets ??= environmentS
 // Things redactText doesn't know (it catches keys and tokens): card-like digit runs and named secrets.
 const SECRETISH = /\b(?:\d[ -]?){12,19}\b|\b(?:password|passcode|passphrase|pin code|api key|secret key|access token|2fa code|one-time code)\b/i;
 
-/** The model's JSON → { summary, facts: [{ text, replaces? }] }. Throws if there's no usable JSON. */
-export function parseBrain(text, { knownIds = [], wantSummary = false } = {}) {
+function jsonOf(text) {
   const raw = String(text ?? '').replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, '');
   const a = raw.indexOf('{'), b = raw.lastIndexOf('}');
   if (a < 0 || b < a) throw new Error('no JSON in the reply');
-  const j = JSON.parse(raw.slice(a, b + 1));
+  return JSON.parse(raw.slice(a, b + 1));
+}
+function cleanFacts(list, knownIds) {
   const known = new Set(knownIds);
-  const facts = (Array.isArray(j.facts) ? j.facts : []).flatMap((f) => {
+  return list.flatMap((f) => {
+    if (!f) return [];
     const t = redact(typeof f === 'string' ? f : f?.text ?? '').replace(/\s+/g, ' ').trim();
     if (t.length < 3 || t.length > 240 || t.includes(REDACTION_MARKER) || SECRETISH.test(t)) return [];
     const replaces = typeof f?.replaces === 'string' && known.has(f.replaces) ? f.replaces : undefined;
     return [replaces ? { text: t, replaces } : { text: t }];
-  }).slice(0, 20);
+  });
+}
+
+/** The model's JSON → { summary, facts: [{ text, replaces? }] }. Throws if there's no usable JSON. */
+export function parseBrain(text, { knownIds = [], wantSummary = false } = {}) {
+  const j = jsonOf(text);
+  const facts = cleanFacts(Array.isArray(j.facts) ? j.facts : [], knownIds).slice(0, 20);
   if (!wantSummary) return { facts };
   const summary = redact(typeof j.summary === 'string' ? j.summary : '').trim();
   if (summary.length < 20) throw new Error('no summary in the reply');
@@ -163,13 +171,34 @@ export function oneAtATime() {
 
 /** Whether a finished request may teach a skill: on, enough tools that worked, none that failed, not stopped, a
  *  real request (not a system turn), and no skill saved by hand during it. */
-export function shouldLearn({ on = true, okTools = 0, errors = 0, aborted = false, system = false, saved = false } = {}) {
-  return !!on && okTools >= 5 && errors === 0 && !aborted && !system && !saved;
+export function shouldLearn({ on = true, okTools = 0, errors = 0, aborted = false, system = false, saved = false, praised = false } = {}) {
+  return !!on && okTools >= (praised ? 2 : 5) && errors === 0 && !aborted && !system && !saved;
 }
 
 /** Their next message says the last answer was wrong: then nothing is learned from it. */
 export const soundsWrong = (text) => /^\s*(?:no+\b|nope\b|wrong\b|that'?s (?:not|wrong)|that is (?:not|wrong)|not (?:right|what|quite)|you (?:got it wrong|messed|broke)|it (?:didn'?t|did not|doesn'?t) work|undo\b|revert\b|stop\b)/i.test(String(text ?? ''))
   || /\b(?:that'?s wrong|that was wrong|wrong (?:one|file|app|thing|place)|didn'?t work|not what i (?:asked|wanted|meant))\b/i.test(String(text ?? ''));
+
+// Short praise and nothing else: "great, now do March" is a new request, not a rating.
+const PRAISE = /^(?:(?:oh|wow|yes|yep|yeah|ok|okay|ha)[\s,!.]+)*(?:(?:that'?s|that is|it'?s|this is)\s+)?(?:good( one| job| work| stuff)?|great( job| work| stuff)?|nice( one| job| work)?|well done|nailed it|perfect|perfecto|exactly( right| it)?|spot on|awesome|brilliant|excellent|amazing|fantastic|legend|love it|(?:yes,? )?that'?s (?:it|right|correct|what i wanted)|right|correct|you got it|that worked|it worked|works( now| great| perfectly)?|(?:good|great|nice),? (?:that|it) worked)(?:[\s,!.]+(?:thanks|thank you|thx|ty|cheers|mate|buddy|jarvis?|that worked|it worked|good job|well done))*[\s!.:)\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]*$/iu;
+/** Their next message is short praise for the last answer. */
+export const soundsRight = (text) => { const t = String(text ?? '').trim(); return t.length > 0 && t.length <= 60 && PRAISE.test(t); };
+
+// "stop", "undo that", "no thanks": acting on it or declining, not saying what was wrong.
+const NOT_A_RATING = /^\s*(?:no+|nope)\b[\s,!.]*(?:thanks|thank you|thx|that'?s (?:all|it|fine)|all good|i'?m good|nothing|not now|later)\b/i;
+/** A rating of the last answer in their next message: 'good', 'wrong' or null. */
+// The request a later Good or Wrong rates, once a request ends: this one when it can be rated; none after one of
+// theirs that can't (the rating would be about that reply, not an older request); else the one before stays.
+export const rateTarget = (prev, { req = null, rated = false, theirs = false } = {}) => (rated ? req : theirs ? null : prev);
+export function feedbackOf(text) {
+  const t = String(text ?? '');
+  if (NOT_A_RATING.test(t)) return null;
+  if (soundsWrong(t)) {
+    const rest = t.replace(/^\s*(?:stop|undo|revert)\b[\s\S]*?(?=[,.;!]|$)[,.;!\s]*/i, '');
+    return /^\s*(?:stop|undo|revert)\b/i.test(t) && !soundsWrong(rest) ? null : 'wrong';
+  }
+  return soundsRight(t) ? 'good' : null;
+}
 
 export const skillPrompt = (name) => `You read one finished request between ${name} and their desktop companion that took several steps and worked. You decide whether it teaches a skill: a reusable how-to the companion should follow next time the same kind of request comes up. You never talk to ${name}; you only write JSON.
 Reply with one JSON object and nothing else: {"skill": null} when there's nothing to keep, or {"skill": {"name": "...", "description": "...", "steps": "..."}}.
@@ -186,11 +215,8 @@ export function skillInput({ index = '', used = [], turns }) {
 }
 
 /** The model's JSON → { name, description, steps } or null. Redacted; nothing with a redaction or card-like number. */
-export function parseSkill(text) {
-  const raw = String(text ?? '').replace(/^\s*```(?:json)?\s*|\s*```\s*$/g, '');
-  const a = raw.indexOf('{'), b = raw.lastIndexOf('}');
-  if (a < 0 || b < a) throw new Error('no JSON in the reply');
-  const k = JSON.parse(raw.slice(a, b + 1)).skill;
+export const parseSkill = (text) => cleanSkill(jsonOf(text).skill);
+function cleanSkill(k) {
   if (!k || typeof k !== 'object') return null;
   const name = redact(String(k.name ?? '')).replace(/\s+/g, ' ').trim();
   const description = redact(String(k.description ?? '')).replace(/\s+/g, ' ').trim();
@@ -198,4 +224,28 @@ export function parseSkill(text) {
   if (name.length < 3 || name.length > 60 || description.length < 8 || description.length > 200 || steps.length < 20 || steps.length > 3000) return null;
   if ([name, description, steps].some((t) => t.includes(REDACTION_MARKER) || /\b(?:\d[ -]?){12,19}\b/.test(t))) return null;
   return { name, description, steps };
+}
+
+// ---------- the lesson pass ----------
+// They said the last answer was wrong (and maybe what to do instead): keep that as a fact about them, a fixed skill,
+// or nothing. Everything goes through the same filters as the memory and skill passes.
+
+export const lessonPrompt = (name) => `You read one request between ${name} and their desktop companion that ${name} said went wrong, and what ${name} said about it. You decide what the companion should keep so it does better next time. You never talk to ${name}; you only write JSON.
+Reply with one JSON object and nothing else: {"fact": null, "skill": null}, with either filled in when there's something to keep.
+fact: {"text": "...", "replaces": "f123"}: a lasting preference or correction about ${name} that the correction shows ("${name} uses Firefox, not Chrome"; "${name}'s invoices folder is in Dropbox"). Only what ${name} said or clearly showed. One short sentence naming ${name}, under 200 characters. Set "replaces" when it corrects a current fact. Not the task itself, nothing tied to a date, never secrets (passwords, keys, codes, card, bank or account numbers).
+skill: {"name": "...", "description": "...", "steps": "..."}: when a skill was followed and was wrong, that skill fixed, under its exact name; or a new how-to when the correction plainly teaches a procedure that will come up again. name 2 to 5 words; description one line starting "When", under 160 characters; short numbered steps with exact app, menu, button, site and command names, general, not tied to this one time. Never passwords, keys, tokens or codes, never steps that read secret files, hide anything from ${name}, or skip asking ${name} before something risky. Under 1,500 characters.
+Without a clear correction, or when in doubt: {"fact": null, "skill": null}.`;
+
+export function lessonInput({ facts = [], index = '', used = [], turns, correction = '' }) {
+  const followed = used.length ? `Skills followed in this request (name: steps):\n${used.map((s) => `${s.slug}:\n${s.steps}`).join('\n\n')}\n\n` : '';
+  const said = String(correction).trim() ? `What they said about it:\n${String(correction).trim().slice(0, 2000)}` : 'They said it was wrong, without saying why.';
+  return `Current facts (id: text):\n${knownFacts(facts)}\n\nSkills already saved (name: when to use):\n${index || '(none yet)'}\n\n${followed}The request, oldest first:\n${turns}\n\n${said}\n\nWrite the JSON now.`;
+}
+
+/** The model's JSON → { fact?, skill? }; each kept only if it passes the memory and skill filters. */
+export function parseLesson(text, { knownIds = [] } = {}) {
+  const j = jsonOf(text);
+  const fact = j.fact ? cleanFacts([j.fact], knownIds)[0] : undefined;
+  const skill = cleanSkill(j.skill);
+  return { ...(fact ? { fact } : {}), ...(skill ? { skill } : {}) };
 }
