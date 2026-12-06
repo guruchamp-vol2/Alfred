@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { AIR_COLORS, AIR_HELP, AIR_MOUSE_ONLY_WINDOWS, AIR_OFF, AIR_SOLIDS, AIR_WIDTHS, airError, createAir, saveDrawing, shapesText } from '../air.mjs';
+import { AIR_COLORS, AIR_HELP, AIR_MOUSE_ONLY_WINDOWS, AIR_OFF, AIR_SOLIDS, AIR_WIDTHS, GESTURE_DEFAULTS, airError, createAir, saveDrawing, shapesText } from '../air.mjs';
 import { createTools } from '../tools.mjs';
 import { SCREEN_TOOLS } from '../agents.mjs';
 import { kindOfTool } from '../route.mjs';
@@ -179,7 +179,7 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   const r = await air.run({ action: 'start' });
   assert.match(r, /^Starting air drawing \(the first time/);
   assert.ok(r.includes(AIR_HELP.draw) && /both open hands/.test(r));
-  assert.deepEqual(sent.pop(), { kind: 'air', on: true, mode: 'draw', device: 'cam2' });
+  assert.deepEqual(sent.pop(), { kind: 'air', on: true, mode: 'draw', gestures: GESTURE_DEFAULTS, device: 'cam2' });
   assert.equal(air.onState({ on: true, mode: 'draw' }), null);
   assert.deepEqual(air.state(), { on: true, mode: 'draw', mouseOk: false });
   assert.doesNotMatch(await air.run({ action: 'start', mode: '3d' }), /first time/, 'the model is there now');
@@ -196,7 +196,7 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   await air.run({ action: 'start', mode: 'draw' });
   sent.length = 0;
   await air.run({ action: 'add', shape: 'torus' });
-  assert.deepEqual(sent, [{ kind: 'air', on: true, mode: '3d', device: 'cam2' }, { kind: 'air_do', action: 'add', shape: 'torus' }], 'add starts 3D first when it is drawing');
+  assert.deepEqual(sent, [{ kind: 'air', on: true, mode: '3d', gestures: GESTURE_DEFAULTS, device: 'cam2' }, { kind: 'air_do', action: 'add', shape: 'torus' }], 'add starts 3D first when it is drawing');
   // The page's word: a failed start says why in plain words.
   assert.match(air.onState({ on: false, mode: 'draw', error: 'denied' }), /not allowed to use the camera/);
   assert.match(air.onState({ on: false, error: 'model' }), /hand model/);
@@ -299,7 +299,7 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   assert.match(side, /airHands: false/, 'off by default');
   assert.match(side, /const airOn = \(\) => !!config\.camera && !!config\.airHands;/, 'needs the camera on too');
   assert.match(side, /if \(!config\.camera && air\.state\(\)\.on\) air\.stop\(\);/, 'camera off stops it');
-  assert.match(read('../../src-tauri/src/main.rs'), /air::air_mouse, air::air_key\]/);
+  assert.match(read('../../src-tauri/src/main.rs'), /air::air_mouse, air::air_key, air::air_type]/);
   // Gesture shortcuts: the page answers prompts and hushes through host.js, and presses only the shell's fixed keys.
   const host = read('../../../jarvis/host.js');
   assert.match(host, /Jarvis\.answerPrompt = \(yes\) => \{ if \(!ask\?\.choices \|\| !ask\.id\) return false;/, 'only an Allow prompt on screen');

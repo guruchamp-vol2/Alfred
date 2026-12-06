@@ -2313,7 +2313,7 @@ fn main() {
         .manage(HighlightChord(Mutex::new(vec!["control".into(), "command".into()])))
         .manage(VoiceModel(Mutex::new(None)))
         .manage(PermGuide(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_scale, pick_folder, esc_watch, relaunch, focus_guide, guide_aside, drag_window, air::air_mouse, air::air_key])
+        .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_scale, pick_folder, esc_watch, relaunch, focus_guide, guide_aside, drag_window, air::air_mouse, air::air_key, air::air_type])
         .on_menu_event(|app, e| match e.id.as_ref() {
             "quit" => app.exit(0),
             "restart" => spawn_sidecar(app),

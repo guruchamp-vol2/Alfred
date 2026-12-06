@@ -2,7 +2,8 @@
 //! gives a spot in its own CSS px; this turns it into a screen position on the overlay's monitor and moves the
 //! pointer there. Windows only for now (SetCursorPos and mouse_event; Windows marks the clicks as injected, so the
 //! hands helper never takes them for the user's own). Elsewhere it says "not here", and the page goes back to drawing.
-//! Also a fixed list of keys (media, desktops, lock) for gesture shortcuts, the away watch and the phone link.
+//! Also a fixed list of keys (media, volume, scrolling, desktops, lock) for gesture shortcuts, the away watch and the
+//! phone link, and the air keyboard's one key at a time (air_type: a letter, digit or sign, space, backspace, enter).
 
 use tauri::WebviewWindow;
 
@@ -64,6 +65,11 @@ pub enum Key {
     DesktopLeft,
     DesktopRight,
     Lock,
+    VolumeUp,
+    VolumeDown,
+    Mute,
+    ScrollUp,
+    ScrollDown,
 }
 
 pub fn parse_key(k: &str) -> Result<Key, String> {
@@ -75,6 +81,11 @@ pub fn parse_key(k: &str) -> Result<Key, String> {
         "desktop_left" => Key::DesktopLeft,
         "desktop_right" => Key::DesktopRight,
         "lock" => Key::Lock,
+        "volume_up" => Key::VolumeUp,
+        "volume_down" => Key::VolumeDown,
+        "mute" => Key::Mute,
+        "scroll_up" => Key::ScrollUp,
+        "scroll_down" => Key::ScrollDown,
         other => return Err(format!("unknown key {other:?}")),
     })
 }
@@ -98,17 +109,104 @@ pub fn air_key(key: String) -> Result<(), String> {
     press(&key)
 }
 
+/// One press of the air keyboard: a single printable character, or one of the named keys.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Typed {
+    Char(char),
+    Backspace,
+    Enter,
+    Tab,
+}
+
+pub fn parse_typed(t: &str) -> Result<Typed, String> {
+    match t {
+        "backspace" => return Ok(Typed::Backspace),
+        "enter" => return Ok(Typed::Enter),
+        "tab" => return Ok(Typed::Tab),
+        "space" => return Ok(Typed::Char(' ')),
+        _ => {}
+    }
+    let mut it = t.chars();
+    match (it.next(), it.next()) {
+        (Some(c), None) if !c.is_control() => Ok(Typed::Char(c)),
+        _ => Err(format!("one key at a time, not {t:?}")),
+    }
+}
+
+/// The air keyboard: types one key into whatever has the keyboard focus, as a real key press would.
+#[tauri::command]
+pub fn air_type(key: String) -> Result<(), String> {
+    let typed = parse_typed(&key)?;
+    #[cfg(target_os = "windows")]
+    {
+        win::typed(typed)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = typed;
+        Err("the air keyboard is not here yet".into())
+    }
+}
+
 #[cfg(target_os = "windows")]
 mod win {
-    use super::{Button, Key};
+    use super::{Key, Typed};
 
     #[link(name = "user32")]
     extern "system" {
         fn keybd_event(vk: u8, scan: u8, flags: u32, extra: usize);
         fn LockWorkStation() -> i32;
+        fn mouse_event(flags: u32, dx: u32, dy: u32, data: u32, extra: usize);
+        fn SendInput(n: u32, inputs: *const Input, size: i32) -> u32;
     }
     const KEYUP: u32 = 0x0002;
     const EXTENDED: u32 = 0x0001;
+    const WHEEL: u32 = 0x0800;
+    const UNICODE: u32 = 0x0004;
+
+    // INPUT with its KEYBDINPUT, padded to the size of the union's biggest member (MOUSEINPUT) on 64-bit Windows.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct KeybdInput {
+        vk: u16,
+        scan: u16,
+        flags: u32,
+        time: u32,
+        extra: usize,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    pub struct Input {
+        kind: u32,
+        ki: KeybdInput,
+        pad: [u8; 8],
+    }
+
+    pub fn typed(t: Typed) -> Result<(), String> {
+        let tap = |vk: u8| unsafe {
+            keybd_event(vk, 0, 0, 0);
+            keybd_event(vk, 0, KEYUP, 0);
+        };
+        match t {
+            Typed::Backspace => tap(0x08),
+            Typed::Enter => tap(0x0D),
+            Typed::Tab => tap(0x09),
+            Typed::Char(c) => {
+                let mut units = [0u16; 2];
+                let mut inputs = Vec::new();
+                for &u in c.encode_utf16(&mut units).iter() {
+                    for flags in [UNICODE, UNICODE | KEYUP] {
+                        inputs.push(Input { kind: 1, ki: KeybdInput { vk: 0, scan: u, flags, time: 0, extra: 0 }, pad: [0; 8] });
+                    }
+                }
+                let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), std::mem::size_of::<Input>() as i32) };
+                if sent as usize != inputs.len() {
+                    return Err("Windows didn't take the key".into());
+                }
+            }
+        }
+        Ok(())
+    }
 
     pub fn press(key: Key) -> Result<(), String> {
         let tap = |keys: &[u8]| {
@@ -132,6 +230,12 @@ mod win {
                     return Err("couldn't lock the computer".into());
                 }
             }
+            Key::VolumeUp => tap(&[0xAF]),
+            Key::VolumeDown => tap(&[0xAE]),
+            Key::Mute => tap(&[0xAD]),
+            // One notch of the wheel (120), where the pointer is.
+            Key::ScrollUp => unsafe { mouse_event(WHEEL, 0, 0, 120, 0) },
+            Key::ScrollDown => unsafe { mouse_event(WHEEL, 0, 0, (-120i32) as u32, 0) },
         }
         Ok(())
     }
@@ -187,8 +291,26 @@ mod tests {
         assert_eq!(parse_key("playpause"), Ok(Key::PlayPause));
         assert_eq!(parse_key("desktop_right"), Ok(Key::DesktopRight));
         assert_eq!(parse_key("lock"), Ok(Key::Lock));
-        for bad in ["", "a", "alt+f4", "enter", "PLAYPAUSE"] {
+        assert_eq!(parse_key("volume_up"), Ok(Key::VolumeUp));
+        assert_eq!(parse_key("scroll_down"), Ok(Key::ScrollDown));
+        for bad in ["", "a", "alt+f4", "enter", "PLAYPAUSE", "volume"] {
             assert!(parse_key(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_air_keyboard_types_one_key() {
+        assert_eq!(parse_typed("a"), Ok(Typed::Char('a')));
+        assert_eq!(parse_typed("Q"), Ok(Typed::Char('Q')));
+        assert_eq!(parse_typed("é"), Ok(Typed::Char('é')));
+        assert_eq!(parse_typed("space"), Ok(Typed::Char(' ')));
+        assert_eq!(parse_typed("backspace"), Ok(Typed::Backspace));
+        assert_eq!(parse_typed("enter"), Ok(Typed::Enter));
+        for bad in ["", "ab", "hello", "alt+f4"] {
+            assert!(parse_typed(bad).is_err(), "{bad:?}");
+        }
+        for c in [7u8, 10, 13, 27] {
+            assert!(parse_typed(&char::from(c).to_string()).is_err(), "control {c}");
         }
     }
 

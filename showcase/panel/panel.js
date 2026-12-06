@@ -1114,9 +1114,11 @@
     telegram: 'In Telegram, message @BotFather, send /newbot, then paste the token it gives you.',
   };
   // Hand tracking (sidecar air.mjs): the setting, Start/Stop, and which mode. The air mouse is Windows only for now.
-  const AIR_NAME = { draw: 'air drawing', mouse: 'air mouse', '3d': '3D', gestures: 'gesture shortcuts' };
+  const AIR_NAME = { draw: 'air drawing', mouse: 'air mouse', '3d': '3D', gestures: 'gesture shortcuts', keys: 'air keyboard' };
+  const GESTURE_LABEL = { swipe_left: 'Swipe left', swipe_right: 'Swipe right', palm: 'Open palm', peace: 'Peace ✌', point_up: 'Point up ☝', rock: 'Rock 🤘', thumbs_up: 'Thumbs up', thumbs_down: 'Thumbs down' };
   function airRows(a) {
-    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D'], ...(a.mouseOk ? [['gestures', 'Gestures']] : [])];
+    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D'], ...(a.mouseOk ? [['gestures', 'Gestures'], ['keys', 'Keys']] : [])];
+    const g = a.gestures ?? {}, set = Object.entries(g).filter(([, v]) => v && v !== 'none');
     return [
       toggle('Hand tracking', 'Draw, move shapes and build 3D shapes with your hands in the air. Seen on this computer only.', !!a.enabled, () => act('airhands'), 'airhands'),
       a.enabled ? el('div', { className: 'setting' },
@@ -1128,7 +1130,10 @@
         [link('Save', () => act('airsave'), { k: 'airsave', aria: 'Save the drawing as a picture' }),
           link('Open folder', () => act('airdrawings'), { k: 'airdrawings', aria: 'Open the Jarvis drawings folder' })]) : null,
       a.enabled ? picks('Hands mode', modes, a.on ? a.mode : null, (x) => act(`airmode_${x}`), 'airmode',
-        { draw: 'Pinch to draw, fist to move, wave to erase.', mouse: 'Your finger moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.', gestures: 'Thumbs up allows, palm stops me, swipe switches desktops.' }) : null,
+        { draw: 'Pinch to draw, fist to move, wave to erase.', mouse: 'Your finger moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.', gestures: 'Palm stops me, swipe switches desktops, pinch and move for volume, fist and move to scroll.', keys: 'A keyboard on screen: point at a key and pinch to type.' }) : null,
+      a.enabled && a.mouseOk ? el('div', { className: 'setting' },
+        el('span', {}, 'Your gestures', el('small', { className: 'wrap', textContent: set.length ? set.map(([k, v]) => `${GESTURE_LABEL[k] ?? k}: ${String(v).replace(/_/g, ' ')}`).join(' · ') : 'None set. Ask me: "make the peace sign mute".' })),
+        link('Reset', () => act('airgesturesreset'), { k: 'airgesturesreset', aria: 'Put the gestures back to the defaults' })) : null,
     ];
   }
 
@@ -1140,6 +1145,9 @@
       w.on ? el('p', { className: 'sub', textContent: 'When you step away (1 minute)' }) : null,
       w.on ? picks('When you step away', away, w.awayAction, (x) => act(`awayaction_${x}`), 'awayaction',
         { none: 'Just notice.', pause: 'Pause what is playing, and play it again when you are back.', lock: 'Lock the computer.' }) : null,
+      w.on && w.guards ? el('p', { className: 'sub', textContent: 'When someone else looks at your screen' }) : null,
+      w.on && w.guards ? picks('Privacy guard', [['off', 'Nothing'], ['hide', 'Hide window'], ...(w.lockOk ? [['lock', 'Lock PC']] : [])], w.guard ?? 'off', (x) => act(`guard_${x}`), 'guard',
+        { off: 'Just you, or you don’t mind.', hide: 'Minimise the window in front, quietly.', lock: 'Lock the computer.' }) : null,
       w.on ? toggle('Posture nudges', 'A word when you have been slumped or leaning in for a few minutes.', w.posture, () => act('posture'), 'posture') : null,
       w.on ? el('p', { className: 'sub', textContent: 'Break reminders' }) : null,
       w.on ? picks('Break reminders', w.breaks.map((n) => [String(n), n ? `${n} min` : 'Off']), String(w.breakMin), (x) => act(`breakmin_${x}`), 'breakmin') : null,

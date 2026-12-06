@@ -572,11 +572,24 @@
   // One photo from the camera for look_through_camera (sidecar camera.mjs): open it, let it settle (webcams start dark
   // and adjust), keep one frame as a JPEG, and close it again straight away, so the camera light is on for a moment only.
   const CAMERA_ERRORS = { NotAllowedError: 'denied', SecurityError: 'denied', NotFoundError: 'none', OverconstrainedError: 'none', NotReadableError: 'busy', AbortError: 'busy' };
+  // A scan's clean-up: greys, then the darkest 2% to black and the lightest 10% (the paper) to white, with a gentle
+  // curve so ink stays dark. Done on this computer; the picture never goes anywhere but the sidecar.
+  function scanLook(cx, w, h) {
+    const img = cx.getImageData(0, 0, w, h), d = img.data, hist = new Uint32Array(256), n = w * h;
+    for (let i = 0; i < d.length; i += 4) { const g = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) | 0; d[i] = g; hist[g]++; }
+    const at = (q) => { let s = 0; for (let v = 0; v < 256; v++) { s += hist[v]; if (s >= n * q) return v; } return 255; };
+    const lo = at(0.02), hi = Math.max(lo + 16, at(0.9));
+    const lut = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++) lut[v] = 255 * Math.pow(Math.min(1, Math.max(0, (v - lo) / (hi - lo))), 1.35);
+    for (let i = 0; i < d.length; i += 4) { const g = lut[d[i]]; d[i] = d[i + 1] = d[i + 2] = g; }
+    cx.putImageData(img, 0, 0);
+  }
   async function snapCamera(m) {
     let stream = null;
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no camera support here'), { name: 'NotFoundError' });
-      const video = { width: { ideal: 1280 }, height: { ideal: 720 }, ...(m.device ? { deviceId: { exact: String(m.device) } } : {}) };
+      const big = m.scan ? 1920 : 1280; // a scan wants every pixel of the page
+      const video = { width: { ideal: big }, height: { ideal: Math.round(big * 0.5625) }, ...(m.device ? { deviceId: { exact: String(m.device) } } : {}) };
       stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
       const v = document.createElement('video');
       v.muted = true; v.playsInline = true; v.srcObject = stream;
@@ -584,11 +597,13 @@
       await new Promise((r) => setTimeout(r, 900));
       const w = v.videoWidth, h = v.videoHeight;
       if (!w || !h) throw new Error('the camera sent no picture');
-      const scale = Math.min(1, 1280 / Math.max(w, h));
+      const scale = Math.min(1, big / Math.max(w, h));
       const c = document.createElement('canvas');
       c.width = Math.round(w * scale); c.height = Math.round(h * scale);
-      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-      const data = c.toDataURL('image/jpeg', 0.82).split(',')[1] ?? '';
+      const cx = c.getContext('2d');
+      cx.drawImage(v, 0, 0, c.width, c.height);
+      if (m.scan) scanLook(cx, c.width, c.height);
+      const data = c.toDataURL('image/jpeg', m.scan ? 0.9 : 0.82).split(',')[1] ?? '';
       send({ type: 'camera_frame', id: m.id, ok: true, data, w: c.width, h: c.height });
     } catch (e) {
       send({ type: 'camera_frame', id: m.id, ok: false, error: CAMERA_ERRORS[e?.name] ?? 'other', message: String(e?.message ?? e).slice(0, 200) });

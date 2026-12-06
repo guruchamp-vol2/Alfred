@@ -17,7 +17,7 @@
   /** Which of index, middle, ring and pinky are straight: the tip is well beyond its middle joint, seen from the wrist. */
   const fingersUp = (lm) => TIPS.map((t, i) => d2(lm[t], lm[0]) > d2(lm[PIPS[i]], lm[0]) * 1.12);
   // Pinches close below ON and open above OFF, so one held near the edge doesn't flicker.
-  const PINCH_ON = 0.3, PINCH_OFF = 0.42;
+  const PINCH_ON = 0.34, PINCH_OFF = 0.48; // a little forgiving: a loose pinch still counts
 
   /** What one hand is doing, given what it was doing last frame (prev, for the pinch's two thresholds). */
   function pose(lm, prev = {}) {
@@ -31,8 +31,54 @@
     const pinch = !fist && (prev.pinch ? r1 < PINCH_OFF : r1 < PINCH_ON);
     // Thumb to middle finger, with the index finger straight: the air mouse's right click.
     const pinch2 = !fist && !pinch && up[0] && (prev.pinch2 ? r2 < PINCH_OFF : r2 < PINCH_ON);
-    return { pinch, pinch2, fist, thumbUp, thumbDown, open: n >= 4 && !pinch && r1 > 0.5, up: n, ratio: r1 };
+    // Shapes for custom gestures: peace (index and middle up), pointing up (index alone), rock (index and pinky).
+    // (A thumb resting on the curled middle finger is normal when pointing, so pinch2 doesn't stop point or rock.)
+    const free = !pinch && !fist && r1 > 0.45;
+    const peace = free && !pinch2 && up[0] && up[1] && !up[2] && !up[3];
+    const point = free && up[0] && !up[1] && !up[2] && !up[3] && lm[8].y < lm[5].y;
+    const rock = free && up[0] && !up[1] && !up[2] && up[3];
+    return { pinch, pinch2, fist, thumbUp, thumbDown, open: n >= 4 && !pinch && r1 > 0.5, up: n, ratio: r1, peace, point, rock };
   }
+  /** The held shape a custom gesture can be bound to, or null. */
+  const shapeOf = (p) => (p.thumbUp ? 'thumbs_up' : p.thumbDown ? 'thumbs_down' : p.peace ? 'peace' : p.point ? 'point_up' : p.rock ? 'rock' : p.open ? 'palm' : p.fist ? 'fist' : null);
+
+  // ---------------------------------------------------------------- a dial: steps while a hand moves up or down
+  /** push(y px or null when let go) → +n steps up, -n down, 0: one step each `step` px moved from where it began. */
+  function dialWatch({ step = 40 } = {}) {
+    let base = null;
+    return {
+      reset() { base = null; },
+      push(y) {
+        if (y == null) { base = null; return 0; }
+        if (base == null) { base = y; return 0; }
+        const n = Math.trunc((base - y) / step);
+        if (n) base -= n * step;
+        return n;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------- the air keyboard
+  // Rows of keys across the lower part of the screen; each key is [label, what it types].
+  const KEY_ROWS = [
+    '1234567890'.split(''), 'qwertyuiop'.split(''), 'asdfghjkl'.split('').concat(["'"]), 'zxcvbnm'.split('').concat([',', '.', '?']),
+  ];
+  const KEY_SPECIAL = [['⇧', 'shift', 1.5], ['space', 'space', 5], ['⌫', 'backspace', 1.5], ['↵', 'enter', 1.5]];
+  /** The keys' boxes for a screen of w×h px: [{ label, key, x, y, w, h }]. */
+  function keyboard(w, h, shift = false) {
+    const kw = Math.min(64, (w * 0.8) / 10), kh = Math.min(56, h * 0.07), gap = 6;
+    const top = h - (kh + gap) * 5 - 110, out = [];
+    KEY_ROWS.forEach((row, r) => {
+      const rw = row.length * (kw + gap) - gap, x0 = (w - rw) / 2;
+      row.forEach((c, i) => { const ch = shift ? c.toUpperCase() : c; out.push({ label: ch, key: ch, x: x0 + i * (kw + gap), y: top + r * (kh + gap), w: kw, h: kh }); });
+    });
+    const units = KEY_SPECIAL.reduce((n, k) => n + k[2], 0), rw = units * kw + (KEY_SPECIAL.length - 1) * gap;
+    let x = (w - rw) / 2;
+    for (const [label, key, u] of KEY_SPECIAL) { out.push({ label, key, x, y: top + 4 * (kh + gap), w: u * kw, h: kh }); x += u * kw + gap; }
+    return out;
+  }
+  /** The key under (x, y), or null. */
+  const keyAt = (keys, x, y) => keys.find((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h) ?? null;
   /** Where the hand points: between thumb and index tips, so it doesn't jump when they pinch together. */
   const tipPoint = (lm) => ({ x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 });
   const palm = (lm) => ({ x: (lm[0].x + lm[5].x + lm[17].x) / 3, y: (lm[0].y + lm[5].y + lm[17].y) / 3 });
@@ -104,14 +150,26 @@
   }
   /** held(key, on, t, ms) → true once when `on` has stayed true for ms: a pose held, not passed through. */
   function holdWatch() {
-    const since = new Map(), fired = new Set();
-    return (key, on, t, ms) => {
+    const since = new Map(), fired = new Set(), need = new Map();
+    const held = (key, on, t, ms) => {
       if (!on) { since.delete(key); fired.delete(key); return false; }
       if (!since.has(key)) since.set(key, t);
+      need.set(key, ms);
       if (fired.has(key) || t - since.get(key) < ms) return false;
       fired.add(key);
       return true;
     };
+    /** How far along the longest hold in progress is (0..1) and its key, for the ring drawn by the hand. */
+    held.progress = (t) => {
+      let best = null;
+      for (const [k, t0] of since) {
+        if (fired.has(k) || !need.get(k)) continue;
+        const u = Math.min(1, (t - t0) / need.get(k));
+        if (u > 0.08 && (!best || u > best.u)) best = { key: k, u };
+      }
+      return best;
+    };
+    return held;
   }
 
   // ---------------------------------------------------------------- shapes
@@ -318,8 +376,26 @@
     return best;
   }
 
+  /** Faces big enough to be someone looking at the screen (not a picture on the wall behind). */
+  function faceCount(detections, w, minW = 0.07) {
+    return (detections ?? []).filter((d) => d.boundingBox && w && d.boundingBox.width / w >= minW && (d.categories?.[0]?.score ?? 1) >= 0.6).length;
+  }
+  /** Someone else looking too: two or more faces for `ms`, then quiet for `rest`. push(t, n) → true once. */
+  function onlookerWatch({ ms = 3000, rest = 60_000 } = {}) {
+    let since = null, quiet = 0;
+    return {
+      push(t, n) {
+        if (n < 2) { since = null; return false; }
+        if (since == null) since = t;
+        if (t - since >= ms && t >= quiet) { quiet = t + rest; since = null; return true; }
+        return false;
+      },
+    };
+  }
+
   R.airGesture = {
-    presenceWatch, mainFace,
+    onlookerWatch,
+    presenceWatch, mainFace, faceCount, shapeOf, dialWatch, keyboard, keyAt,
     PINCH_ON, PINCH_OFF, handSize, pinchRatio, fingersUp, pose, tipPoint, palm, toScreen, oneEuro, waveWatch, swipeWatch, holdWatch,
     pathLen, bbox, simplify, corners, tidy, smooth, closed, centre, hit, transform, describe,
     SOLIDS, SOLID_NAMES, solidFor, project,

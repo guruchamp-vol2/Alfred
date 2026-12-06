@@ -49,8 +49,9 @@ import { LIVE_IDLE, LIVE_WAIT, liveLine, saysGoodbye, wantsLive } from './liveco
 import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
 import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { createCamera, createSightings } from './camera.mjs';
-import { createAir, saveDrawing } from './air.mjs';
-import { AWAY_ACTIONS, BREAK_MINUTES, createPresence, presenceSettings } from './presence.mjs';
+import { GESTURES, GESTURE_ACTIONS, GESTURE_DEFAULTS, createAir, gestureMap, saveDrawing } from './air.mjs';
+import { saveScan } from './scan.mjs';
+import { AWAY_ACTIONS, BREAK_MINUTES, GUARD_ACTIONS, createPresence, presenceSettings } from './presence.mjs';
 import { media } from './media.mjs';
 import { PIN_RE, pinHash } from './phone.mjs';
 import { SAMPLE_MS, createScreenTime, createTriggers } from './habits.mjs';
@@ -83,7 +84,7 @@ import { createMcp, createMcpTools } from './mcp.mjs';
 import { createLiveBrain } from './livebrain.mjs';
 import { guardTools } from './loopguard.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
-import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, downloadsDir, picturesDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
+import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, documentsDir, downloadsDir, picturesDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { lookLine, lookSeen } from './looknote.mjs';
 import { leanTools } from './lean.mjs';
@@ -730,21 +731,39 @@ const userName = (() => {
 // Live call, she says them after draw answers, and draw's overlay messages wait in the call for her voice (livecall.mjs).
 let turnVoice = null;
 // One photo at a time, taken by the overlay page when look_through_camera asks (camera.mjs).
-const camera = createCamera({ request: (id, device) => ui({ kind: 'camera_snap', id, ...(device ? { device } : {}) }), device: () => config.cameraDevice ?? null });
+const camera = createCamera({ request: (id, device, opts = {}) => ui({ kind: 'camera_snap', id, ...(device ? { device } : {}), ...(opts.scan ? { scan: true } : {}) }), device: () => config.cameraDevice ?? null });
+const SCANS = path.join(documentsDir(HOME), 'Jarvis scans');
+const SCREENSHOTS = path.join(picturesDir(HOME), 'Jarvis screenshots');
 // Camera memory: where things were found, as words (never pictures), in ~/Jarvis/Data/sightings.json.
 const SIGHTINGS = path.join(DATA_DIR, 'sightings.json');
 const sightings = createSightings({ io: { read: () => fs.readFile(SIGHTINGS, 'utf8'), write: (t) => fs.writeFile(SIGHTINGS, t) } });
 // Hand tracking: drawing, moving shapes, the air mouse and 3D with the hands in the air, worked out by the overlay page.
 // Saved drawings go to <Pictures>/Jarvis drawings (the real Pictures folder, wherever OneDrive moved it).
 const DRAWINGS = path.join(picturesDir(HOME), 'Jarvis drawings');
-const air = createAir({ ui: (m) => ui(m), device: () => config.cameraDevice ?? null, save: (png, { notes } = {}) => {
+const air = createAir({ ui: (m) => ui(m), device: () => config.cameraDevice ?? null, gestures: () => config.gestures, save: (png, { notes } = {}) => {
   // Into their notes: <second brain>/Drawings, only when a notes folder is set up.
   if (notes && !brainDir()) throw new Error('There is no notes folder set up (Second brain in the panel). Offer to save it to Pictures instead.');
   return saveDrawing(png, { dir: notes ? path.join(brainDir(), 'Drawings') : DRAWINGS, home: HOME, readOnly: rawDirs() });
 } });
 const airOn = () => !!config.camera && !!config.airHands;
+function setGesture(g, a) {
+  if (!GESTURES.includes(g) || !GESTURE_ACTIONS.includes(a)) return;
+  config.gestures = { ...gestureMap(config.gestures), [g]: a }; saveConfig(); air.gesturesChanged(); panel();
+}
+// A custom gesture whose action is done here rather than by the page's keys.
+async function gestureAction(action) {
+  if (action === 'show_list') return showList({ seconds: 20 });
+  if (action === 'screenshot') {
+    const shot = await tools.find((t) => t.name === 'take_screenshot').execute({ target: 'screen' }, {});
+    const img = shot?.content?.find?.((c) => c.type === 'image');
+    if (!img) throw new Error('the screen capture failed');
+    const f = await saveUnique(SCREENSHOTS, `Screenshot ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.jpg`, Buffer.from(img.data, 'base64'), { home: HOME, readOnly: rawDirs() });
+    logLine('gesture_screenshot', { ok: true });
+    return f;
+  }
+}
 // Watching while they work: away, back, posture and break nudges, from a face the overlay sees on this computer.
-const presence = createPresence({ ui: (m) => ui(m), say: (t, mood) => say(t, mood), press: (k) => press(k), media: (v) => media(v), settings: () => presenceSettings(config), device: () => config.cameraDevice ?? null, log: (kind, data) => logLine(kind, data) });
+const presence = createPresence({ ui: (m) => ui(m), say: (t, mood) => say(t, mood), press: (k) => press(k), media: (v) => media(v), settings: () => presenceSettings(config), hide: () => minimizeFront(), device: () => config.cameraDevice ?? null, log: (kind, data) => logLine(kind, data) });
 const watchOn = () => !!config.camera && !!config.watch;
 // Mic boost: dB the voice helper multiplies the mic by (Windows, Linux), for a quiet laptop mic.
 // (Hoisted: voiceConfig can run before this line does.)
@@ -770,8 +789,8 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   jobs: { changed: () => { scheduleJobs(); panel(); }, run: (id) => runJob(getJob(id), { now: true }) },
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
-  camera: { on: () => !!config.camera, shot: () => camera.shot(), memory: () => !!config.camera && !!config.cameraMemory, sightings },
-  air: { on: airOn, run: (a) => air.run(a) },
+  camera: { on: () => !!config.camera, shot: (o) => camera.shot(o), memory: () => !!config.camera && !!config.cameraMemory, sightings, saveScan: (jpeg, w, h) => saveScan(jpeg, { dir: SCANS, home: HOME, w, h, readOnly: rawDirs() }) },
+  air: { on: airOn, run: (a) => air.run(a), pose: () => air.pose(), gestures: { get: () => gestureMap(config.gestures), set: (g, a) => setGesture(g, a), reset: () => { config.gestures = { ...GESTURE_DEFAULTS }; saveConfig(); air.gesturesChanged(); panel(); } } },
   phone: { sendFile: (p, c) => phone.sendFile(p, c), alert: (k, v) => alerts.add(k, v), notify: (t) => phone.notify(t) },
   desk: { health: () => deskKit.health(), screenTime: { on: () => deskKit.screenTime.on(), report: (r) => deskKit.screenTime.report(r) }, triggers: { add: (t) => deskKit.triggers.add(t), list: () => deskKit.triggers.list(), cancel: (id) => deskKit.triggers.cancel(id) }, clip: { on: () => deskKit.clip.on(), list: (q, n) => deskKit.clip.list(q, n), copy: (t) => deskKit.clip.copy(t) }, tidy: { downloads: () => deskKit.tidy.downloads(), plan: (d) => deskKit.tidy.plan(d), text: (m) => deskKit.tidy.text(m), apply: (d, m) => deskKit.tidy.apply(d, m), undo: (d) => deskKit.tidy.undo(d) } },
   // web_search's side search runs on the chat's own Anthropic sign-in; other providers use the keyless engines.
@@ -2796,7 +2815,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state() }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures) }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -3182,6 +3201,10 @@ async function onMenu(id, via) {
     config.watch = !config.watch; saveConfig(); menu();
     if (watchOn()) { presence.start(); say("I'll keep an eye out while you work: just a face check twice a second, seen on this computer only. The camera light stays on.", 'happy'); }
     else { presence.stop(); say("Stopped watching. The camera's off.", 'happy'); }
+  } else if (id.startsWith('guard_') && GUARD_ACTIONS.includes(id.slice(6))) {
+    config.privacyGuard = id.slice(6); saveConfig(); menu(); if (watchOn()) presence.start();
+  } else if (id === 'airgesturesreset') {
+    config.gestures = { ...GESTURE_DEFAULTS }; saveConfig(); air.gesturesChanged(); menu();
   } else if (id.startsWith('awayaction_') && AWAY_ACTIONS.includes(id.slice(11))) {
     config.awayAction = id.slice(11); saveConfig(); menu();
   } else if (id === 'posture') {
@@ -3200,7 +3223,7 @@ async function onMenu(id, via) {
     if (air.state().on) air.stop(); else if (airOn()) air.start('draw');
   } else if (id.startsWith('airmode_') && airOn()) {
     const m = id.slice(8);
-    if (m === 'mouse' && !air.state().mouseOk) say('The air mouse works on Windows only for now.', 'concerned');
+    if ((m === 'mouse' || m === 'keys') && !air.state().mouseOk) say(`The air ${m === 'keys' ? 'keyboard' : 'mouse'} works on Windows only for now.`, 'concerned');
     else air.start(m);
   } else if (id === 'phone') {
     config.phone = !config.phone; saveConfig(); menu();
@@ -3633,6 +3656,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'camera_frame') camera.frame(m);
   else if (m.type === 'air_state') { const why = air.onState(m); if (why) say(why, 'concerned'); panel(); }
   else if (m.type === 'air_shapes') air.onShapes(m);
+  else if (m.type === 'air_gesture' && airOn() && GESTURE_ACTIONS.includes(m.action)) gestureAction(m.action).catch((e) => logLine('gesture_error', { action: m.action, error: String(e?.message ?? e) }));
   else if (m.type === 'audio_wav') audioWaits.get(m.id)?.(m);
   else if (m.type === 'health_page') pageWaits.get(m.id)?.(m);
   else if (m.type === 'presence' && m.event === 'back') { triggers.back().catch(() => {}); presence.event(m).catch((e) => console.error('presence', e)); }

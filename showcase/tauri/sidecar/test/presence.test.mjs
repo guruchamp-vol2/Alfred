@@ -93,9 +93,9 @@ assert.equal(G.mainFace([{}], 320, 240), null);
 // ---------------------------------------------------------------- what the sidecar does
 assert.deepEqual([...AWAY_ACTIONS], ['none', 'pause', 'lock']);
 assert.deepEqual([...BREAK_MINUTES], [0, 30, 60, 90, 120]);
-assert.deepEqual(presenceSettings({}), { awayAction: 'pause', posture: true, breakMin: 60 });
-assert.deepEqual(presenceSettings({ awayAction: 'lock', posture: false, breakMin: 0 }), { awayAction: 'lock', posture: false, breakMin: 0 });
-assert.deepEqual(presenceSettings({ awayAction: 'rm -rf', breakMin: 7 }), { awayAction: 'pause', posture: true, breakMin: 60 }, 'junk falls back');
+assert.deepEqual(presenceSettings({}), { awayAction: 'pause', posture: true, breakMin: 60, guard: 'off' });
+assert.deepEqual(presenceSettings({ awayAction: 'lock', posture: false, breakMin: 0 }), { awayAction: 'lock', posture: false, breakMin: 0, guard: 'off' });
+assert.deepEqual(presenceSettings({ awayAction: 'rm -rf', breakMin: 7 }), { awayAction: 'pause', posture: true, breakMin: 60, guard: 'off' }, 'junk falls back');
 
 function setup(cfg = {}, { playing = true } = {}) {
   const ui = [], said = [], pressed = [], verbs = [];
@@ -110,7 +110,7 @@ function setup(cfg = {}, { playing = true } = {}) {
 {
   const s = setup();
   s.p.start();
-  assert.deepEqual(s.ui.pop(), { kind: 'presence', on: true, posture: true, breakMin: 60, awayMin: 1, device: 'cam1' });
+  assert.deepEqual(s.ui.pop(), { kind: 'presence', on: true, posture: true, breakMin: 60, awayMin: 1, guard: false, device: 'cam1' });
   assert.equal(s.p.on, true);
   // Away pauses the music, back plays it again (only what Jarvis paused).
   assert.equal(await s.p.event({ event: 'away' }), 'paused');

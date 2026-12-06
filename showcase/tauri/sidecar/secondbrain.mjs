@@ -263,7 +263,7 @@ const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explo
  *  moves them), %USERPROFILE% being `home`. Linux: XDG_DESKTOP_DIR / XDG_PICTURES_DIR (the environment, then
  *  user-dirs.dirs; localised, like ~/Schreibtisch), $HOME being `home`. macOS, or nothing usable: ~/Desktop, ~/Pictures. */
 const pathOf = (platform = process.platform) => (platform === 'win32' ? path.win32 : path.posix);
-const USER_DIRS = { desktop: { reg: 'Desktop', xdg: 'XDG_DESKTOP_DIR', plain: 'Desktop' }, pictures: { reg: 'My Pictures', xdg: 'XDG_PICTURES_DIR', plain: 'Pictures' }, downloads: { reg: '{374DE290-123F-4565-9164-39C4925E467B}', xdg: 'XDG_DOWNLOAD_DIR', plain: 'Downloads' } };
+const USER_DIRS = { desktop: { reg: 'Desktop', xdg: 'XDG_DESKTOP_DIR', plain: 'Desktop' }, pictures: { reg: 'My Pictures', xdg: 'XDG_PICTURES_DIR', plain: 'Pictures' }, downloads: { reg: '{374DE290-123F-4565-9164-39C4925E467B}', xdg: 'XDG_DOWNLOAD_DIR', plain: 'Downloads' }, documents: { reg: 'Personal', xdg: 'XDG_DOCUMENTS_DIR', plain: 'Documents' } };
 const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function userDir(which, home, { platform = process.platform, env = process.env, run = runText, read = (f) => readFileSync(f, 'utf8') } = {}) {
   const k = USER_DIRS[which], p = pathOf(platform), plain = p.join(home, k.plain);
@@ -284,6 +284,7 @@ function userDir(which, home, { platform = process.platform, env = process.env, 
 export const desktopDir = (home, opts) => userDir('desktop', home, opts);
 export const picturesDir = (home, opts) => userDir('pictures', home, opts);
 export const downloadsDir = (home, opts) => userDir('downloads', home, opts);
+export const documentsDir = (home, opts) => userDir('documents', home, opts);
 /** Where the setup guide's default one goes: <Desktop>/<name> (desktopDir, brainName). */
 export const desktopBrainDir = (home, name = 'Second Brain', opts) => pathOf(opts?.platform).join(desktopDir(home, opts), name);
 /** Makes (or fills in) <Desktop>/<name>: when it's already there, the locations found in it by name are kept

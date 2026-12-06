@@ -7,8 +7,10 @@ import { cameraError } from './camera.mjs';
 import { airError } from './air.mjs';
 
 export const AWAY_ACTIONS = ['none', 'pause', 'lock'];
+// The privacy guard: when a second face looks at the screen for a few seconds, put the window in front away or lock.
+export const GUARD_ACTIONS = ['off', 'hide', 'lock'];
 export const BREAK_MINUTES = [0, 30, 60, 90, 120];
-export const PRESENCE_DEFAULTS = { awayAction: 'pause', posture: true, breakMin: 60 };
+export const PRESENCE_DEFAULTS = { awayAction: 'pause', posture: true, breakMin: 60, guard: 'off' };
 
 /** The settings, cleaned: what to do when they leave, posture nudges on or off, break reminders every N minutes. */
 export function presenceSettings(config = {}) {
@@ -16,6 +18,7 @@ export function presenceSettings(config = {}) {
     awayAction: AWAY_ACTIONS.includes(config.awayAction) ? config.awayAction : PRESENCE_DEFAULTS.awayAction,
     posture: config.posture !== false,
     breakMin: BREAK_MINUTES.includes(config.breakMin) ? config.breakMin : PRESENCE_DEFAULTS.breakMin,
+    guard: GUARD_ACTIONS.includes(config.privacyGuard) ? config.privacyGuard : PRESENCE_DEFAULTS.guard,
   };
 }
 
@@ -23,14 +26,14 @@ export function presenceSettings(config = {}) {
  * ui: to the overlay. say(text, mood): Jarvis speaks. press(key): a key from the shell's list ('lock').
  * media(verb): media.mjs. settings(): presenceSettings(config). device(): the chosen camera.
  */
-export function createPresence({ ui, say, press, media, settings, device = () => null, log = () => {} }) {
+export function createPresence({ ui, say, press, media, settings, hide = async () => ({ ok: false }), notify = () => {}, device = () => null, log = () => {} }) {
   let on = false, paused = false;
   return {
     get on() { return on; },
     start() {
       const s = settings(), dev = device();
       on = true;
-      ui({ kind: 'presence', on: true, posture: s.posture, breakMin: s.breakMin, awayMin: 1, ...(dev ? { device: dev } : {}) });
+      ui({ kind: 'presence', on: true, posture: s.posture, breakMin: s.breakMin, awayMin: 1, guard: s.guard !== 'off', ...(dev ? { device: dev } : {}) });
     },
     stop() { if (on) ui({ kind: 'presence', on: false }); on = false; paused = false; },
     /** One event from the page. Returns what was done, for the log and the tests. */
@@ -48,6 +51,12 @@ export function createPresence({ ui, say, press, media, settings, device = () =>
           if (paused) { paused = false; resumed = (await media('play')) === 'played'; }
           if (long || resumed) say(resumed ? 'Welcome back. Playing your music again.' : 'Welcome back.', 'happy');
           return resumed ? 'resumed' : long ? 'greeted' : 'quiet';
+        }
+        case 'onlooker': {
+          // Quiet on purpose: nothing said out loud with someone else there.
+          if (s.guard === 'lock') { const r = await press('lock'); log('presence_onlooker', { action: 'lock', ok: !!r?.ok }); return 'locked'; }
+          if (s.guard === 'hide') { const r = await hide(); notify('Someone else was looking at your screen, so I put the window in front away.'); log('presence_onlooker', { action: 'hide', ok: !!r?.ok }); return 'hidden'; }
+          return 'off';
         }
         case 'slouch':
           if (!s.posture) return 'off';

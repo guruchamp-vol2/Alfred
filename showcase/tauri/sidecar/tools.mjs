@@ -12,7 +12,7 @@ import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, sho
 import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, riskyKind } from './safety.mjs';
 import { CAMERA_OFF, CAMERA_PURPOSES, MEMORY_OFF, ago, cameraNote } from './camera.mjs';
 import { TRIGGER_KINDS } from './habits.mjs';
-import { AIR_ACTIONS, AIR_COLORS, AIR_MODES, AIR_OFF, AIR_SOLIDS, AIR_WIDTHS } from './air.mjs';
+import { AIR_ACTIONS, AIR_COLORS, AIR_MODES, AIR_OFF, AIR_SOLIDS, AIR_WIDTHS, GESTURES, GESTURE_ACTIONS, GESTURE_WORDS, gestureText } from './air.mjs';
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson, wholeLines } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
@@ -1153,17 +1153,24 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'look_through_camera',
-      description: "Take one photo with the computer's camera (the desk or room in front of the screen) and look at it. For things in the real world, not on screen. purpose: find (where something is: \"where are my keys?\"), what (what something they hold up is: \"what is this?\"), read (read out a letter, receipt, label or page they hold up), save (put a whiteboard or handwritten page into their notes). find: the thing, in a few words.",
+      description: "Take one photo with the computer's camera (the desk or room in front of the screen) and look at it. For things in the real world, not on screen. purpose: find (where something is: \"where are my keys?\"), what (what something they hold up is: \"what is this?\"), read (read out a letter, receipt, label or page they hold up), save (put a whiteboard or handwritten page into their notes), scan (\"scan this page\": a cleaned-up copy saved as a PDF in Documents, Jarvis scans; needs file edits on). find: the thing, in a few words.",
       parameters: z.object({ purpose: z.enum(CAMERA_PURPOSES).optional(), find: z.string().max(80).optional() }),
       execute: async ({ purpose, find }) => {
         if (!camera?.on?.()) return CAMERA_OFF;
         const memory = !!camera.memory?.() && !!camera.sightings;
         const seen = memory && find && (purpose ?? 'find') === 'find' ? await camera.sightings.last(find).catch(() => null) : null;
-        const shot = await camera.shot();
-        const title = find ? String(find).slice(0, 40) : purpose === 'read' || purpose === 'save' ? 'From your camera' : 'Your desk';
+        const scan = purpose === 'scan';
+        if (scan && !allowActions()) throw new Error(actionsOff);
+        const shot = await camera.shot(scan ? { scan: true } : {});
+        let scanned = '';
+        if (scan) {
+          if (!camera.saveScan) return 'Scanning is not available here.';
+          scanned = await camera.saveScan(Buffer.from(shot.data, 'base64'), shot.w, shot.h);
+        }
+        const title = find ? String(find).slice(0, 40) : scan ? 'Scan' : purpose === 'read' || purpose === 'save' ? 'From your camera' : 'Your desk';
         const url = photos.add({ src: `data:${shot.mediaType};base64,${shot.data}`, title, credit: 'Camera' });
         return { content: [
-          { type: 'text', text: cameraNote({ purpose, find, url, w: shot.w, h: shot.h, seen, memory }) },
+          { type: 'text', text: cameraNote({ purpose, find, url, w: shot.w, h: shot.h, seen, memory, scanned }) },
           { type: 'image', mediaType: shot.mediaType, data: shot.data },
         ] };
       },
@@ -1182,9 +1189,24 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'hand_tracking',
-      description: 'Hand tracking: the user draws, moves shapes, steers the mouse or builds 3D shapes with their hands in the air, seen by the camera (worked out on this computer; no picture leaves it). action: start (mode draw | mouse | 3d | gestures: thumbs up/down answers Allow prompts, palm stops you or pauses music, swipe switches desktops; also switches mode while it runs), stop, tidy ("clean it up": sketches into neat lines, circles, rectangles, triangles), clear, undo, make3d (turn the drawn shapes into 3D solids), add (a 3D solid, shape: cube | pyramid | sphere | cylinder | cone | torus), describe (what they have drawn, as kinds and boxes in screen points: to answer about it or redraw it neatly with draw), save (keep the drawing as a PNG picture in their Pictures folder, Jarvis drawings; works just after it stops too; always a new file; to notes: into their notes folder instead, then you may write a note that links it), style (pen colour and/or width for what they draw next; to last or all recolours what is drawn: "make it red" is to last), label (text: words placed under the newest shape). Turning a sketch into a diagram: describe it, then draw a neat version with draw.',
+      description: 'Hand tracking: the user draws, moves shapes, steers the mouse or builds 3D shapes with their hands in the air, seen by the camera (worked out on this computer; no picture leaves it). action: start (mode draw | mouse | 3d | gestures: thumbs up/down answers Allow prompts, palm stops you or pauses music, swipe switches desktops, pinch and move up/down for volume, fist and move to scroll, custom gestures set with gesture_shortcuts | keys: an air keyboard, point at a key and pinch to type it into the app in front; also switches mode while it runs), stop, tidy ("clean it up": sketches into neat lines, circles, rectangles, triangles), clear, undo, make3d (turn the drawn shapes into 3D solids), add (a 3D solid, shape: cube | pyramid | sphere | cylinder | cone | torus), describe (what they have drawn, as kinds and boxes in screen points: to answer about it or redraw it neatly with draw), look (the drawing itself as a picture you see: for "turn my sketch into a diagram" (then draw a neat version with draw) and for guessing what they drew; works just after it stops too), save (keep the drawing as a PNG picture in their Pictures folder, Jarvis drawings; works just after it stops too; always a new file; to notes: into their notes folder instead, then you may write a note that links it), style (pen colour and/or width for what they draw next; to last or all recolours what is drawn: "make it red" is to last), label (text: words placed under the newest shape). Turning a sketch into a diagram: look at it, then draw a neat version with draw.',
       parameters: z.object({ action: z.enum(AIR_ACTIONS), mode: z.enum(AIR_MODES).optional(), shape: z.enum(AIR_SOLIDS).optional(), color: z.enum(AIR_COLORS).optional(), width: z.enum(AIR_WIDTHS).optional(), text: z.string().max(80).optional(), to: z.enum(['new', 'last', 'all', 'notes']).optional() }),
       execute: async (args) => (air?.on?.() ? air.run(args) : AIR_OFF),
+    },
+    {
+      name: 'gesture_shortcuts',
+      description: `What each hand gesture does in Gestures mode of hand tracking, and changing it ("make the peace sign mute", "rock sign takes a screenshot"). action list, set (gesture + does) or reset (all back to the defaults). Gestures: ${GESTURES.map((g) => `${g} (${GESTURE_WORDS[g]})`).join(', ')}. Actions: ${GESTURE_ACTIONS.join(', ')} (stop_or_pause: stop you talking, else play/pause music; screenshot: saved in Pictures, Jarvis screenshots; show_list: their list on screen). Thumbs up and down still answer an Allow prompt first when one is showing.`,
+      parameters: z.object({ action: z.enum(['list', 'set', 'reset']), gesture: z.enum(GESTURES).optional(), does: z.enum(GESTURE_ACTIONS).optional() }),
+      execute: async ({ action, gesture, does }) => {
+        if (!air?.gestures) return 'Gesture shortcuts are not available here.';
+        if (action === 'reset') { air.gestures.reset(); return `Back to the defaults:\n${gestureText(air.gestures.get())}`; }
+        if (action === 'set') {
+          if (!gesture || !does) return 'Say which gesture and what it should do.';
+          air.gestures.set(gesture, does);
+          return `Done: ${GESTURE_WORDS[gesture]} now does ${does.replace(/_/g, ' ')} (in Gestures mode of hand tracking).${air.on?.() ? '' : ' Hand tracking is off: they turn it on on the General page.'}`;
+        }
+        return gestureText(air.gestures.get());
+      },
     },
     {
       name: 'send_to_phone',

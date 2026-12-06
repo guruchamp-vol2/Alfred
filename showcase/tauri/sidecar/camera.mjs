@@ -27,12 +27,12 @@ export function createCamera({ request, device = () => null, timeoutMs = CAMERA_
   const pending = new Map();
   let n = 0;
   return {
-    shot() {
+    shot(opts = {}) {
       const id = `cam${++n}`;
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => { pending.delete(id); reject(new Error(cameraError('timeout'))); }, timeoutMs);
         pending.set(id, { resolve, reject, timer });
-        try { request(id, device() || null); } catch (e) { clearTimeout(timer); pending.delete(id); reject(e); }
+        try { request(id, device() || null, opts); } catch (e) { clearTimeout(timer); pending.delete(id); reject(e); }
       });
     },
     /** The page's answer; anything that isn't an open request is ignored. */
@@ -51,11 +51,11 @@ export function createCamera({ request, device = () => null, timeoutMs = CAMERA_
 
 // Why the photo is taken: find a thing, say what something is (held up to the camera), read what's written on
 // something, or save it into their notes (a whiteboard, a handwritten page).
-export const CAMERA_PURPOSES = ['find', 'what', 'read', 'save'];
+export const CAMERA_PURPOSES = ['find', 'what', 'read', 'save', 'scan'];
 
 /** What the model is told with the photo. url: the photo mark's url for this picture (createPhotos().add).
  *  seen: the last time camera memory saw this thing ({ where, at }), now: the clock, memory: camera memory is on. */
-export function cameraNote({ purpose, find, url, w, h, seen = null, now = Date.now(), memory = false }) {
+export function cameraNote({ purpose, find, url, w, h, seen = null, now = Date.now(), memory = false, scanned = '' }) {
   const p = CAMERA_PURPOSES.includes(purpose) ? purpose : find ? 'find' : 'what';
   const size = w && h ? ` (${w}×${h})` : '';
   const thing = find ? String(find).slice(0, 80) : '';
@@ -66,6 +66,11 @@ export function cameraNote({ purpose, find, url, w, h, seen = null, now = Date.n
       + 'Something held up to the camera is the thing they mean: usually the nearest, in the middle. Say what it is in a sentence or two, with what matters about it (what it does, a model or brand you can read on it), and answer their question. '
       + `If they'd want to see which part you mean, ${mark}. `
       + "If it's blurry, too dark or cut off, say so and ask them to hold it closer and steadier; never guess at what you can't make out.";
+  }
+  if (p === 'scan') {
+    return `A scan of the page held up to the camera${size}, cleaned up (greys, paper whitened)${scanned ? `, saved as a PDF: ${scanned}` : ''}. `
+      + 'Tell them where it was saved, then read the title or first line so they know it caught the right page. If the page is cut off, blurry or at a slant, say so and offer to scan again (hold it flat, fill the picture). '
+      + "Read the rest only if they ask; mark any word you can't make out as [unclear], never guess.";
   }
   if (p === 'read' || p === 'save') {
     const head = `What the camera sees right now${size}.${thing ? ` It's: ${thing}.` : ''} `

@@ -5,7 +5,8 @@
 // MediaPipe's usage metrics to Google are refused (the fetch guard below).
 // The sidecar (air.mjs) starts and stops it, needs "Use the camera" and "Hand tracking" on, and asks for actions:
 //   ui({kind:'air', on, mode?, device?})              → start (or switch mode) / stop
-//   ui({kind:'air_do', action, shape?, id?})          → tidy | clear | undo | make3d | add | describe | save
+//   ui({kind:'air_do', action, shape?, id?})          → tidy | clear | undo | make3d | add | describe | save | pose
+//   ui({kind:'air_gestures', map})                    → what each held gesture does (custom gestures)
 //   {type:'air_state', on, mode, error?, message?}    ← started, stopped, or why it couldn't
 //   {type:'air_shapes', id, shapes, png?, w?, h?}     ← describe's and save's answer (kinds and boxes in global
 //                                                       points; save adds the drawing as a base64 PNG)
@@ -22,7 +23,13 @@
     sha256: 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1', size: 7819105,
   };
   const VENDOR = new URL('jarvis/vendor/mediapipe/', document.baseURI).href;
-  const MODES = ['draw', 'mouse', '3d', 'gestures'];
+  const MODES = ['draw', 'mouse', '3d', 'gestures', 'keys'];
+  // Custom gestures: a held shape or a swipe → an action. The sidecar sends the user's own; these are the defaults.
+  const GESTURE_DEFAULTS = { swipe_left: 'desktop_left', swipe_right: 'desktop_right', palm: 'stop_or_pause', peace: 'none', point_up: 'none', rock: 'none', thumbs_up: 'none', thumbs_down: 'none' };
+  const KEY_ACTIONS = ['playpause', 'next', 'prev', 'volume_up', 'volume_down', 'mute', 'desktop_left', 'desktop_right', 'lock'];
+  const ACTION_WORDS = { playpause: 'Play / pause', next: 'Next track ⏭', prev: '⏮ Previous track', volume_up: 'Volume up 🔊', volume_down: 'Volume down 🔉', mute: 'Mute 🔇', desktop_left: '← Previous desktop', desktop_right: 'Next desktop →', lock: 'Locking 🔒' };
+  let gmap = { ...GESTURE_DEFAULTS };
+  const SHAPE_ICONS = { pinch: '🤏 pinch', fist: '✊ fist', palm: '✋ open hand', peace: '✌️ peace', point_up: '☝️ point', rock: '🤘 rock', thumbs_up: '👍', thumbs_down: '👎' };
   const IDLE_MS = 120_000; // no hand in view this long: it stops by itself
   const BYE_MS = 1500; // both open hands held still this long: stop
   const ACC = '#78ffe2', HOT = '#e6fffa', EDGE = 'rgba(3,39,34,0.6)', MONO = '"Martian Mono", ui-monospace, monospace';
@@ -30,14 +37,25 @@
     draw: 'pinch to draw · fist to move · pinch with both hands to resize · wave to erase',
     mouse: 'pinch to click · hold the pinch to drag · thumb + middle finger to right-click · fist to pause',
     '3d': 'draw a square, triangle or circle to build it · pinch a shape to turn it · fist to move · wave to clear',
-    gestures: 'thumbs up to allow · thumbs down to decline · palm up to stop me or pause · swipe to switch desktops',
+    gestures: 'hold a palm to stop me or pause · swipe to switch desktops · pinch and move up or down for volume · fist and move to scroll · thumbs up or down answers a prompt',
+    keys: 'point at a key and pinch to type it · ⇧ for capitals · ⌫ deletes · ↵ is Enter',
+  };
+  // The cheat sheet's lines, one gesture each, for the mode on screen.
+  const SHEET = {
+    draw: ['🤏 pinch: draw', '✊ fist on a shape: move it', '🤏🤏 both hands: resize', '👋 wave: wipe it all'],
+    mouse: ['☝️ move: pointer', '🤏 quick pinch: click', '🤏 hold: drag', 'thumb + middle: right-click', '✊ fist: pause'],
+    '3d': ['draw ▢ △ ○: a solid', '🤏 pinch a solid: turn it', '✊ fist: move', '👋 wave: clear'],
+    gestures: ['✋ hold: stop / pause', '👋 swipe: desktops', '🤏 + up/down: volume', '✊ + up/down: scroll'],
+    keys: ['☝️ point at a key', '🤏 pinch: type it', '⇧ capitals · ⌫ delete'],
   };
   // Pen colours and sizes by name (the hand_tracking tool's style action); teal is the house colour.
   const COLORS = { teal: ACC, red: '#ff6b6b', coral: '#ff8a7a', orange: '#ffa94d', amber: '#ffcf5c', yellow: '#ffe066', lime: '#b6f36b', green: '#69db7c', sky: '#7cc8ff', blue: '#4dabf7', lilac: '#b9a4ff', purple: '#b197fc', pink: '#f783ac', white: '#e8fffa' };
   const WIDTHS = { thin: 2, normal: 3, thick: 6, 'extra thick': 10 };
   const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
   let style = { color: ACC, width: 3 };
-  const NAMES = { draw: 'Air drawing', mouse: 'Air mouse', '3d': '3D', gestures: 'Gesture shortcuts' };
+  const NAMES = { draw: 'Air drawing', mouse: 'Air mouse', '3d': '3D', gestures: 'Gesture shortcuts', keys: 'Air keyboard' };
+  const BAR = [['draw', '✏️ Draw'], ['mouse', '🖱 Mouse'], ['3d', '🧊 3D'], ['gestures', '👋 Gestures'], ['keys', '⌨️ Keys']];
+  const DWELL_MS = 1200; // pointing at a mode on the bar this long picks it
   const CAMERA_ERRORS = { NotAllowedError: 'denied', SecurityError: 'denied', NotFoundError: 'none', OverconstrainedError: 'none', NotReadableError: 'busy', AbortError: 'busy' };
   const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
 
@@ -120,6 +138,10 @@
   let note = { text: '', until: 0 };
   function status(text, sec = 4) { note = { text, until: performance.now() + sec * 1000 }; paintSoon(); }
 
+  function setGestures(map) {
+    gmap = { ...GESTURE_DEFAULTS };
+    for (const [k, v] of Object.entries(map ?? {})) if (k in GESTURE_DEFAULTS && typeof v === 'string') gmap[k] = v;
+  }
   async function start(mode = 'draw', device = null) {
     mode = MODES.includes(mode) ? mode : 'draw';
     if (S) { setMode(mode); return; }
@@ -138,7 +160,7 @@
       await v.play();
       lm = await landmarker();
       if (starting !== st) throw Object.assign(new Error('stopped'), { code: 'stopped' });
-      S = { mode: st.mode, stream, video: v, lm, hands: new Map(), lastSeen: performance.now(), lastFrame: -1, stroke: null, grab: null, two: null, turn: null, bye: null, mouse: mouseState(), raf: 0 };
+      S = { mode: st.mode, stream, video: v, lm, hands: new Map(), lastSeen: performance.now(), lastFrame: -1, stroke: null, grab: null, two: null, turn: null, bye: null, mouse: mouseState(), raf: 0, kb: kbState(), since: performance.now() };
       starting = null;
       status(`${NAMES[S.mode]} on. ${cap(HINTS[S.mode])}. Hold up both open hands to stop.`, 9);
       send({ type: 'air_state', on: true, mode: S.mode });
@@ -172,7 +194,7 @@
     if (!S || S.mode === mode) return;
     if (S.mouse.down) mouse('up', S.mouse.last);
     if (S.stroke) endStroke();
-    Object.assign(S, { mode, stroke: null, grab: null, two: null, turn: null, mouse: mouseState() });
+    Object.assign(S, { mode, stroke: null, grab: null, two: null, turn: null, mouse: mouseState(), kb: kbState(), since: performance.now() });
     status(`${NAMES[mode]}: ${HINTS[mode]}.`, 8);
     send({ type: 'air_state', on: true, mode });
   }
@@ -214,9 +236,11 @@
     const list = [...s.hands.values()].sort((a, b) => a.born - b.born);
     if (list.length) s.lastSeen = t;
     if (bye(s, list, t)) return;
+    if (modeBar(s, list, t)) return;
     if (thumbs(s, list, t)) return;
     if (s.mode === 'gestures') gestureStep(s, list, t);
     else if (s.mode === 'mouse') mouseStep(s, list, t);
+    else if (s.mode === 'keys') keyStep(s, list, t);
     else shapeStep(s, list, t);
   }
   function lost(s, h) {
@@ -336,21 +360,80 @@
     const up = held('up', h.pose.thumbUp, t, 700), down = held('down', h.pose.thumbDown, t, 700);
     if (up || down) {
       if (R.answerPrompt?.(up)) { status(up ? 'Allowed 👍' : 'Declined 👎', 2); R.sfx?.play?.('tick'); }
+      else if (s.mode === 'gestures') doGesture(up ? 'thumbs_up' : 'thumbs_down');
       return true;
     }
     return h.pose.thumbUp || h.pose.thumbDown;
   }
+  // The mode bar along the top: point at a mode (not pinching) and hold still a moment to switch to it.
+  function barBoxes() {
+    const w = 104, h = 30, gap = 8, x0 = (innerWidth - (BAR.length * (w + gap) - gap)) / 2;
+    return BAR.map(([id, label], i) => ({ id, label, x: x0 + i * (w + gap), y: 14, w, h }));
+  }
+  function modeBar(s, list, t) {
+    const h = list[0];
+    const over = h && !h.pose.pinch && !h.pose.fist ? barBoxes().find((b) => h.pt[0] >= b.x && h.pt[0] <= b.x + b.w && h.pt[1] >= b.y - 6 && h.pt[1] <= b.y + b.h + 14) : null;
+    s.barOver = over?.id ?? null;
+    for (const [id] of BAR) if (held(`bar:${id}`, over?.id === id && id !== s.mode, t, s.mode === 'mouse' ? DWELL_MS * 1.5 : DWELL_MS)) { setMode(id); R.sfx?.play?.('tick'); return true; }
+    return !!over;
+  }
+  // A custom gesture fired: do what it's set to.
+  function doGesture(name) {
+    const a = gmap[name] ?? 'none';
+    if (a === 'none') { status(`${SHAPE_ICONS[name] ?? name}: nothing set. Ask me to set it ("make peace sign mute").`, 3); return; }
+    if (a === 'stop_or_pause') { if (R.hush?.()) status('Stopped ✋', 1.5); else { key('playpause'); status('Play / pause', 1.5); } return; }
+    if (a === 'stop_talking') { if (R.hush?.()) status('Stopped ✋', 1.5); return; }
+    if (KEY_ACTIONS.includes(a)) { key(a); status(ACTION_WORDS[a] ?? a, 1.5); return; }
+    send({ type: 'air_gesture', gesture: name, action: a }); // the sidecar's actions (open an app, take a screenshot, …)
+    status(`${SHAPE_ICONS[name] ?? name} → ${a.replace(/_/g, ' ')}`, 2);
+  }
   // Gestures mode: an open palm held still stops Jarvis talking (or plays/pauses media); a swipe switches desktops.
+  const volDial = G.dialWatch({ step: 40 }), scrollDial = G.dialWatch({ step: 28 });
   function gestureStep(s, list, t) {
     const h = list[0];
-    if (!h) return;
-    if (h.swiped) { key(h.swiped > 0 ? 'desktop_right' : 'desktop_left'); status(h.swiped > 0 ? 'Next desktop →' : '← Previous desktop', 1.5); held('palm', false, t, 0); return; }
+    if (!h) { volDial.reset(); scrollDial.reset(); return; }
+    if (h.swiped) { doGesture(h.swiped > 0 ? 'swipe_right' : 'swipe_left'); held('palm', false, t, 0); return; }
+    // Pinch and move up or down: the volume, a step every 40 px. A fist and move: scroll, like dragging the page.
+    const v = volDial.push(h.pose.pinch ? h.pt[1] : null);
+    if (v) { for (let i = 0; i < Math.abs(v); i++) key(v > 0 ? 'volume_up' : 'volume_down'); status(v > 0 ? 'Volume 🔊 ▲' : 'Volume 🔉 ▼', 1); }
+    const sc = scrollDial.push(h.pose.fist ? h.pt[1] : null);
+    if (sc) { for (let i = 0; i < Math.abs(sc); i++) key(sc > 0 ? 'scroll_down' : 'scroll_up'); status('Scrolling ↕', 1); }
+    if (h.pose.pinch || h.pose.fist) return;
     const still = h.lastPt && Math.hypot(h.pt[0] - h.lastPt[0], h.pt[1] - h.lastPt[1]) < 12;
     h.lastPt = h.pt.slice();
-    if (held('palm', h.pose.open && still && list.length === 1, t, 800)) {
-      if (R.hush?.()) status('Stopped ✋', 1.5);
-      else { key('playpause'); status('Play / pause', 1.5); }
+    const shape = G.shapeOf(h.pose);
+    for (const name of ['palm', 'peace', 'point_up', 'rock']) if (held(name, shape === name && still && list.length === 1, t, 800)) doGesture(name);
+  }
+
+  // ---------------------------------------------------------------- the air keyboard
+  // Point at a key and pinch: it's typed into whatever app has the keyboard, one key at a time (the shell's air_type).
+  function kbState() { return { shift: false, typed: '', pinched: false, hot: null, flash: null, broken: false }; }
+  function keyStep(s, list, t) {
+    const kb = s.kb, h = list[0];
+    if (!h) { kb.hot = null; kb.pinched = false; return; }
+    const keys = G.keyboard(innerWidth, innerHeight, kb.shift);
+    kb.hot = G.keyAt(keys, h.pt[0], h.pt[1]);
+    if (h.pose.pinch && !kb.pinched && kb.hot) {
+      const k = kb.hot.key;
+      kb.flash = { key: k, t };
+      if (k === 'shift') kb.shift = !kb.shift;
+      else typeKey(k);
     }
+    kb.pinched = h.pose.pinch;
+  }
+  function typeKey(k) {
+    const kb = S?.kb;
+    if (!kb || kb.broken) return;
+    if (k === 'backspace') kb.typed = kb.typed.slice(0, -1);
+    else if (k === 'enter') kb.typed = '';
+    else kb.typed = (kb.typed + (k === 'space' ? ' ' : k)).slice(-48);
+    if (k.length === 1 && kb.shift) kb.shift = false; // one capital, like a phone
+    R.sfx?.play?.('tick');
+    invoke?.('air_type', { key: k }).catch((e) => {
+      if (!S || S.kb.broken) return;
+      S.kb.broken = true;
+      status(String(e).includes('not here') ? 'The air keyboard works on Windows only for now.' : "I couldn't type that.", 4);
+    });
   }
   function key(name) {
     invoke?.('air_key', { key: name }).catch((e) => status(String(e).includes('not here') ? 'That shortcut works on Windows only for now.' : "That shortcut didn't work.", 3));
@@ -473,6 +556,16 @@
     ctx.stroke();
     ctx.fillStyle = 'rgba(120,255,226,0.35)';
     for (const p of P) { ctx.beginPath(); ctx.arc(p[0], p[1], 2.2, 0, Math.PI * 2); ctx.fill(); }
+    const shape = h.pose.pinch ? 'pinch' : G.shapeOf(h.pose);
+    if (shape) {
+      // What the camera thinks the hand is doing, by the hand: so a gesture that isn't read is easy to spot.
+      const [lx, ly] = P[9];
+      ctx.font = `500 11px ${MONO}`; ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(6,22,24,0.75)'; const tw = ctx.measureText(SHAPE_ICONS[shape] ?? shape).width + 12;
+      ctx.fillRect(lx - tw / 2, ly - 46, tw, 18);
+      ctx.fillStyle = '#dcfff6'; ctx.textBaseline = 'middle'; ctx.fillText(SHAPE_ICONS[shape] ?? shape, lx, ly - 37);
+      ctx.textAlign = 'start';
+    }
     if (mode === 'mouse' || mode === 'gestures') return; // the real pointer is the cursor; gestures need none
     const [x, y] = h.pt;
     ctx.lineWidth = 2; ctx.strokeStyle = h.pose.pinch ? HOT : ACC; ctx.shadowColor = ACC; ctx.shadowBlur = 10;
@@ -495,6 +588,71 @@
     ctx.fillText(show, innerWidth / 2, y + 15, w - 24);
     ctx.globalAlpha = 1; ctx.textAlign = 'start';
   }
+  // ---------------------------------------------------------------- help on screen while it runs
+  const box = (x, y, w, h, r = 10) => { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); };
+  // A small mirrored camera picture in the corner, so it's plain whether the hand is in view. Never saved or sent.
+  function preview(s) {
+    const v = s.video, vw = v.videoWidth, vh = v.videoHeight;
+    if (!vw || !vh) return;
+    const w = 168, h = Math.round((w * vh) / vw), x = innerWidth - w - 18, y = innerHeight - h - 18;
+    ctx.save();
+    box(x, y, w, h, 12); ctx.clip();
+    ctx.globalAlpha = 0.85;
+    ctx.translate(x + w, y); ctx.scale(-1, 1); ctx.drawImage(v, 0, 0, w, h);
+    ctx.restore();
+    ctx.strokeStyle = s.hands.size ? ACC : 'rgba(255,120,120,0.8)'; ctx.lineWidth = 2; box(x, y, w, h, 12); ctx.stroke();
+    ctx.font = `500 10px ${MONO}`; ctx.fillStyle = s.hands.size ? ACC : '#ffb3b3';
+    ctx.fillText(s.hands.size ? `● ${s.hands.size} hand${s.hands.size > 1 ? 's' : ''}` : '● no hand in view', x + 8, y - 8);
+  }
+  // The cheat sheet: this mode's gestures, top left, fainter after a while.
+  function sheet(s, t) {
+    const lines = SHEET[s.mode] ?? [], a = t - s.since < 15000 ? 0.95 : 0.55;
+    const w = 236, h = 30 + lines.length * 18 + 22, x = 18, y = 60;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(6,22,24,0.86)'; ctx.strokeStyle = 'rgba(120,255,226,0.45)'; ctx.lineWidth = 1; box(x, y, w, h); ctx.fill(); ctx.stroke();
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'start';
+    ctx.font = `600 12px ${MONO}`; ctx.fillStyle = ACC; ctx.fillText(NAMES[s.mode], x + 12, y + 16);
+    ctx.font = `400 11px ${MONO}`; ctx.fillStyle = '#dcfff6';
+    lines.forEach((l, i) => ctx.fillText(l, x + 12, y + 36 + i * 18, w - 20));
+    ctx.fillStyle = 'rgba(220,255,246,0.6)'; ctx.fillText('🙌 both hands up: stop', x + 12, y + 36 + lines.length * 18, w - 20);
+    ctx.globalAlpha = 1;
+  }
+  // The mode bar: point at one and hold to switch.
+  function bar(s) {
+    ctx.font = `500 11px ${MONO}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const b of barBoxes()) {
+      const on = b.id === s.mode, hot = b.id === s.barOver;
+      ctx.fillStyle = on ? 'rgba(120,255,226,0.9)' : hot ? 'rgba(120,255,226,0.3)' : 'rgba(6,22,24,0.8)';
+      ctx.strokeStyle = 'rgba(120,255,226,0.55)'; ctx.lineWidth = 1; box(b.x, b.y, b.w, b.h, 15); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = on ? '#032722' : '#dcfff6'; ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2);
+    }
+    ctx.textAlign = 'start';
+  }
+  // A ring that fills by the hand while a gesture is held, so it's clear something is about to happen.
+  function holdRing(s, t) {
+    const p = held.progress(t), h = [...s.hands.values()][0];
+    if (!p || !h) return;
+    const [x, y] = h.pt;
+    ctx.strokeStyle = 'rgba(120,255,226,0.25)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = HOT; ctx.shadowColor = ACC; ctx.shadowBlur = 10;
+    ctx.beginPath(); ctx.arc(x, y, 22, -Math.PI / 2, -Math.PI / 2 + p.u * Math.PI * 2); ctx.stroke(); ctx.shadowBlur = 0;
+  }
+  function drawKeyboard(s, t) {
+    const kb = s.kb, keys = G.keyboard(innerWidth, innerHeight, kb.shift);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const k of keys) {
+      const hot = kb.hot?.key === k.key, flash = kb.flash?.key === k.key && t - kb.flash.t < 220, on = k.key === 'shift' && kb.shift;
+      ctx.fillStyle = flash ? HOT : hot ? 'rgba(120,255,226,0.45)' : on ? 'rgba(120,255,226,0.3)' : 'rgba(6,22,24,0.82)';
+      ctx.strokeStyle = 'rgba(120,255,226,0.6)'; ctx.lineWidth = hot ? 2 : 1; box(k.x, k.y, k.w, k.h, 8); ctx.fill(); ctx.stroke();
+      ctx.font = `600 ${k.label.length > 1 && k.label !== 'space' ? 18 : 16}px ${MONO}`; ctx.fillStyle = flash ? '#032722' : '#dcfff6';
+      ctx.fillText(k.label, k.x + k.w / 2, k.y + k.h / 2);
+    }
+    const top = keys[0].y - 44, w = Math.min(innerWidth * 0.6, 640), x = (innerWidth - w) / 2;
+    ctx.fillStyle = 'rgba(6,22,24,0.86)'; box(x, top, w, 32, 8); ctx.fill();
+    ctx.font = `500 14px ${MONO}`; ctx.fillStyle = '#dcfff6';
+    ctx.fillText(`${kb.typed}${Math.floor(t / 500) % 2 ? '▏' : ' '}`, innerWidth / 2, top + 16, w - 20);
+    ctx.textAlign = 'start';
+  }
   let lastPaint = 0;
   function paint(t) {
     if (!ctx) return;
@@ -505,7 +663,9 @@
     ctx.clearRect(0, 0, innerWidth, innerHeight);
     for (const s of shapes) { if (s.hidden) continue; if (s.solid) solid(s, t, dt); else shapePath(s); }
     if (S?.stroke) pen(S.stroke.pts, false, { glow: 1, color: style.color, width: style.width });
+    if (S?.mode === 'keys') drawKeyboard(S, t);
     if (S) for (const h of S.hands.values()) hand(h, S.mode);
+    if (S) { preview(S); sheet(S, t); bar(S); holdRing(S, t); }
     if (S?.bye) {
       // Holding both hands up: a ring fills until it stops.
       const u = Math.min(1, (t - S.bye.t0) / BYE_MS), cx = innerWidth / 2, cy = innerHeight / 2;
@@ -544,6 +704,11 @@
   // ---------------------------------------------------------------- what the sidecar asks for
   function act(m) {
     const t = performance.now();
+    if (m.action === 'pose') {
+      const h = S ? [...S.hands.values()][0] : null;
+      send({ type: 'air_shapes', id: m.id, on: !!S, mode: S?.mode ?? null, shapes: [], pose: h ? (h.pose.pinch ? 'pinch' : G.shapeOf(h.pose)) : null });
+      return;
+    }
     if (m.action === 'describe') { send({ type: 'air_shapes', id: m.id, on: !!S, mode: S?.mode ?? null, shapes: G.describe(shapes, R.origin) }); return; }
     if (m.action === 'save') {
       const list = shapes.some((s) => !s.hidden) ? shapes : lastShapes;
@@ -589,8 +754,9 @@
 
   R.air = {
     handle(m) {
-      if (m.kind === 'air') { if (m.on) start(m.mode, m.device); else stop(m.why ?? 'asked'); }
+      if (m.kind === 'air') { if (m.gestures) setGestures(m.gestures); if (m.on) start(m.mode, m.device); else stop(m.why ?? 'asked'); }
       else if (m.kind === 'air_do') act(m);
+      else if (m.kind === 'air_gestures') setGestures(m.map);
     },
     get active() { return !!S; },
     get mode() { return S?.mode ?? null; },

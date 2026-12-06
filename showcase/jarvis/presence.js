@@ -2,7 +2,7 @@
 // picture twice a second, read here by MediaPipe's face detector (the same engine and checked download as hand
 // tracking, air.js), so no picture leaves the computer and none is kept. Only events go to the sidecar (air.mjs's
 // neighbour presence handling in sidekick.mjs): away, back, slouch, break. The arithmetic is in airgesture.js.
-//   ui({kind:'presence', on, posture?, breakMin?, awayMin?, device?})   → page
+//   ui({kind:'presence', on, posture?, breakMin?, awayMin?, guard?, device?})   → page (guard: say when someone else looks too)
 //   {type:'presence', event, awayFor?, minutes?, error?}                ← page
 (() => {
   const R = window.Jarvis;
@@ -39,12 +39,14 @@
         awayMs: Math.max(0.5, +m.awayMin || 1) * 60_000, posture: m.posture !== false,
         breakMs: Math.max(0, +m.breakMin || 0) * 60_000,
       });
+      const others = m.guard ? G.onlookerWatch() : null;
       W = { stream, video: v, det, watch, timer: 0 };
       W.timer = setInterval(() => {
         if (!W || v.readyState < 2) return;
         let res = null;
         try { res = det.detectForVideo(v, performance.now()); } catch (e) { console.error('presence', e); return; }
         const face = G.mainFace(res?.detections, v.videoWidth, v.videoHeight);
+        if (others?.push(performance.now(), G.faceCount(res?.detections, v.videoWidth))) send({ type: 'presence', event: 'onlooker' });
         for (const e of W.watch.push(performance.now(), face)) send({ type: 'presence', event: e.type, ...(e.awayFor != null ? { awayFor: Math.round(e.awayFor) } : {}), ...(e.minutes != null ? { minutes: e.minutes } : {}) });
       }, EVERY_MS);
     } catch (e) {

@@ -74,6 +74,9 @@ The same camera also answers:
   want (needs Allow file edits and commands)
 - "Where did I last see my keys?": turn on **Remember where things are** and Jarvis keeps one line of words per thing
   it finds, never the photo, for 30 days. Turning it off forgets them
+- "Scan this page": hold a page up to the camera. Jarvis cleans it up (greys, white paper, dark ink) and saves it as a
+  PDF in **Documents › Jarvis scans** (needs Allow file edits and commands). It doesn't straighten a page held at a
+  slant, so hold it flat and fill the picture
 
 ### Hands in the air
 
@@ -89,7 +92,20 @@ hand model (8 MB) once.
 - **3D:** draw a square, triangle or circle and it becomes a cube, pyramid or ball. Pinch a shape to turn it, make a
   fist to move it, and pinch with both hands to resize it. You can also say "add a torus" or "make it 3D"
 - **Gestures** (Windows): hold a thumbs up to answer yes to Jarvis's Allow prompt (thumbs down for no), swipe left or
-  right to change desktop, and hold an open palm still to stop Jarvis talking (or play and pause your music)
+  right to change desktop, and hold an open palm still to stop Jarvis talking (or play and pause your music). Pinch
+  and move your hand up or down to change the volume; make a fist and move it to scroll
+- **Custom gestures:** ask "make the peace sign mute" or "rock sign takes a screenshot". Gestures: peace sign, pointing
+  up, rock sign (index and pinky), open palm, thumbs up or down, swipe left or right. Actions: play or pause, next,
+  previous, volume up or down, mute, change desktop, lock, screenshot (saved in Pictures › Jarvis screenshots), show
+  my list, stop talking. **Reset** on the General page puts them back
+- **Keys** (Windows): a keyboard appears on screen. Point at a key and pinch to type it into the app in front. ⇧
+  makes the next letter a capital, ⌫ deletes and ↵ is Enter
+- **Sketch to diagram:** draw a rough sketch, then say "turn my sketch into a diagram". Jarvis looks at it and draws a
+  neat version
+
+While it runs you see a small camera picture in the bottom right corner (green when it sees your hand), a cheat sheet
+of the gestures in the top left, a label by your hand showing the gesture it sees, and a ring that fills while you hold
+one. To switch modes, point at a mode on the bar along the top and hold still for a second.
 
 While drawing, say "draw in red", "make it thick", "make the last one blue" or "label it kitchen". Colours: teal,
 red, coral, orange, amber, yellow, lime, green, sky, blue, lilac, purple, pink and white.
@@ -110,6 +126,9 @@ on your computer, and no picture is kept or sent.
   pick **Lock** (locks the computer) or **Nothing** instead
 - **Posture:** if you lean in or slump for three minutes, Jarvis says so (at most every 20 minutes)
 - **Breaks:** a reminder after 30, 60, 90 or 120 minutes at the desk. Five minutes away starts the count again
+- **Privacy guard:** when a second face looks at your screen for three seconds, Jarvis can quietly minimise the window
+  in front (**Hide window**) or lock the computer (**Lock PC**). Off by default. It can't tell who the faces are: it
+  only counts them
 
 ### Mic boost
 
