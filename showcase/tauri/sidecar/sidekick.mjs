@@ -50,7 +50,9 @@ import { createSpeaker, voiceProblemText, voiceWhy } from './speaker.mjs';
 import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { createCamera, createSightings } from './camera.mjs';
 import { createAir, saveDrawing } from './air.mjs';
-import { APP_NAMES, PHONE_APPS, createPhone, discordInvite, discordTransport, phoneBrief, phoneSecret, telegramTransport } from './phone.mjs';
+import { AWAY_ACTIONS, BREAK_MINUTES, createPresence, presenceSettings } from './presence.mjs';
+import { media } from './media.mjs';
+import { APP_NAMES, PHONE_APPS, createPhone, discordInvite, discordTransport, phoneBrief, phoneSecret, readForPhone, saveUnique, telegramTransport } from './phone.mjs';
 import { handoffNote } from './quote.mjs';
 import { DELEGATE_MODES, SUBAGENTS, activeCrew, crewText, delegateNote, findSubagent } from './subagents.mjs';
 import { JOB_KINDS, findModelByName, findModelMention, hybridOn, isChitchat, jobKinds, kindOfTool, parseSpec, pickHeavy, userDefault } from './route.mjs';
@@ -74,7 +76,7 @@ import { createMcp, createMcpTools } from './mcp.mjs';
 import { createLiveBrain } from './livebrain.mjs';
 import { guardTools } from './loopguard.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
-import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, picturesDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
+import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, downloadsDir, picturesDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { lookLine, lookSeen } from './looknote.mjs';
 import { leanTools } from './lean.mjs';
@@ -145,6 +147,8 @@ const DEFAULTS = {
   phoneChat: null, // { app, chat, user, name } of the paired chat
   phoneBot: '', // the bot's name, shown in the panel (its token is in the secret store)
   phoneBotId: '', // the Discord bot's id, for the link that adds it to a server
+  micBoost: 0, // dB the voice helper adds to the mic (Windows, Linux): for a quiet laptop mic
+  watch: false, // watching while they work (presence.mjs, the overlay's presence.js): needs the camera; off until turned on
   airHands: false, // hand tracking (air.mjs, the overlay's air.js): needs the camera too; off until turned on
   cameraMemory: false, // camera_memory keeps a line of text per thing found (camera.mjs); off until turned on, forgotten when turned off
   secondBrain: null, // the user's second brain (secondbrain.mjs): { root, raw, context, research, projects, agents }, '' = found in root; null = off
@@ -720,8 +724,19 @@ const sightings = createSightings({ io: { read: () => fs.readFile(SIGHTINGS, 'ut
 // Hand tracking: drawing, moving shapes, the air mouse and 3D with the hands in the air, worked out by the overlay page.
 // Saved drawings go to <Pictures>/Jarvis drawings (the real Pictures folder, wherever OneDrive moved it).
 const DRAWINGS = path.join(picturesDir(HOME), 'Jarvis drawings');
-const air = createAir({ ui: (m) => ui(m), device: () => config.cameraDevice ?? null, save: (png) => saveDrawing(png, { dir: DRAWINGS, home: HOME }) });
+const air = createAir({ ui: (m) => ui(m), device: () => config.cameraDevice ?? null, save: (png, { notes } = {}) => {
+  // Into their notes: <second brain>/Drawings, only when a notes folder is set up.
+  if (notes && !brainDir()) throw new Error('There is no notes folder set up (Second brain in the panel). Offer to save it to Pictures instead.');
+  return saveDrawing(png, { dir: notes ? path.join(brainDir(), 'Drawings') : DRAWINGS, home: HOME, readOnly: rawDirs() });
+} });
 const airOn = () => !!config.camera && !!config.airHands;
+// Watching while they work: away, back, posture and break nudges, from a face the overlay sees on this computer.
+const presence = createPresence({ ui: (m) => ui(m), say: (t, mood) => say(t, mood), press: (k) => press(k), media: (v) => media(v), settings: () => presenceSettings(config), device: () => config.cameraDevice ?? null, log: (kind, data) => logLine(kind, data) });
+const watchOn = () => !!config.camera && !!config.watch;
+// Mic boost: dB the voice helper multiplies the mic by (Windows, Linux), for a quiet laptop mic.
+// (Hoisted: voiceConfig can run before this line does.)
+function micBoosts() { return [0, 6, 12, 18]; }
+function micBoost() { return micBoosts().includes(config.micBoost) ? config.micBoost : 0; }
 const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn } = createTools({
   focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
   firedReminders: () => firedReminders,
@@ -744,6 +759,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
   camera: { on: () => !!config.camera, shot: () => camera.shot(), memory: () => !!config.camera && !!config.cameraMemory, sightings },
   air: { on: airOn, run: (a) => air.run(a) },
+  phone: { sendFile: (p, c) => phone.sendFile(p, c) },
   // web_search's side search runs on the chat's own Anthropic sign-in; other providers use the keyless engines.
   sideSearch: async () => {
     if (config.provider !== 'anthropic') return null;
@@ -781,13 +797,27 @@ const agents = createAgents({
 tools.push(...agents.tools);
 // The phone link (phone.mjs): messages from the paired chat (Discord or Telegram) start background agents; their answers go back.
 const phoneApp = () => (PHONE_APPS.includes(config.phoneApp) ? config.phoneApp : 'discord');
+const PHONE_INBOX = path.join(downloadsDir(HOME), 'Jarvis inbox');
 const phone = createPhone({
   transports: { discord: discordTransport(), telegram: telegramTransport() }, app: phoneApp,
   token: (app) => secrets.get(phoneSecret(app)),
   paired: () => config.phoneChat ?? null,
   setPaired: async (p) => { config.phoneChat = p; saveConfig(); },
-  start: async (text) => (await agents.start({ type: 'researcher', returns: 'answer', title: `From your phone: ${String(text).replace(/\s+/g, ' ').slice(0, 40)}`, brief: phoneBrief(text, userName) })).id,
+  start: async (text, files = []) => (await agents.start({ type: 'researcher', returns: 'answer', title: `From your phone: ${String(text).replace(/\s+/g, ' ').slice(0, 40)}`, brief: phoneBrief(text, userName), inputs: files })).id,
   onChange: () => panel(), log: (kind, data) => logLine(kind, data),
+  // Files from the phone land in <Downloads>/Jarvis inbox; files go back through the same read checks as read_file.
+  saveIncoming: (name, data) => saveUnique(PHONE_INBOX, name, data, { home: HOME, readOnly: rawDirs() }),
+  controls: {
+    screenshot: async () => {
+      const shot = await tools.find((t) => t.name === 'take_screenshot').execute({ target: 'screen' }, {});
+      const img = shot?.content?.find?.((c) => c.type === 'image');
+      if (!img) throw new Error('the screen capture failed');
+      return { name: `screen-${new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-')}.jpg`, data: Buffer.from(img.data, 'base64') };
+    },
+    press: (k) => press(k),
+    media: (v) => media(v),
+    readFile: (p) => readForPhone(p, { home: HOME }),
+  },
 });
 // An agent from the phone answers there, so the chat doesn't announce it as well.
 function phoneAgentEnded(id) {
@@ -2590,12 +2620,12 @@ function panelState() {
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
     voice: VOICE_OK ? {
-      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, liveConvo: !!config.liveConvo, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
+      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, liveConvo: !!config.liveConvo, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, boosts: MAC ? null : micBoosts(), boost: micBoost(), snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state() }, phone: { ...phone.state(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state() }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, phone: { ...phone.state(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -2613,7 +2643,7 @@ let langInfo = null; // what the voice helper settled on for it: { id, engine, o
 // speech model (in Live the helper has no takes; its wake word opens a call, live_wake).
 const liveTalk = () => MAC && voiceModeOf(config) === 'live';
 const voiceConfig = () => {
-  send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
+  send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', gain: micBoost(), lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
   // The native listening pill beside the cursor stays hidden while the notch capsule is where I appear.
   send({ type: 'pill', on: notchMode() === 'off' });
 };
@@ -2731,6 +2761,8 @@ function shellCall(msg, timeout = 90_000) {
     send({ ...msg, id });
   });
 }
+/** One key from the shell's fixed list (air.rs: playpause, next, prev, stop, desktop_left, desktop_right, lock). */
+const press = (key) => shellCall({ type: 'press', key }, 5000);
 function shellAnswer(m) {
   const done = shellCalls.get(m.id);
   if (done) { shellCalls.delete(m.id); done(m); }
@@ -2973,7 +3005,18 @@ async function onMenu(id, via) {
   } else if (id === 'camera') {
     config.camera = !config.camera; saveConfig(); menu();
     if (!config.camera && air.state().on) air.stop();
+    if (!config.camera) presence.stop(); else if (watchOn()) presence.start();
     say(config.camera ? "Camera's on. I only look when you ask me to." : "Camera's off. I won't look.", 'happy');
+  } else if (id === 'watch') {
+    config.watch = !config.watch; saveConfig(); menu();
+    if (watchOn()) { presence.start(); say("I'll keep an eye out while you work: just a face check twice a second, seen on this computer only. The camera light stays on.", 'happy'); }
+    else { presence.stop(); say("Stopped watching. The camera's off.", 'happy'); }
+  } else if (id.startsWith('awayaction_') && AWAY_ACTIONS.includes(id.slice(11))) {
+    config.awayAction = id.slice(11); saveConfig(); menu();
+  } else if (id === 'posture') {
+    config.posture = config.posture === false; saveConfig(); menu(); if (watchOn()) presence.start();
+  } else if (id.startsWith('breakmin_') && BREAK_MINUTES.includes(Number(id.slice(9)))) {
+    config.breakMin = Number(id.slice(9)); saveConfig(); menu(); if (watchOn()) presence.start();
   } else if (id === 'airhands') {
     config.airHands = !config.airHands; saveConfig(); menu();
     if (!config.airHands) { if (air.state().on) air.stop(); say("Hand tracking's off.", 'happy'); }
@@ -3032,6 +3075,7 @@ async function onMenu(id, via) {
   else if (id === 'keepreplies') { config.keepReplies = !config.keepReplies; saveConfig(); ui({ kind: 'keep_replies', on: config.keepReplies }); menu(); }
   else if (id === 'liveconvo') { config.liveConvo = !config.liveConvo; if (!config.liveConvo) endLive('off'); saveConfig(); agentStale = true; menu(); }
   else if (id === 'listenevery') { config.listenEvery = !config.listenEvery; saveConfig(); agentStale = true; menu(); }
+  else if (id.startsWith('micboost:') && micBoosts().includes(Number(id.slice(9)))) { config.micBoost = Number(id.slice(9)); saveConfig(); voiceConfig(); menu(); }
   else if (id.startsWith('listensecs:') && LISTEN_SECS.includes(Number(id.slice(11)))) { config.listenSecs = Number(id.slice(11)); saveConfig(); menu(); }
   else if (id === 'snoozelisten') { config.snoozeListen = !config.snoozeListen; saveConfig(); menu(); }
   else if (id === 'wakeword' && WAKE_OK) { config.wakeWord = !config.wakeWord; saveConfig(); agentStale = true; voiceConfig(); menu(); }
@@ -3330,6 +3374,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     if (config.onboarded) ui({ kind: 'greet' });
     agents.sync();
     air.reset(); // a reloaded page stopped whatever hand tracking it ran
+    if (watchOn()) presence.start(); // and the face watch, which starts again
   } else if (m.type?.startsWith('ob_') || m.type?.startsWith('chat_') || m.type === 'set_keys' || m.type === 'set_actions' || m.type === 'set_login' || m.type === 'keybind_error') onGuide(m).catch((e) => console.error('guide', e));
   else if (m.type?.startsWith('voice')) onVoice(m);
   else if (m.type === 'snap') areaSnap();
@@ -3381,6 +3426,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'camera_frame') camera.frame(m);
   else if (m.type === 'air_state') { const why = air.onState(m); if (why) say(why, 'concerned'); panel(); }
   else if (m.type === 'air_shapes') air.onShapes(m);
+  else if (m.type === 'presence') presence.event(m).then(() => { if (m.event === 'error') panel(); }).catch((e) => console.error('presence', e));
   else if (m.type === 'quiz_done') onQuizDone(String(m.part), Array.isArray(m.picks) ? m.picks.slice(0, 12).map((v) => (Number.isInteger(v) ? v : -1)) : []);
   else if (m.type === 'ink_cleared') { inkGone = true; ink.cleared(); endShowcase('gone'); }
   else if (m.type === 'user_click' && Number.isFinite(m.x) && Number.isFinite(m.y)) ink.userClick({ x: m.x, y: m.y, role: String(m.role ?? ''), app: String(m.app ?? ''), acts: m.acts === true });
@@ -3391,7 +3437,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'secondbrain') onSecondBrain(m);
   else if (m.type === 'copy_problem') copyProblem(m.from).catch((e) => console.error('copy problem', e));
   // The shell's answers to what tools asked of it (Linux screenshots and copying).
-  else if (m.type === 'screenshot_done' || m.type === 'clipboard_done') shellAnswer(m);
+  else if (m.type === 'screenshot_done' || m.type === 'clipboard_done' || m.type === 'press_done') shellAnswer(m);
   // A second launch with a flag (jarvis --talk and friends, bound to keys on Wayland); --summon and --panel the shell does itself.
   else if (m.type === 'cli') onCli(String(m.action ?? '')).catch((e) => console.error('cli', e));
   else if (m.type === 'login_item_status') onLoginStatus(m);

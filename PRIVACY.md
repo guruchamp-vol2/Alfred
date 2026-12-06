@@ -83,12 +83,20 @@ Each provider's own privacy policy applies to what is sent to it.
   downloaded once from Google's storage (`storage.googleapis.com`), checked against a fixed fingerprint, and kept in
   Jarvis's web cache. MediaPipe also tries to send usage counts to Google; Jarvis blocks that. It stops when you hold
   up both open hands, ask, or show no hand for two minutes. A drawing is saved to disk only when you ask, as a new
-  picture in `Pictures/Jarvis drawings` (never the camera's picture).
+  picture in `Pictures/Jarvis drawings`, or in your notes' `Drawings` folder if you ask (never the camera's picture).
+- **Watch while I work (off by default, needs the camera):** a small camera picture is read twice a second on your
+  computer by MediaPipe's face detector, only to tell whether you're there and how you sit. No picture is saved or
+  sent, and no AI service sees it. The face model (230 KB) is downloaded once from Google's storage and checked like
+  the hand model. To pause and resume your music, Jarvis asks Windows' media controls; it never reads what's playing.
 - **Phone link (off by default):** you make your own Discord or Telegram bot and pair one direct-message chat with a
   one-time code. Its token
   is kept in your Keychain (macOS), with DPAPI (Windows) or in your keyring (Linux). Messages from any other chat
   are ignored. Each message from your phone runs as a background agent (no screen); anything it needs a yes for
-  waits for you at the computer. Remove the bot in the panel to delete the token.
+  waits for you at the computer. Remove the bot in the panel to delete the token. Files you send from the phone are
+  saved in `Downloads/Jarvis inbox` and never opened or run. Files go from the computer to the phone only when you
+  ask (`send <file>`, "send it to my phone", or with an agent's answer), only to the paired chat, and never files
+  with keys or passwords. `screenshot` sends a picture of your screen to the chat, through Discord's or Telegram's
+  servers.
 
 ## What's stored on your computer
 

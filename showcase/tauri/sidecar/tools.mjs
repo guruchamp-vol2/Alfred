@@ -11,7 +11,7 @@ import { z } from 'zod';
 import { parseSipsSize, readProblem, rematch, sameBounds, shotFits, shotMap, shotProblem, shotUnits, snapRect, toScreen } from './pointing.mjs';
 import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWrite, classifyCommand, isRiskyClick, isYes, riskyKind } from './safety.mjs';
 import { CAMERA_OFF, CAMERA_PURPOSES, MEMORY_OFF, ago, cameraNote } from './camera.mjs';
-import { AIR_ACTIONS, AIR_MODES, AIR_OFF, AIR_SOLIDS } from './air.mjs';
+import { AIR_ACTIONS, AIR_COLORS, AIR_MODES, AIR_OFF, AIR_SOLIDS, AIR_WIDTHS } from './air.mjs';
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson, wholeLines } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
@@ -341,7 +341,7 @@ export function oneYesNoAtATime(ask) {
 
 // Shown when a step needs the real mouse or keyboard (the hands helper waits for the user to let go first).
 export const BORROW_NOTE = 'Hands off the mouse and keyboard for a second. I need them.';
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null }) {
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -1181,9 +1181,19 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'hand_tracking',
-      description: 'Hand tracking: the user draws, moves shapes, steers the mouse or builds 3D shapes with their hands in the air, seen by the camera (worked out on this computer; no picture leaves it). action: start (mode draw | mouse | 3d; also switches mode while it runs), stop, tidy ("clean it up": sketches into neat lines, circles, rectangles, triangles), clear, undo, make3d (turn the drawn shapes into 3D solids), add (a 3D solid, shape: cube | pyramid | sphere | cylinder | cone | torus), describe (what they have drawn, as kinds and boxes in screen points: to answer about it or redraw it neatly with draw), save (keep the drawing as a PNG picture in their Pictures folder, Jarvis drawings; works just after it stops too; always a new file).',
-      parameters: z.object({ action: z.enum(AIR_ACTIONS), mode: z.enum(AIR_MODES).optional(), shape: z.enum(AIR_SOLIDS).optional() }),
+      description: 'Hand tracking: the user draws, moves shapes, steers the mouse or builds 3D shapes with their hands in the air, seen by the camera (worked out on this computer; no picture leaves it). action: start (mode draw | mouse | 3d | gestures: thumbs up/down answers Allow prompts, palm stops you or pauses music, swipe switches desktops; also switches mode while it runs), stop, tidy ("clean it up": sketches into neat lines, circles, rectangles, triangles), clear, undo, make3d (turn the drawn shapes into 3D solids), add (a 3D solid, shape: cube | pyramid | sphere | cylinder | cone | torus), describe (what they have drawn, as kinds and boxes in screen points: to answer about it or redraw it neatly with draw), save (keep the drawing as a PNG picture in their Pictures folder, Jarvis drawings; works just after it stops too; always a new file; to notes: into their notes folder instead, then you may write a note that links it), style (pen colour and/or width for what they draw next; to last or all recolours what is drawn: "make it red" is to last), label (text: words placed under the newest shape). Turning a sketch into a diagram: describe it, then draw a neat version with draw.',
+      parameters: z.object({ action: z.enum(AIR_ACTIONS), mode: z.enum(AIR_MODES).optional(), shape: z.enum(AIR_SOLIDS).optional(), color: z.enum(AIR_COLORS).optional(), width: z.enum(AIR_WIDTHS).optional(), text: z.string().max(80).optional(), to: z.enum(['new', 'last', 'all', 'notes']).optional() }),
       execute: async (args) => (air?.on?.() ? air.run(args) : AIR_OFF),
+    },
+    {
+      name: 'send_to_phone',
+      description: 'Send a file from this computer to their phone, over the paired phone link (Discord or Telegram), when they ask for it there or by voice. Only the paired chat gets it; secret files (keys, passwords) are refused; 25 MB at most (10 MB on Discord).',
+      parameters: z.object({ path: z.string(), caption: z.string().max(500).optional() }), executionMode: 'sequential',
+      execute: async ({ path: p, caption }) => {
+        if (!allowActions()) throw new Error(actionsOff);
+        if (!phone?.sendFile) throw new Error('The phone link is not set up. Tell them to turn it on on the General page.');
+        return phone.sendFile(at(p), caption ?? '');
+      },
     },
     {
       name: 'save_photo',

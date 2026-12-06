@@ -164,7 +164,7 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
   assert.equal(ok, 1);
   ws.onmessage({ data: JSON.stringify({ op: 0, t: 'MESSAGE_CREATE', s: 2, d: { channel_id: 'c1', content: 'hi', timestamp: '2026-12-06T10:00:00Z', author: { id: '42', username: 'dee', global_name: 'Dee' } } }) });
   ws.onmessage({ data: JSON.stringify({ op: 0, t: 'MESSAGE_CREATE', s: 3, d: { channel_id: 'c2', guild_id: 'g1', content: 'in a server', author: { id: '42', username: 'dee' } } }) });
-  assert.deepEqual(got[0], { chat: 'c1', user: '42', name: 'Dee', text: 'hi', private: true, bot: false, date: Date.parse('2026-12-06T10:00:00Z') });
+  assert.deepEqual(got[0], { chat: 'c1', user: '42', name: 'Dee', text: 'hi', private: true, bot: false, date: Date.parse('2026-12-06T10:00:00Z'), files: [] });
   assert.equal(got[1].private, false, 'server messages are marked, and the link ignores them');
   ws.onmessage({ data: JSON.stringify({ op: 1 }) });
   assert.deepEqual(ws.sent.at(-1), { op: 1, d: 3 }, 'a beat when asked, with the last sequence');
@@ -186,7 +186,7 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
 // Telegram: updates in the shared shape; the token is checked and scrubbed from errors.
 {
   assert.deepEqual(fromTelegram({ update_id: 1, message: { text: 'hi', date: 100, from: { id: 42, first_name: 'Dee' }, chat: { id: 42, type: 'private' } } }),
-    { chat: '42', user: '42', name: 'Dee', text: 'hi', private: true, bot: false, date: 100_000 });
+    { chat: '42', user: '42', name: 'Dee', text: 'hi', private: true, bot: false, date: 100_000, files: [] });
   assert.equal(fromTelegram({ update_id: 1, message: { photo: [] } }), null);
   const TOKEN = '123456789:AAHfake_token_for_tests_only_abcdefghij';
   const t = telegramTransport({ fetchImpl: async (url) => (url.endsWith('/getMe')

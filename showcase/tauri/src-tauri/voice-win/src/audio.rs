@@ -6,7 +6,7 @@ use crate::{Ev, RATE};
 #[cfg(any(windows, target_os = "linux"))]
 use crate::log;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
@@ -46,6 +46,23 @@ impl Resampler {
     }
 }
 
+/// Mic boost (the panel's Listening page): the mic's samples are multiplied by this before anything reads them, so a
+/// quiet laptop mic is heard at a normal speaking voice without raising its volume for every app. Stored as f32 bits;
+/// 1.0 (no boost) by default. set_gain takes decibels, 0 to 24.
+static GAIN: AtomicU32 = AtomicU32::new(0x3f80_0000);
+pub fn set_gain(db: f64) -> f32 {
+    let g = 10f64.powf(db.clamp(0.0, 24.0) / 20.0) as f32;
+    GAIN.store(g.to_bits(), Ordering::Relaxed);
+    g
+}
+fn gain() -> f32 {
+    f32::from_bits(GAIN.load(Ordering::Relaxed))
+}
+/// One boosted sample, kept inside the range a sample can hold (loud speech clips instead of wrapping).
+pub fn boost(s: f32, g: f32) -> f32 {
+    (s * g).clamp(-1.0, 1.0)
+}
+
 /// Where captured audio goes: the take buffer (16 kHz mono) and level events.
 pub struct Sink {
     buf: Arc<Mutex<Vec<f32>>>,
@@ -70,7 +87,8 @@ impl Sink {
     pub fn feed(&mut self, data: &[f32]) {
         let ch = self.channels;
         self.mono.clear();
-        self.mono.extend(data.chunks(ch).map(|f| f.iter().sum::<f32>() / f.len() as f32));
+        let g = gain();
+        self.mono.extend(data.chunks(ch).map(|f| boost(f.iter().sum::<f32>() / f.len() as f32, g)));
         if self.mono.is_empty() {
             return;
         }
@@ -320,6 +338,19 @@ pub fn open_mic(_sink: Sink) -> Result<Source, MicError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mic_boost() {
+        // 12 dB is about 4x, 6 dB about 2x; out-of-range asks are kept to 0..24 dB.
+        assert!((set_gain(12.0) - 3.981).abs() < 0.01);
+        assert!((set_gain(6.0) - 1.995).abs() < 0.01);
+        assert!((set_gain(-10.0) - 1.0).abs() < 1e-6);
+        assert!((set_gain(99.0) - 15.85).abs() < 0.01);
+        set_gain(0.0);
+        assert_eq!(boost(0.1, 4.0), 0.4);
+        assert_eq!(boost(0.5, 4.0), 1.0, "loud speech clips, it doesn't wrap");
+        assert_eq!(boost(-0.5, 4.0), -1.0);
+    }
 
     #[test]
     fn resamples_48k_to_16k_in_any_chunking() {

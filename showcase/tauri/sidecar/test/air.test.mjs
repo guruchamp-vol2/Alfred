@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { AIR_HELP, AIR_MOUSE_ONLY_WINDOWS, AIR_OFF, AIR_SOLIDS, airError, createAir, saveDrawing, shapesText } from '../air.mjs';
+import { AIR_COLORS, AIR_HELP, AIR_MOUSE_ONLY_WINDOWS, AIR_OFF, AIR_SOLIDS, AIR_WIDTHS, airError, createAir, saveDrawing, shapesText } from '../air.mjs';
 import { createTools } from '../tools.mjs';
 import { SCREEN_TOOLS } from '../agents.mjs';
 import { kindOfTool } from '../route.mjs';
@@ -48,6 +48,33 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   // Size doesn't matter: the same hand twice as far reads the same.
   const far = hand({ pinch: true }).map((p) => ({ x: 0.5 + (p.x - 0.5) / 2, y: 0.5 + (p.y - 0.5) / 2, z: 0 }));
   assert.equal(G.pose(far).pinch, true);
+}
+// Thumbs up and down: not a fist, not a pinch; a plain fist is neither.
+{
+  const curled = () => hand({ up: [false, false, false, false] });
+  const up = curled(); up[4] = { x: 0.42, y: 0.35, z: 0 };
+  const down = curled(); down[4] = { x: 0.42, y: 1.0, z: 0 };
+  const pu = G.pose(up), pd = G.pose(down), pf = G.pose(curled());
+  assert.equal(pu.thumbUp, true); assert.equal(pu.fist, false); assert.equal(pu.thumbDown, false);
+  assert.equal(pd.thumbDown, true); assert.equal(pd.fist, false);
+  assert.equal(pf.thumbUp, false); assert.equal(pf.thumbDown, false); assert.equal(pf.fist, true);
+  assert.equal(G.pose(hand()).thumbUp, false, 'an open hand is no thumbs up');
+}
+// A swipe: a quick throw sideways, once per throw; slow moves and closed hands don't count.
+{
+  const w = G.swipeWatch();
+  assert.deepEqual([0.3, 0.4, 0.5, 0.6].map((x, i) => w.push(i * 80, x, true)), [0, 0, 0, 1]);
+  assert.equal(w.push(400, 0.2, true), 0, 'resting after a swipe');
+  const left = G.swipeWatch();
+  assert.equal([0.7, 0.55, 0.4].map((x, i) => left.push(i * 100, x, true)).at(-1), -1);
+  const slow = G.swipeWatch();
+  assert.equal([0.3, 0.4, 0.5, 0.6].some((x, i) => slow.push(i * 300, x, true)), false);
+  const shut = G.swipeWatch();
+  assert.equal([0.3, 0.6].some((x, i) => shut.push(i * 80, x, false)), false);
+  // Held: once, after the time, and again only after letting go.
+  const held = G.holdWatch();
+  assert.equal(held('a', true, 0, 500), false); assert.equal(held('a', true, 600, 500), true); assert.equal(held('a', true, 900, 500), false);
+  held('a', false, 1000, 500); assert.equal(held('a', true, 1100, 500), false); assert.equal(held('a', true, 1700, 500), true);
 }
 // Mirrored like a mirror, the middle of the picture over the whole screen, clamped at the edges.
 {
@@ -272,7 +299,73 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   assert.match(side, /airHands: false/, 'off by default');
   assert.match(side, /const airOn = \(\) => !!config\.camera && !!config\.airHands;/, 'needs the camera on too');
   assert.match(side, /if \(!config\.camera && air\.state\(\)\.on\) air\.stop\(\);/, 'camera off stops it');
-  assert.match(read('../../src-tauri/src/main.rs'), /air::air_mouse\]/);
+  assert.match(read('../../src-tauri/src/main.rs'), /air::air_mouse, air::air_key\]/);
+  // Gesture shortcuts: the page answers prompts and hushes through host.js, and presses only the shell's fixed keys.
+  const host = read('../../../jarvis/host.js');
+  assert.match(host, /Jarvis\.answerPrompt = \(yes\) => \{ if \(!ask\?\.choices \|\| !ask\.id\) return false;/, 'only an Allow prompt on screen');
+  assert.match(host, /Jarvis\.hush = /);
+  const keys = [...page.matchAll(/key\('([a-z_]+)'\)/g)].map((m) => m[1]).concat([...page.matchAll(/'(desktop_right|desktop_left)'/g)].map((m) => m[1]));
+  const air = read('../../src-tauri/src/air.rs');
+  for (const k of new Set(keys)) assert.ok(air.includes(`"${k}" => Key::`), `the shell knows ${k}`);
+}
+
+// The pen: a colour or a size from the lists, for what's drawn next, the newest shape or everything; labels.
+{
+  const sent = [];
+  const air = createAir({ ui: (m) => sent.push(m), mouseOk: false, timeout: 50 });
+  assert.match(await air.run({ action: 'style' }), /^Say a colour \(teal, red/);
+  assert.match(await air.run({ action: 'style', color: 'chartreuse' }), /^Say a colour/, 'only the listed colours');
+  assert.equal(sent.length, 0);
+  assert.equal(await air.run({ action: 'style', color: 'red' }), 'The pen is now red.');
+  assert.deepEqual(sent.pop(), { kind: 'air_do', action: 'style', color: 'red', to: 'new' });
+  assert.equal(await air.run({ action: 'style', color: 'blue', width: 'thick', to: 'last' }), 'The pen is now blue and thick, and so is the newest shape.');
+  assert.deepEqual(sent.pop(), { kind: 'air_do', action: 'style', color: 'blue', width: 'thick', to: 'last' });
+  assert.match(await air.run({ action: 'style', width: 'extra thick', to: 'all' }), /and so is everything drawn\.$/);
+  assert.equal(await air.run({ action: 'label', text: 'kitchen' }), "Hand tracking isn't running. Start it first (action start).");
+  await air.run({ action: 'start' });
+  air.onState({ on: true, mode: 'draw' });
+  assert.equal(await air.run({ action: 'label', text: '   ' }), 'Say what the label should say (text).');
+  assert.match(await air.run({ action: 'label', text: 'x'.repeat(200) }), /^Labelled "x{80}"/, 'labels are short');
+  assert.equal(sent.pop().text.length, 80);
+  assert.equal(shapesText([{ type: 'text', text: 'kitchen', x: 10, y: 10, w: 50, h: 20 }]).includes('kitchen'), true, 'describe reads labels');
+  // The page knows every colour and size the tool offers.
+  const page = read('../../../jarvis/air.js');
+  for (const c of AIR_COLORS) assert.match(page, new RegExp(`\\b${c}: ('#|ACC)`), `the page has ${c}`);
+  for (const w of AIR_WIDTHS) assert.ok(page.includes(w.includes(' ') ? `'${w}':` : `${w}:`), `the page has ${w}`);
+}
+// Saving to their notes: the notes flag reaches the saver.
+{
+  const flags = [];
+  const air = createAir({ ui: (m) => { if (m.action === 'save') queueMicrotask(() => air.onShapes({ id: m.id, shapes: [{}], png: 'aGk=' })); }, save: async (buf, o) => { flags.push(o.notes); return 'C:\\notes\\Drawings\\d.png'; }, timeout: 50 });
+  assert.equal(await air.run({ action: 'save', to: 'notes' }), 'Saved the drawing as a picture: C:\\notes\\Drawings\\d.png');
+  await air.run({ action: 'save' });
+  assert.deepEqual(flags, [true, false]);
+  assert.match(read('../sidekick.mjs'), /path\.join\(brainDir\(\), 'Drawings'\)/);
+}
+// Gesture shortcuts: Windows only for now, like the air mouse.
+{
+  const air = createAir({ ui: () => {}, mouseOk: false });
+  assert.match(await air.run({ action: 'start', mode: 'gestures' }), /Windows only/);
+  const win = createAir({ ui: () => {}, mouseOk: true });
+  assert.match(await win.run({ action: 'start', mode: 'gestures' }), /^Starting gesture shortcuts/);
+}
+// Mic boost: a fixed list of steps, off by default, passed to the voice helper, which keeps it to 0..24 dB.
+{
+  const side = read('../sidekick.mjs'), panel = read('../../../panel/panel.js');
+  assert.match(side, /micBoost: 0,/);
+  assert.match(side, /function micBoosts\(\) \{ return \[0, 6, 12, 18\]; \}/);
+  assert.match(side, /id\.startsWith\('micboost:'\) && micBoosts\(\)\.includes\(Number/, 'only a step from the list is kept');
+  assert.match(side, /gain: micBoost\(\)/);
+  assert.match(panel, /act\(`micboost:\$\{x\}`\)/);
+  assert.match(read('../../src-tauri/src/main.rs'), /"cmd": "gain", "db": gain/);
+  assert.match(read('../../src-tauri/voice-win/src/main.rs'), /Some\("gain"\)/);
+  assert.match(read('../../src-tauri/voice-win/src/audio.rs'), /fn mic_boost\(\)/, 'the helper tests its clamp');
+}
+// Downloads, wherever Windows moved it (phone files land in Downloads/Jarvis inbox).
+{
+  const { downloadsDir } = await import('../secondbrain.mjs');
+  const home = process.platform === 'win32' ? 'C:\\Users\\nobody-here' : '/home/nobody-here';
+  assert.ok(downloadsDir(home).endsWith('Downloads'));
 }
 
 console.log('air: ok');

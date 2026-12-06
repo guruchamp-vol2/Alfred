@@ -22,7 +22,7 @@
     sha256: 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1', size: 7819105,
   };
   const VENDOR = new URL('jarvis/vendor/mediapipe/', document.baseURI).href;
-  const MODES = ['draw', 'mouse', '3d'];
+  const MODES = ['draw', 'mouse', '3d', 'gestures'];
   const IDLE_MS = 120_000; // no hand in view this long: it stops by itself
   const BYE_MS = 1500; // both open hands held still this long: stop
   const ACC = '#78ffe2', HOT = '#e6fffa', EDGE = 'rgba(3,39,34,0.6)', MONO = '"Martian Mono", ui-monospace, monospace';
@@ -30,8 +30,14 @@
     draw: 'pinch to draw · fist to move · pinch with both hands to resize · wave to erase',
     mouse: 'pinch to click · hold the pinch to drag · thumb + middle finger to right-click · fist to pause',
     '3d': 'draw a square, triangle or circle to build it · pinch a shape to turn it · fist to move · wave to clear',
+    gestures: 'thumbs up to allow · thumbs down to decline · palm up to stop me or pause · swipe to switch desktops',
   };
-  const NAMES = { draw: 'Air drawing', mouse: 'Air mouse', '3d': '3D' };
+  // Pen colours and sizes by name (the hand_tracking tool's style action); teal is the house colour.
+  const COLORS = { teal: ACC, red: '#ff6b6b', coral: '#ff8a7a', orange: '#ffa94d', amber: '#ffcf5c', yellow: '#ffe066', lime: '#b6f36b', green: '#69db7c', sky: '#7cc8ff', blue: '#4dabf7', lilac: '#b9a4ff', purple: '#b197fc', pink: '#f783ac', white: '#e8fffa' };
+  const WIDTHS = { thin: 2, normal: 3, thick: 6, 'extra thick': 10 };
+  const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
+  let style = { color: ACC, width: 3 };
+  const NAMES = { draw: 'Air drawing', mouse: 'Air mouse', '3d': '3D', gestures: 'Gesture shortcuts' };
   const CAMERA_ERRORS = { NotAllowedError: 'denied', SecurityError: 'denied', NotFoundError: 'none', OverconstrainedError: 'none', NotReadableError: 'busy', AbortError: 'busy' };
   const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
 
@@ -51,29 +57,37 @@
 
   // ---------------------------------------------------------------- the model: downloaded once, checked every time
   const hexOf = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
-  const good = async (bytes) => bytes.byteLength === MODEL.size && hexOf(await crypto.subtle.digest('SHA-256', bytes)) === MODEL.sha256;
-  async function model() {
+  const good = async (bytes, spec) => bytes.byteLength === spec.size && hexOf(await crypto.subtle.digest('SHA-256', bytes)) === spec.sha256;
+  // A model file (spec: url, sha256, size): from the page's cache when it's there and still passes its check, else
+  // downloaded once and checked. presence.js uses it too.
+  async function modelBytes(spec, getting) {
     const cache = window.caches ? await caches.open('jarvis-hands').catch(() => null) : null;
-    const kept = await cache?.match(MODEL.url).catch(() => null);
+    const kept = await cache?.match(spec.url).catch(() => null);
     if (kept) {
       const bytes = new Uint8Array(await kept.arrayBuffer());
-      if (await good(bytes)) return bytes;
-      await cache.delete(MODEL.url).catch(() => {});
+      if (await good(bytes, spec)) return bytes;
+      await cache.delete(spec.url).catch(() => {});
     }
-    status('Getting the hand model (8 MB, just this once)…');
-    const r = await fetch(MODEL.url, { cache: 'no-store' }).catch(() => null);
+    if (getting) status(getting);
+    const r = await fetch(spec.url, { cache: 'no-store' }).catch(() => null);
     if (!r?.ok) throw Object.assign(new Error(`download failed${r ? ` (${r.status})` : ''}`), { code: 'model' });
     const bytes = new Uint8Array(await r.arrayBuffer());
-    if (!(await good(bytes))) throw Object.assign(new Error('the model failed its check'), { code: 'model' });
-    await cache?.put(MODEL.url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {});
+    if (!(await good(bytes, spec))) throw Object.assign(new Error('the model failed its check'), { code: 'model' });
+    await cache?.put(spec.url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })).catch(() => {});
     return bytes;
   }
-  async function landmarker() {
+  const FILES = { wasmLoaderPath: VENDOR + 'vision_wasm_internal.js', wasmBinaryPath: VENDOR + 'vision_wasm_internal.wasm' };
+  /** MediaPipe's vision tasks, loaded once (with its metrics refused). */
+  let visionP = null;
+  function loadVision() {
     guardFetch();
-    const bytes = await model();
-    let vision;
-    try { vision = await import(VENDOR + 'vision_bundle.mjs'); } catch (e) { throw Object.assign(e, { code: 'load' }); }
-    const files = { wasmLoaderPath: VENDOR + 'vision_wasm_internal.js', wasmBinaryPath: VENDOR + 'vision_wasm_internal.wasm' };
+    visionP ??= import(VENDOR + 'vision_bundle.mjs').catch((e) => { visionP = null; throw Object.assign(e, { code: 'load' }); });
+    return visionP;
+  }
+  async function landmarker() {
+    const bytes = await modelBytes(MODEL, 'Getting the hand model (8 MB, just this once)…');
+    const vision = await loadVision();
+    const files = FILES;
     const opts = (delegate) => ({ baseOptions: { modelAssetBuffer: bytes, delegate }, runningMode: 'VIDEO', numHands: 2, minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.6, minTrackingConfidence: 0.5 });
     // The GPU is quicker; some machines can't give WebGL to it, and then the CPU does.
     try { return await vision.HandLandmarker.createFromOptions(files, opts('GPU')); } catch { /* fall through */ }
@@ -188,18 +202,21 @@
       if (seen.has(key)) key += i;
       seen.add(key);
       let h = s.hands.get(key);
-      if (!h) s.hands.set(key, (h = { key, filter: G.oneEuro(), wave: G.waveWatch(), pose: {}, born: t }));
+      if (!h) s.hands.set(key, (h = { key, filter: G.oneEuro(), wave: G.waveWatch(), swipe: G.swipeWatch(), pose: {}, born: t }));
       h.lm = lm;
       h.pose = G.pose(lm, h.pose);
       const [sx, sy] = G.toScreen(G.tipPoint(lm), W, H);
       h.pt = h.filter.at(sx, sy, t);
       h.waved = h.wave.push(t, 1 - G.palm(lm).x, h.pose.open);
+      h.swiped = h.swipe.push(t, 1 - G.palm(lm).x, h.pose.open);
     });
     for (const [k, h] of s.hands) if (!seen.has(k)) { s.hands.delete(k); lost(s, h); }
     const list = [...s.hands.values()].sort((a, b) => a.born - b.born);
     if (list.length) s.lastSeen = t;
     if (bye(s, list, t)) return;
-    if (s.mode === 'mouse') mouseStep(s, list, t);
+    if (thumbs(s, list, t)) return;
+    if (s.mode === 'gestures') gestureStep(s, list, t);
+    else if (s.mode === 'mouse') mouseStep(s, list, t);
     else shapeStep(s, list, t);
   }
   function lost(s, h) {
@@ -295,20 +312,50 @@
     if (s.mode === '3d') {
       const neat = G.tidy(st.pts), kind = G.solidFor(neat.type);
       if (kind) { shapes.push(solidFrom(neat, kind, t)); return; }
-      shapes.push({ ...neat, born: t });
+      shapes.push({ ...neat, born: t, color: style.color, width: style.width });
       return;
     }
-    shapes.push({ type: 'free', pts: st.pts, raw: true, born: t });
+    shapes.push({ type: 'free', pts: st.pts, raw: true, born: t, color: style.color, width: style.width });
   }
   function solidFrom(neat, kind, t) {
     const [x, y, w, h] = G.bbox(neat.pts);
     const line = neat.type === 'line';
     const size = line ? Math.max(40, Math.hypot(w, h)) : Math.max(40, Math.max(w, h));
     const roll = line ? -Math.atan2(neat.pts[1][1] - neat.pts[0][1], neat.pts[1][0] - neat.pts[0][0]) + Math.PI / 2 : 0;
-    return { solid: kind, at: [x + w / 2, y + h / 2], size, rot: { yaw: 0.6, pitch: 0.35, roll }, spin: true, born: t, pts: neat.pts };
+    return { solid: kind, at: [x + w / 2, y + h / 2], size, rot: { yaw: 0.6, pitch: 0.35, roll }, spin: true, born: t, pts: neat.pts, color: neat.color ?? style.color };
   }
 
   // ---------------------------------------------------------------- the air mouse
+  // ---------------------------------------------------------------- gesture shortcuts
+  // In every mode: a thumbs up held a moment answers an Allow prompt on screen with Allow, a thumbs down with Don't
+  // allow. Only when one is showing; otherwise they do nothing.
+  const held = G.holdWatch();
+  function thumbs(s, list, t) {
+    const h = list[0];
+    if (!h) return false;
+    const up = held('up', h.pose.thumbUp, t, 700), down = held('down', h.pose.thumbDown, t, 700);
+    if (up || down) {
+      if (R.answerPrompt?.(up)) { status(up ? 'Allowed 👍' : 'Declined 👎', 2); R.sfx?.play?.('tick'); }
+      return true;
+    }
+    return h.pose.thumbUp || h.pose.thumbDown;
+  }
+  // Gestures mode: an open palm held still stops Jarvis talking (or plays/pauses media); a swipe switches desktops.
+  function gestureStep(s, list, t) {
+    const h = list[0];
+    if (!h) return;
+    if (h.swiped) { key(h.swiped > 0 ? 'desktop_right' : 'desktop_left'); status(h.swiped > 0 ? 'Next desktop →' : '← Previous desktop', 1.5); held('palm', false, t, 0); return; }
+    const still = h.lastPt && Math.hypot(h.pt[0] - h.lastPt[0], h.pt[1] - h.lastPt[1]) < 12;
+    h.lastPt = h.pt.slice();
+    if (held('palm', h.pose.open && still && list.length === 1, t, 800)) {
+      if (R.hush?.()) status('Stopped ✋', 1.5);
+      else { key('playpause'); status('Play / pause', 1.5); }
+    }
+  }
+  function key(name) {
+    invoke?.('air_key', { key: name }).catch((e) => status(String(e).includes('not here') ? 'That shortcut works on Windows only for now.' : "That shortcut didn't work.", 3));
+  }
+
   function mouseState() { return { hand: null, pinchT: 0, at: null, dragging: false, down: false, rightT: 0, last: null, sent: null, hist: [], broken: false }; }
   function mouse(button, pt) {
     if (!pt || !invoke) return;
@@ -378,15 +425,27 @@
   }
   const straight = (s) => !s.raw && s.type !== 'free';
   function shapePath(s) {
-    if (!straight(s)) return pen(s.pts, G.closed(s), { glow: lit(s) });
+    if (s.type === 'text') return label(s);
+    const color = s.color ?? ACC, width = s.width ?? 3;
+    if (!straight(s)) return pen(s.pts, G.closed(s), { glow: lit(s), color, width });
     ctx.beginPath();
     s.pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
     if (G.closed(s)) ctx.closePath();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.strokeStyle = EDGE; ctx.lineWidth = 6; ctx.shadowBlur = 0; ctx.stroke();
-    ctx.strokeStyle = ACC; ctx.lineWidth = 3; ctx.shadowColor = ACC; ctx.shadowBlur = 14 * lit(s); ctx.stroke();
+    ctx.strokeStyle = EDGE; ctx.lineWidth = width + 3; ctx.shadowBlur = 0; ctx.stroke();
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.shadowColor = color; ctx.shadowBlur = 14 * lit(s); ctx.stroke();
     ctx.shadowBlur = 0;
-    if (G.closed(s)) { ctx.fillStyle = 'rgba(120,255,226,0.06)'; ctx.fill(); }
+    if (G.closed(s)) { ctx.fillStyle = `rgba(${rgbOf(color)},0.06)`; ctx.fill(); }
+  }
+  // A label: its text fills its box (two corners in pts), so moving and resizing it work like any shape.
+  function label(s) {
+    const [x, y, w, h] = G.bbox(s.pts);
+    ctx.font = `600 ${Math.max(8, h * 0.78).toFixed(1)}px ${MONO}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineWidth = 4; ctx.strokeStyle = EDGE; ctx.strokeText(s.text, x + w / 2, y + h / 2, w);
+    ctx.fillStyle = s.color ?? ACC; ctx.shadowColor = s.color ?? ACC; ctx.shadowBlur = 10 * lit(s);
+    ctx.fillText(s.text, x + w / 2, y + h / 2, w);
+    ctx.shadowBlur = 0; ctx.textAlign = 'start';
   }
   const lit = (s) => { const t = performance.now(), a = Math.max(0, 1 - (t - (s.born ?? 0)) / 600), b = Math.max(0, 1 - (t - (s.lit ?? 0)) / 300); return 0.5 + Math.max(a, b) * 1.2; };
   function solid(s, t, dt, still = false) {
@@ -399,8 +458,8 @@
       for (let i = 1; i < pts.length; i++) {
         const z = (pts[i - 1][2] + pts[i][2]) / 2, a = 0.95 - (z + 1) * 0.33;
         ctx.beginPath(); ctx.moveTo(pts[i - 1][0], pts[i - 1][1]); ctx.lineTo(pts[i][0], pts[i][1]);
-        ctx.strokeStyle = `rgba(120,255,226,${(a * k).toFixed(3)})`; ctx.lineWidth = z < 0 ? 2.6 : 1.6;
-        ctx.shadowColor = ACC; ctx.shadowBlur = 10 * lit(s); ctx.stroke();
+        ctx.strokeStyle = `rgba(${rgbOf(s.color ?? ACC)},${(a * k).toFixed(3)})`; ctx.lineWidth = z < 0 ? 2.6 : 1.6;
+        ctx.shadowColor = s.color ?? ACC; ctx.shadowBlur = 10 * lit(s); ctx.stroke();
       }
     }
     ctx.shadowBlur = 0;
@@ -414,7 +473,7 @@
     ctx.stroke();
     ctx.fillStyle = 'rgba(120,255,226,0.35)';
     for (const p of P) { ctx.beginPath(); ctx.arc(p[0], p[1], 2.2, 0, Math.PI * 2); ctx.fill(); }
-    if (mode === 'mouse') return; // the real pointer is the cursor
+    if (mode === 'mouse' || mode === 'gestures') return; // the real pointer is the cursor; gestures need none
     const [x, y] = h.pt;
     ctx.lineWidth = 2; ctx.strokeStyle = h.pose.pinch ? HOT : ACC; ctx.shadowColor = ACC; ctx.shadowBlur = 10;
     ctx.beginPath();
@@ -445,7 +504,7 @@
     ctx.setTransform(d, 0, 0, d, 0, 0);
     ctx.clearRect(0, 0, innerWidth, innerHeight);
     for (const s of shapes) { if (s.hidden) continue; if (s.solid) solid(s, t, dt); else shapePath(s); }
-    if (S?.stroke) pen(S.stroke.pts, false, { glow: 1 });
+    if (S?.stroke) pen(S.stroke.pts, false, { glow: 1, color: style.color, width: style.width });
     if (S) for (const h of S.hands.values()) hand(h, S.mode);
     if (S?.bye) {
       // Holding both hands up: a ring fills until it stops.
@@ -495,15 +554,33 @@
     if (m.action === 'undo') { if (history.length) shapes = history.pop(); }
     else if (m.action === 'clear') { if (shapes.length) { keep(); shapes = []; } }
     else if (m.action === 'tidy') {
-      if (shapes.some((s) => s.raw)) { keep(); shapes = shapes.map((s) => (s.raw ? { ...G.tidy(s.pts), born: t } : s)); }
+      if (shapes.some((s) => s.raw)) { keep(); shapes = shapes.map((s) => (s.raw ? { ...G.tidy(s.pts), born: t, color: s.color, width: s.width } : s)); }
     } else if (m.action === 'make3d') {
       keep();
-      shapes = shapes.map((s) => { if (s.solid) return s; const neat = s.raw ? G.tidy(s.pts) : s, kind = G.solidFor(neat.type); return kind ? solidFrom(neat, kind, t) : s; });
+      shapes = shapes.map((s) => { if (s.solid) return s; const neat = s.raw ? { ...G.tidy(s.pts), color: s.color } : s, kind = G.solidFor(neat.type); return kind ? solidFrom(neat, kind, t) : s; });
       setMode('3d');
+    } else if (m.action === 'style') {
+      const color = COLORS[String(m.color ?? '').toLowerCase()], width = WIDTHS[String(m.width ?? '').toLowerCase()];
+      if (color) style.color = color;
+      if (width) style.width = width;
+      const vis = shapes.filter((s) => !s.hidden);
+      const targets = m.to === 'all' ? vis : m.to === 'last' ? vis.slice(-1) : [];
+      if (targets.length) { keep(); for (const s of targets) { if (color) s.color = color; if (width && !s.solid && s.type !== 'text') s.width = width; s.lit = t; } }
+    } else if (m.action === 'label' && m.text) {
+      // Under the newest shape, else in the middle of the screen; in the pen's colour.
+      keep();
+      canvas();
+      const text = String(m.text).slice(0, 80), size = 22;
+      ctx.font = `600 ${size}px ${MONO}`;
+      const w = ctx.measureText(text).width + 8, h = size * 1.3;
+      const last = [...shapes].reverse().find((s) => !s.hidden);
+      let cx = innerWidth / 2, cy = innerHeight / 2;
+      if (last) { const [bx, by, bw, bh] = last.solid ? [last.at[0] - last.size / 2, last.at[1] - last.size / 2, last.size, last.size] : G.bbox(last.pts); cx = bx + bw / 2; cy = Math.min(innerHeight - h, by + bh + h * 0.9); }
+      shapes.push({ type: 'text', text, pts: [[cx - w / 2, cy - h / 2], [cx + w / 2, cy + h / 2]], color: style.color, born: t });
     } else if (m.action === 'add' && G.SOLID_NAMES.includes(m.shape)) {
       keep();
       const size = Math.min(innerWidth, innerHeight) * 0.28, n = shapes.filter((s) => s.solid).length;
-      shapes.push({ solid: m.shape, at: [innerWidth / 2 + ((n % 3) - 1) * size * 1.2, innerHeight / 2], size, rot: { yaw: 0.6, pitch: 0.35, roll: 0 }, spin: true, born: t, pts: [] });
+      shapes.push({ solid: m.shape, at: [innerWidth / 2 + ((n % 3) - 1) * size * 1.2, innerHeight / 2], size, rot: { yaw: 0.6, pitch: 0.35, roll: 0 }, spin: true, born: t, pts: [], color: style.color });
       if (S && S.mode !== '3d') setMode('3d');
     }
     canvas();
@@ -517,5 +594,7 @@
     },
     get active() { return !!S; },
     get mode() { return S?.mode ?? null; },
+    // For presence.js: the same checked model download and MediaPipe loader.
+    modelBytes: (spec) => modelBytes(spec, null), vision: loadVision, files: FILES,
   };
 })();

@@ -974,6 +974,10 @@
           : v.keys ? `Hold ${v.keys} to talk` : 'Press your talk shortcut to talk', v.on, () => act('voice'), 'voice'),
         v.download && v.download.status !== 'downloading' ? el('div', { className: 'links' }, link(v.download.status === 'error' ? 'Retry the download' : `Download (${v.download.size})`, () => act('voicedl'), { k: 'voicedl' })) : null,
         micPicker(v),
+        // Mic boost (Windows and Linux): louder inside Jarvis only, for a quiet laptop mic.
+        !v.mac && v.boosts ? el('p', { className: 'sub', textContent: 'Mic boost: if I only hear you when you speak up' }) : null,
+        !v.mac && v.boosts ? picks('Mic boost', v.boosts.map((d) => [String(d), d ? `+${d} dB` : 'Off']), String(v.boost ?? 0), (x) => act(`micboost:${x}`), 'micboost',
+          { 0: 'Your mic as it is.', 6: 'A little louder.', 12: 'Louder: for a quiet laptop mic.', 18: 'Much louder. Noise may wake me.' }) : null,
         v.mac ? toggle('Mute Mac while talking', 'Other sounds go quiet while you talk', v.mute, () => act('mutetalk'), 'mutetalk') : null,
         v.mac && v.on ? speakPicker(v) : null)
       : group(null, 'When the mic opens without a key.', null,
@@ -1091,9 +1095,9 @@
     telegram: 'In Telegram, message @BotFather, send /newbot, then paste the token it gives you.',
   };
   // Hand tracking (sidecar air.mjs): the setting, Start/Stop, and which mode. The air mouse is Windows only for now.
-  const AIR_NAME = { draw: 'air drawing', mouse: 'air mouse', '3d': '3D' };
+  const AIR_NAME = { draw: 'air drawing', mouse: 'air mouse', '3d': '3D', gestures: 'gesture shortcuts' };
   function airRows(a) {
-    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D']];
+    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D'], ...(a.mouseOk ? [['gestures', 'Gestures']] : [])];
     return [
       toggle('Hand tracking', 'Draw, move shapes and build 3D shapes with your hands in the air. Seen on this computer only.', !!a.enabled, () => act('airhands'), 'airhands'),
       a.enabled ? el('div', { className: 'setting' },
@@ -1105,7 +1109,21 @@
         [link('Save', () => act('airsave'), { k: 'airsave', aria: 'Save the drawing as a picture' }),
           link('Open folder', () => act('airdrawings'), { k: 'airdrawings', aria: 'Open the Jarvis drawings folder' })]) : null,
       a.enabled ? picks('Hands mode', modes, a.on ? a.mode : null, (x) => act(`airmode_${x}`), 'airmode',
-        { draw: 'Pinch to draw, fist to move, wave to erase.', mouse: 'Your finger moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.' }) : null,
+        { draw: 'Pinch to draw, fist to move, wave to erase.', mouse: 'Your finger moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.', gestures: 'Thumbs up allows, palm stops me, swipe switches desktops.' }) : null,
+    ];
+  }
+
+  // Watching while they work (sidecar presence.mjs): what to do on stepping away, posture nudges, break reminders.
+  function watchRows(w) {
+    const away = [['none', 'Nothing'], ['pause', 'Pause media'], ...(w.lockOk ? [['lock', 'Lock PC']] : [])];
+    return [
+      toggle('Watch while I work', 'Notice when you step away, slouch, or need a break. Seen on this computer only.', !!w.on, () => act('watch'), 'watch'),
+      w.on ? el('p', { className: 'sub', textContent: 'When you step away (1 minute)' }) : null,
+      w.on ? picks('When you step away', away, w.awayAction, (x) => act(`awayaction_${x}`), 'awayaction',
+        { none: 'Just notice.', pause: 'Pause what is playing, and play it again when you are back.', lock: 'Lock the computer.' }) : null,
+      w.on ? toggle('Posture nudges', 'A word when you have been slumped or leaning in for a few minutes.', w.posture, () => act('posture'), 'posture') : null,
+      w.on ? el('p', { className: 'sub', textContent: 'Break reminders' }) : null,
+      w.on ? picks('Break reminders', w.breaks.map((n) => [String(n), n ? `${n} min` : 'Off']), String(w.breakMin), (x) => act(`breakmin_${x}`), 'breakmin') : null,
     ];
   }
 
@@ -1151,6 +1169,7 @@
         }, 'camera'),
         state.camera ? toggle('Remember where things are', 'When I find something, I keep a line of words about where. No pictures, 30 days.', !!state.cameraMemory, () => act('cameramemory'), 'cameramemory') : null,
         state.camera && state.air ? airRows(state.air) : null,
+        state.camera && state.watch ? watchRows(state.watch) : null,
         state.phone ? phoneRows(state.phone) : null,
         state.actions ? toggle('Skip Allow prompts', 'Go ahead without asking first. Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
         state.recentActivity != null ? toggle('Recent activity', 'Keep a list of what you asked and what I did on Home, until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
@@ -1581,8 +1600,8 @@
       fallbacks: { on: true, slots: ['gemini:gemini-3.8-flash', ''], limited: [{ label: 'Claude', until: at + 40 * 60e3 }], using: 'gemini:gemini-3.8-flash' },
       // Effort per slot: '' is automatic (low); computer use is set to High, and backup 1 (Gemini, which only thinks at High) too.
       efforts: { default: '', computer: 'high', code: '', agents: '', draw: '', web: '', backup1: 'high', backup2: '' },
-      voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Jarvis', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
-      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, camera: true, cameraMemory: false, air: { enabled: true, on: true, mode: 'draw', mouseOk: true }, phone: { on: true, app: 'discord', bot: 'My Jarvis', invite: true, paired: false, pairedName: '', code: '482913', codeMinutes: 9, error: null, running: 0 }, login: { on: true },
+      voice: { on: true, keys: '⌃⌥', ready: true, mac: true, lang: 'auto', langOnline: null, studioSpeak: 'short', mute: true, autoListen: q.has('listen'), listenEvery: false, listenSecs: 8, listenChoices: [3, 5, 8, 10, 15], boosts: [0, 6, 12, 18], boost: 6, mics: [{ id: 'BuiltIn', name: 'MacBook Pro Microphone' }, { id: 'airpods', name: 'AirPods Pro' }], mic: '', micAuto: 'MacBook Pro Microphone', wake: !q.has('nowake'), wakeWord: false, wakeName: 'Jarvis', download: null }, askKeys: '⌥⌘', brief: { on: true, todoist: false, canTodoist: true }, focus: { until: null, task: '', list: ['YouTube', 'Reddit', 'X', 'Steam', 'Netflix'], custom: false }, sync: { dir: '', at: null, error: null, paused: false }, secondBrain: { saved: null, using: null, missing: false, found: [], home: '/Users/you' }, shortcuts: { talk: { value: 'control+option', pairs: [['control+option', 'Control+Option'], ['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] }, keys: [{ id: 'summon', words: 'Control+Option+S' }, { id: 'snap', words: 'Control+Option+A' }, { id: 'list', words: 'Control+Option+L' }] }, writeKeys: { value: 'option+command', pairs: [['option+command', 'Option+Command'], ['control+command', 'Control+Command'], ['control+shift', 'Control+Shift'], ['option+shift', 'Option+Shift']] },
+      sound: true, notch: q.has('notch') || q.has('capsule') ? 'drop' : null, notchReal: q.has('notch'), actions: false, skipAllow: false, camera: true, cameraMemory: false, air: { enabled: true, on: true, mode: 'draw', mouseOk: true }, watch: { on: true, running: true, awayAction: 'pause', posture: true, breakMin: 60, actions: ['none', 'pause', 'lock'], breaks: [0, 30, 60, 90, 120], lockOk: true }, phone: { on: true, app: 'discord', bot: 'My Jarvis', invite: true, paired: false, pairedName: '', code: '482913', codeMinutes: 9, error: null, running: 0 }, login: { on: true },
       update: { available: new URLSearchParams(location.search).has('update') && new URLSearchParams(location.search).get('update') !== 'failed' ? '0.9.1' : null, installing: false, checking: false, result: null },
       intro: false,
     };

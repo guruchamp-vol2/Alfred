@@ -864,6 +864,12 @@ impl Voice {
                     self.stop_wake(); // wake listening starts again on the new mic
                 }
                 Some("wake") => self.set_wake(msg.get("on").and_then(Value::as_bool) == Some(true)),
+                // Mic boost in dB (0 to 24), from the panel; it applies at once, to the open mic too.
+                Some("gain") => {
+                    let db = msg.get("db").and_then(Value::as_f64).unwrap_or(0.0);
+                    let g = audio::set_gain(db);
+                    log(&format!("mic boost: {db:.0} dB (x{g:.2})"));
+                }
                 Some("wake_name") => {
                     let ok = self.wake.set_name(msg.get("word").and_then(Value::as_str));
                     log(if !ok { "wake name refused" } else if self.wake.custom().is_some() { "wake name: custom" } else { "wake name: Jarvis" });

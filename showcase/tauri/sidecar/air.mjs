@@ -16,13 +16,13 @@ import { SAFE, checkWrite } from './safety.mjs';
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** Saves a drawing (PNG bytes) as "Drawing <date> <time>.png" in dir, with " (2)" and on when that's taken: always a
  *  new file, never one overwritten, and only where write_file could write (safety.mjs checkWrite). Returns its path. */
-export async function saveDrawing(png, { dir, home, now = new Date(), fs = fsp } = {}) {
+export async function saveDrawing(png, { dir, home, now = new Date(), fs = fsp, readOnly = [] } = {}) {
   if (!Buffer.isBuffer(png) || png.length < 16 || !png.subarray(0, 8).equals(PNG)) throw new Error('That drawing is not a picture.');
   const two = (n) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}`;
   for (let i = 1; i <= 50; i++) {
     const f = path.join(dir, `Drawing ${stamp}${i > 1 ? ` (${i})` : ''}.png`);
-    const v = checkWrite(f, home, { exists: false });
+    const v = checkWrite(f, home, { exists: false, readOnly });
     if (v.level !== SAFE) throw new Error(v.reason);
     await fs.mkdir(dir, { recursive: true });
     try { await fs.writeFile(f, png, { flag: 'wx' }); return f; } catch (e) { if (e?.code !== 'EEXIST') throw e; }
@@ -30,10 +30,12 @@ export async function saveDrawing(png, { dir, home, now = new Date(), fs = fsp }
   throw new Error('There are too many drawings with that name already.');
 }
 
-export const AIR_MODES = ['draw', 'mouse', '3d'];
-export const AIR_ACTIONS = ['start', 'stop', 'tidy', 'clear', 'undo', 'make3d', 'add', 'describe', 'save'];
+export const AIR_MODES = ['draw', 'mouse', '3d', 'gestures'];
+export const AIR_ACTIONS = ['start', 'stop', 'tidy', 'clear', 'undo', 'make3d', 'add', 'describe', 'save', 'style', 'label'];
+export const AIR_COLORS = ['teal', 'red', 'coral', 'orange', 'amber', 'yellow', 'lime', 'green', 'sky', 'blue', 'lilac', 'purple', 'pink', 'white'];
+export const AIR_WIDTHS = ['thin', 'normal', 'thick', 'extra thick'];
 export const AIR_SOLIDS = ['cube', 'pyramid', 'sphere', 'cylinder', 'cone', 'torus'];
-export const AIR_NAMES = { draw: 'air drawing', mouse: 'the air mouse', '3d': '3D in the air' };
+export const AIR_NAMES = { draw: 'air drawing', mouse: 'the air mouse', '3d': '3D in the air', gestures: 'gesture shortcuts' };
 export const AIR_OFF = 'Hand tracking is off. Tell the user to turn on "Use the camera" and then "Hand tracking" on the General page of the Jarvis panel; it stays off until they do.';
 export const AIR_MOUSE_ONLY_WINDOWS = 'The air mouse works on Windows only for now. Offer air drawing or 3D instead.';
 /** How to use each mode, for the model to pass on in a sentence or two. */
@@ -41,6 +43,7 @@ export const AIR_HELP = {
   draw: 'Pinch thumb and index finger to draw, open the hand to stop. Make a fist over a shape to grab and move it; pinch with both hands to resize or turn it. Wave an open hand to wipe it all. Say "clean it up" to turn sketches into neat shapes.',
   mouse: 'The index finger moves the pointer. A quick pinch clicks, a held pinch drags, thumb to middle finger right-clicks, and a fist pauses the pointer.',
   '3d': 'Draw a square, triangle or circle in the air and it becomes a cube, pyramid or ball. Pinch a shape to turn it, make a fist to move it, pinch with both hands to resize. Wave to clear.',
+  gestures: 'Hold a thumbs up to say Allow to a prompt, a thumbs down to decline. Hold up an open palm to stop me talking, or to play or pause music. Swipe an open hand sideways to switch desktops.',
 };
 const STOP_HOW = 'To stop: hold up both open hands for a second, or ask.';
 
@@ -55,7 +58,7 @@ export function airError(code) {
 export function shapesText(list) {
   if (!Array.isArray(list) || !list.length) return 'Nothing is drawn yet.';
   return 'Drawn so far (oldest first; screen points, x,y is the top left corner):\n' + list.slice(0, 40).map((s, i) =>
-    `${i + 1}. ${String(s.kind).slice(0, 20)}${s.solid ? ' (3D)' : ''} at ${s.x},${s.y}, ${s.w}×${s.h}`).join('\n') + (list.length > 40 ? `\n…and ${list.length - 40} more` : '');
+    `${i + 1}. ${String(s.kind).slice(0, 20)}${s.text ? ` "${String(s.text).slice(0, 80)}"` : ''}${s.solid ? ' (3D)' : ''} at ${s.x},${s.y}, ${s.w}×${s.h}`).join('\n') + (list.length > 40 ? `\n…and ${list.length - 40} more` : '');
 }
 
 /**
@@ -99,10 +102,10 @@ export function createAir({ ui, mouseOk = process.platform === 'win32', device =
     /** The page reloaded: whatever ran there is gone. */
     reset() { on = false; for (const f of waiting.values()) f(null); waiting.clear(); },
     /** The hand_tracking tool: what the model asked, done, and a line back for it. */
-    async run({ action, mode: want, shape } = {}) {
+    async run({ action, mode: want, shape, color, width, text, to } = {}) {
       if (action === 'start') {
         const m = want ?? (on ? mode : null) ?? 'draw';
-        if (m === 'mouse' && !mouseOk) return AIR_MOUSE_ONLY_WINDOWS;
+        if ((m === 'mouse' || m === 'gestures') && !mouseOk) return m === 'mouse' ? AIR_MOUSE_ONLY_WINDOWS : 'Gesture shortcuts work on Windows only for now. Offer air drawing or 3D instead.';
         const first = !fetched && !on;
         start(m);
         return `Starting ${AIR_NAMES[m]}${first ? ' (the first time takes a few seconds while the hand model downloads)' : ''}. The camera light stays on while it runs. Tell them how, briefly: ${AIR_HELP[m]} ${STOP_HOW}`;
@@ -120,10 +123,23 @@ export function createAir({ ui, mouseOk = process.platform === 'win32', device =
         const got = await ask('save');
         if (!got) return "The drawing didn't answer. Try again in a moment.";
         if (!got.png) return 'Nothing to save: draw something first.';
-        const where = await save(Buffer.from(String(got.png), 'base64'));
+        const where = await save(Buffer.from(String(got.png), 'base64'), { notes: to === 'notes' });
         return `Saved the drawing as a picture: ${where}`;
       }
+      if (action === 'style') {
+        const c = AIR_COLORS.includes(color) ? color : null, w = AIR_WIDTHS.includes(width) ? width : null;
+        if (!c && !w) return `Say a colour (${AIR_COLORS.join(', ')}) or a size (${AIR_WIDTHS.join(', ')}).`;
+        const where = to === 'last' || to === 'all' ? to : 'new';
+        ui({ kind: 'air_do', action: 'style', ...(c ? { color: c } : {}), ...(w ? { width: w } : {}), to: where });
+        return `The pen is now ${[c, w].filter(Boolean).join(' and ')}${where === 'last' ? ', and so is the newest shape' : where === 'all' ? ', and so is everything drawn' : ''}.`;
+      }
       if (!on) return 'Hand tracking isn\'t running. Start it first (action start).';
+      if (action === 'label') {
+        const t = String(text ?? '').trim().slice(0, 80);
+        if (!t) return 'Say what the label should say (text).';
+        ui({ kind: 'air_do', action: 'label', text: t });
+        return `Labelled "${t}" under the newest shape. They can move it with a fist like any shape.`;
+      }
       if (action === 'describe') { const got = await ask('describe'); return got ? shapesText(got.shapes) : "The drawing didn't answer. Try again in a moment."; }
       if (action === 'make3d') { ui({ kind: 'air_do', action: 'make3d' }); mode = '3d'; return `Turned the shapes into 3D solids (squares to cubes, triangles to pyramids, circles to balls, lines to rods). ${AIR_HELP['3d']}`; }
       if (action === 'tidy' || action === 'clear' || action === 'undo') {

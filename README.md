@@ -88,12 +88,33 @@ hand model (8 MB) once.
   finger right-clicks, and a fist pauses the pointer
 - **3D:** draw a square, triangle or circle and it becomes a cube, pyramid or ball. Pinch a shape to turn it, make a
   fist to move it, and pinch with both hands to resize it. You can also say "add a torus" or "make it 3D"
+- **Gestures** (Windows): hold a thumbs up to answer yes to Jarvis's Allow prompt (thumbs down for no), swipe left or
+  right to change desktop, and hold an open palm still to stop Jarvis talking (or play and pause your music)
+
+While drawing, say "draw in red", "make it thick", "make the last one blue" or "label it kitchen". Colours: teal,
+red, coral, orange, amber, yellow, lime, green, sky, blue, lilac, purple, pink and white.
 
 Hold up both open hands for a second to stop. It also stops after two minutes with no hand in view. The camera
 light stays on while it runs.
 
 To keep a drawing, say "save my drawing" or press **Save** on the General page, even just after it stops. It's saved
-as a picture in your Pictures folder, under **Jarvis drawings**. **Open folder** opens that folder.
+as a picture in your Pictures folder, under **Jarvis drawings**. **Open folder** opens that folder. Say "save my
+drawing to my notes" to put it in your second brain's **Drawings** folder instead.
+
+### Watch while I work
+
+Turn on **Watch while I work** (General page, under Use the camera). The camera looks for your face twice a second,
+on your computer, and no picture is kept or sent.
+
+- **Away:** after a minute without you, Jarvis pauses what's playing and plays it again when you're back. You can
+  pick **Lock** (locks the computer) or **Nothing** instead
+- **Posture:** if you lean in or slump for three minutes, Jarvis says so (at most every 20 minutes)
+- **Breaks:** a reminder after 30, 60, 90 or 120 minutes at the desk. Five minutes away starts the count again
+
+### Mic boost
+
+If Jarvis only hears you when you speak up, pick **+6**, **+12** or **+18 dB** under **Mic boost** on the panel's
+Listening page (Windows, Linux). Also check the input volume in your computer's sound settings.
 
 ## Phone link
 
@@ -106,7 +127,10 @@ page and pick the app.
    click **Reset Token** and copy it
 2. In Jarvis, click **Add token** and paste it. Jarvis opens a page to add the bot to a server of yours (make one with
    **+** in Discord if you have none); Discord only lets you message bots you share a server with
-3. In Discord, open the bot's profile, click **Message** and send the 6-digit code Jarvis shows (it works for 10 minutes)
+3. In Discord, open the bot's profile (click it in the server's member list), click **Message** and send the 6-digit
+   code Jarvis shows (it works for 10 minutes). From then on you just DM the bot
+
+The bot only reads its direct messages, so it needs no permissions and no privileged intents.
 
 **Telegram**
 
@@ -116,6 +140,19 @@ page and pick the app.
 Each message runs as a background agent on your computer (files, the web, your connections, never the screen), and
 its answer comes back in the chat. Jarvis ignores every other chat, takes at most 20 messages an hour, and anything
 risky waits for your yes at the computer. Send `status` to see what's running and `unpair` to stop it.
+
+**Files and commands**
+
+- Send a photo or file and it's saved in **Downloads/Jarvis inbox** on your computer. Add a question ("what is
+  this?") and an agent looks at it
+- `send ~/Documents/notes.pdf` sends a file from your computer to the chat. Files with keys or passwords are refused,
+  and the limit is 10 MB on Discord and 25 MB on Telegram
+- At the computer, say "send the report to my phone"
+- `screenshot` sends your screen, `lock` locks the computer, and `pause`, `play`, `next` and `previous` control your
+  music
+- Files an agent makes for you come back with its answer (up to three)
+
+Jarvis can't control the phone itself. Discord and Telegram bots can only send and receive messages.
 
 ## Second brain
 
@@ -174,6 +211,7 @@ Risky things start off. Defaults:
   "camera":       false, // look_through_camera
   "cameraMemory": false, // where things were, as words
   "airHands":     false, // hand tracking (needs the camera)
+  "watch":        false, // watch while I work: away, posture, breaks (needs the camera)
   "phone":        false, // the phone link (Discord or Telegram)
   "rawReadOnly":  true,  // fixed: _raw is never written
   "telemetry":    false  // fixed: nothing goes to the developer

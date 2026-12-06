@@ -2212,6 +2212,13 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
         // Whether any screen has a camera notch: the notch capsule is only offered then.
         Some("notch_screen") => to_sidecar(app, &json!({ "type": "notch_screen", "on": HAS_NOTCH.load(Ordering::SeqCst) })),
         // The panel's mic picker: ask for the list, and pass on the pick (an id from it, or "" for automatic).
+        // A key from air.rs's fixed list (media, desktops, lock), for the away watch and the phone link; the answer
+        // goes back as press_done so the sidecar can say whether it worked.
+        Some("press") => {
+            let key = msg.get("key").and_then(Value::as_str).unwrap_or("");
+            let res = air::press(key);
+            to_sidecar(app, &json!({ "type": "press_done", "id": msg.get("id"), "ok": res.is_ok(), "error": res.err() }));
+        }
         Some("voice_mics") => to_voice(app, &json!({ "cmd": "mics" })),
         Some("voice_mic") => to_voice(app, &json!({ "cmd": "mic", "id": msg.get("id").and_then(Value::as_str).unwrap_or("") })),
         Some("voice_config") => {
@@ -2229,6 +2236,9 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
                 to_voice(app, &json!({ "cmd": "wake", "on": wake }));
                 let name = msg.get("wakeName").and_then(Value::as_str).unwrap_or("");
                 to_voice(app, &json!({ "cmd": "wake_name", "word": name }));
+                // Mic boost in dB (Windows and Linux helper; the macOS one ignores it).
+                let gain = msg.get("gain").and_then(Value::as_f64).unwrap_or(0.0);
+                to_voice(app, &json!({ "cmd": "gain", "db": gain }));
                 // The language takes are recognised in ("auto": the Mac's own language list). macOS helper only.
                 let lang = msg.get("lang").and_then(Value::as_str).unwrap_or("auto");
                 to_voice(app, &json!({ "cmd": "lang", "id": lang }));
@@ -2300,7 +2310,7 @@ fn main() {
         .manage(HighlightChord(Mutex::new(vec!["control".into(), "command".into()])))
         .manage(VoiceModel(Mutex::new(None)))
         .manage(PermGuide(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_scale, pick_folder, esc_watch, relaunch, focus_guide, guide_aside, drag_window, air::air_mouse])
+        .invoke_handler(tauri::generate_handler![buddy, ink_wait, set_hot, set_hit_rects, sidecar_send, set_typing, perm_status, perm_request, perm_guide, screen_check, open_settings, onboarding_finish, guide_close, panel_hide, panel_scale, pick_folder, esc_watch, relaunch, focus_guide, guide_aside, drag_window, air::air_mouse, air::air_key])
         .on_menu_event(|app, e| match e.id.as_ref() {
             "quit" => app.exit(0),
             "restart" => spawn_sidecar(app),

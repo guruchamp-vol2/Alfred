@@ -22,12 +22,16 @@
   /** What one hand is doing, given what it was doing last frame (prev, for the pinch's two thresholds). */
   function pose(lm, prev = {}) {
     const up = fingersUp(lm), n = up.filter(Boolean).length;
-    const r1 = pinchRatio(lm, 8), r2 = pinchRatio(lm, 12);
-    const fist = n === 0 && r1 > 0.25;
+    const r1 = pinchRatio(lm, 8), r2 = pinchRatio(lm, 12), size = handSize(lm);
+    // Thumbs up or down: the fingers curled and the thumb out, well above (or below) the knuckles.
+    const thumbOut = n === 0 && d2(lm[4], lm[5]) > size * 0.8;
+    const thumbUp = thumbOut && lm[4].y < Math.min(lm[5].y, lm[9].y) - size * 0.5;
+    const thumbDown = thumbOut && lm[4].y > Math.max(lm[5].y, lm[17].y, lm[0].y) + size * 0.3;
+    const fist = n === 0 && r1 > 0.25 && !thumbUp && !thumbDown;
     const pinch = !fist && (prev.pinch ? r1 < PINCH_OFF : r1 < PINCH_ON);
     // Thumb to middle finger, with the index finger straight: the air mouse's right click.
     const pinch2 = !fist && !pinch && up[0] && (prev.pinch2 ? r2 < PINCH_OFF : r2 < PINCH_ON);
-    return { pinch, pinch2, fist, open: n >= 4 && !pinch && r1 > 0.5, up: n, ratio: r1 };
+    return { pinch, pinch2, fist, thumbUp, thumbDown, open: n >= 4 && !pinch && r1 > 0.5, up: n, ratio: r1 };
   }
   /** Where the hand points: between thumb and index tips, so it doesn't jump when they pinch together. */
   const tipPoint = (lm) => ({ x: (lm[4].x + lm[8].x) / 2, y: (lm[4].y + lm[8].y) / 2 });
@@ -78,6 +82,35 @@
         if (n >= turns) { pts = []; quiet = t + rest; return true; }
         return false;
       },
+    };
+  }
+
+  // ---------------------------------------------------------------- a swipe: an open hand thrown sideways
+  /** push(t ms, x 0..1 as seen on screen, open) → 1 (to the right), -1 (to the left) or 0: a quarter of the picture
+   *  within 0.4 s, once, then a second's rest. */
+  function swipeWatch({ far = 0.25, within = 400, rest = 1000 } = {}) {
+    let pts = [], quiet = 0;
+    return {
+      reset() { pts = []; },
+      push(t, x, open) {
+        if (!open || t < quiet) { pts = []; return 0; }
+        pts.push([t, x]);
+        pts = pts.filter((p) => t - p[0] <= within);
+        const d = x - pts[0][1];
+        if (Math.abs(d) >= far) { pts = []; quiet = t + rest; return Math.sign(d); }
+        return 0;
+      },
+    };
+  }
+  /** held(key, on, t, ms) → true once when `on` has stayed true for ms: a pose held, not passed through. */
+  function holdWatch() {
+    const since = new Map(), fired = new Set();
+    return (key, on, t, ms) => {
+      if (!on) { since.delete(key); fired.delete(key); return false; }
+      if (!since.has(key)) since.set(key, t);
+      if (fired.has(key) || t - since.get(key) < ms) return false;
+      fired.add(key);
+      return true;
     };
   }
 
@@ -183,7 +216,7 @@
     return shapes.filter((s) => !s.hidden).map((s) => {
       if (s.solid) return { kind: s.solid, x: Math.round(s.at[0] - s.size / 2 + origin.x), y: Math.round(s.at[1] - s.size / 2 + origin.y), w: Math.round(s.size), h: Math.round(s.size), solid: true };
       const [x, y, w, h] = bbox(s.pts);
-      return { kind: s.type === 'free' ? (s.closed ? 'closed sketch' : 'sketch') : s.type, x: Math.round(x + origin.x), y: Math.round(y + origin.y), w: Math.round(w), h: Math.round(h) };
+      return { kind: s.type === 'free' ? (s.closed ? 'closed sketch' : 'sketch') : s.type, x: Math.round(x + origin.x), y: Math.round(y + origin.y), w: Math.round(w), h: Math.round(h), ...(s.text ? { text: String(s.text).slice(0, 80) } : {}) };
     });
   }
 
@@ -226,8 +259,68 @@
     return [at[0] + x * f * size, at[1] - y * f * size, clamp(z * 2, -1, 1)];
   }
 
+  // ---------------------------------------------------------------- watching while they work (presence.js)
+  /** From a face (or none) every half second: when they step away and come back, when they've been leaning in or
+   *  slumped for a while (against how they sat when it started), and when they've been at it too long without a break.
+   *  push(t ms, face {cx, cy, w} 0..1 | null) → a list of events: {type:'away'} {type:'back', awayFor}
+   *  {type:'slouch'} {type:'break', minutes}. */
+  function presenceWatch({ awayMs = 60_000, backMs = 1500, slouchMs = 180_000, slouchRest = 1_200_000, breakMs = 3_600_000, breakResets = 300_000, posture = true } = {}) {
+    let here = true, lastSeen = null, seenSince = null, awayAt = null, workingSince = null, base = null, slouchSince = null, slouchQuiet = 0, breakSaid = 0;
+    const samples = [];
+    return {
+      push(t, face) {
+        const out = [];
+        if (workingSince == null) workingSince = t;
+        if (face) {
+          lastSeen = t;
+          if (seenSince == null) seenSince = t;
+          if (!here && t - seenSince >= backMs) {
+            here = true;
+            const awayFor = t - awayAt;
+            out.push({ type: 'back', awayFor });
+            // A real break (five minutes or more away) starts the work clock again.
+            if (awayFor >= breakResets) { workingSince = t; breakSaid = 0; }
+            slouchSince = null;
+          }
+        } else {
+          seenSince = null;
+          if (here && lastSeen != null && t - lastSeen >= awayMs) { here = false; awayAt = lastSeen; out.push({ type: 'away' }); }
+          if (here && lastSeen == null && t - workingSince >= awayMs) { here = false; awayAt = t; out.push({ type: 'away' }); }
+        }
+        if (here && face) {
+          // How they sit: the first 40 good readings (about 20 s) once they're here.
+          if (!base) {
+            samples.push(face);
+            if (samples.length >= 40) { const mid = (k) => samples.map((f) => f[k]).sort((a, b) => a - b)[20]; base = { cy: mid('cy'), w: mid('w') }; }
+          } else if (posture) {
+            const bad = face.cy > base.cy + 0.09 || face.w > base.w * 1.3;
+            if (!bad) slouchSince = null;
+            else if (slouchSince == null) slouchSince = t;
+            else if (t - slouchSince >= slouchMs && t >= slouchQuiet) { out.push({ type: 'slouch' }); slouchQuiet = t + slouchRest; slouchSince = null; }
+          }
+          if (breakMs > 0 && t - workingSince >= breakMs * (breakSaid + 1)) { breakSaid++; out.push({ type: 'break', minutes: Math.round((t - workingSince) / 60_000) }); }
+        }
+        return out;
+      },
+      get here() { return here; },
+      get base() { return base; },
+    };
+  }
+  /** The face to watch: the biggest one (the person at the keyboard, not someone behind them). */
+  function mainFace(detections, w, h) {
+    let best = null;
+    for (const d of detections ?? []) {
+      const b = d.boundingBox;
+      if (!b || !w || !h) continue;
+      const f = { cx: (b.originX + b.width / 2) / w, cy: (b.originY + b.height / 2) / h, w: b.width / w };
+      if (!best || f.w > best.w) best = f;
+    }
+    return best;
+  }
+
   R.airGesture = {
-    PINCH_ON, PINCH_OFF, handSize, pinchRatio, fingersUp, pose, tipPoint, palm, toScreen, oneEuro, waveWatch,
+    presenceWatch, mainFace,
+    PINCH_ON, PINCH_OFF, handSize, pinchRatio, fingersUp, pose, tipPoint, palm, toScreen, oneEuro, waveWatch, swipeWatch, holdWatch,
     pathLen, bbox, simplify, corners, tidy, smooth, closed, centre, hit, transform, describe,
     SOLIDS, SOLID_NAMES, solidFor, project,
   };

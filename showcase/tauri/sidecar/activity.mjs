@@ -24,6 +24,7 @@ export function describe(name, args = {}) {
     }
     case 'camera_memory': { const t = String(args.thing ?? 'it').slice(0, 40); return args.seen_where ? [`Noting where ${t} is`, `Noted where ${t} is`] : [`Remembering where ${t} was`, `Remembered where ${t} was`]; }
     case 'hand_tracking': { const a = String(args.action ?? ''); const m = { start: ['Starting hand tracking', 'Started hand tracking'], stop: ['Stopping hand tracking', 'Stopped hand tracking'], tidy: ['Cleaning up your drawing', 'Cleaned up your drawing'], describe: ['Looking at your drawing', 'Looked at your drawing'], save: ['Saving your drawing', 'Saved your drawing'], add: [`Adding a ${String(args.shape ?? 'shape').slice(0, 12)}`, `Added a ${String(args.shape ?? 'shape').slice(0, 12)}`], make3d: ['Turning your drawing 3D', 'Turned your drawing 3D'] }[a]; return m ?? ['Changing your drawing', 'Changed your drawing']; }
+    case 'send_to_phone': return [`Sending ${short(base(args.path))} to your phone`, `Sent ${short(base(args.path))} to your phone`];
     case 'save_photo': return [`Saving a camera picture as ${short(base(args.path))}`, `Saved a camera picture as ${short(base(args.path))}`];
     case 'see_photo': return args.url ? [`Looking at a picture on ${host(args.url)}`, `Looked at a picture on ${host(args.url)}`] : ['Looking at a picture', 'Looked at a picture'];
     case 'read_file': return [`Reading ${short(base(args.path))}`, `Read ${short(base(args.path))}`];
