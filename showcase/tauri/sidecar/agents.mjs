@@ -26,7 +26,8 @@ export const TYPE_TOOLS = { maker: WORK_TOOLS, researcher: WORK_TOOLS, organizer
 export const SCREEN_TOOLS = ['take_screenshot', 'list_windows', 'read_window', 'act_in_app', 'draw', 'open', 'see_photo', 'look_through_camera', 'camera_memory', 'save_photo', 'hand_tracking',
   'remember_commitment', 'update_commitment', 'forget_fact', 'plan_steps', 'show_list', 'list_commitments', 'about_jarvis'];
 /** The tools an agent of this type gets, from the full set createTools made. */
-export const toolsFor = (type, all) => all.filter((t) => (TYPE_TOOLS[type] ?? []).includes(t.name) && (type === 'operator' || !SCREEN_TOOLS.includes(t.name)));
+// screen: an agent from the phone with full control on gets the operator's screen tools as well as its own.
+export const toolsFor = (type, all, screen = false) => all.filter((t) => (((TYPE_TOOLS[type] ?? []).includes(t.name) && (type === 'operator' || !SCREEN_TOOLS.includes(t.name))) || (screen && OPERATOR_TOOLS.includes(t.name))));
 
 const pad = (n) => String(n).padStart(2, '0');
 export const dayOf = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -214,7 +215,7 @@ export function checkFinish(args, { dir, deliverTo = null, returns = 'files' } =
 }
 
 /** The system prompt for an agent of this type. */
-export function agentSystem(type, { dir, userName = 'the user', deliverTo = null, returns = DEFAULT_RETURNS[type] ?? 'files', connections = [], now = new Date() } = {}) {
+export function agentSystem(type, { dir, userName = 'the user', deliverTo = null, returns = DEFAULT_RETURNS[type] ?? 'files', connections = [], now = new Date(), screen = false } = {}) {
   const answer = returns === 'answer';
   const how = {
     maker: 'You make things: documents, web pages, pictures (SVG), code, spreadsheets (CSV) and slides (one HTML file). Make the real, finished thing, never a plan or a placeholder. A web page is one self-contained index.html (CSS and JS inside it, no build step) unless the brief asks for more. Read your files back and check them before you finish.',
@@ -230,8 +231,9 @@ export function agentSystem(type, { dir, userName = 'the user', deliverTo = null
   const done = answer
     ? `When you're done, call finish once: outcome is one plain sentence under 90 characters; report is what you found or did, in plain text under 1,200 characters, the answer first and complete on its own; place (optional) is the folder, file or http(s) web address you worked on (the folder you tidied, the site you checked); files only if the brief asked for a file (paths from your folder, each with a few words on what it is); needs_you (under 70 characters) only if they must do something. Then stop: finish is all they see.`
     : `When you're done, call finish once: outcome is one plain sentence under 90 characters, files lists what they should open (paths from your folder, each with a few words on what it is), report (optional, under 1,200 characters) only for something they should know, place (optional) only if the result lives somewhere else (a folder, file or http(s) web address), and needs_you (under 70 characters) only if they must do something. Then stop: finish is all they see.`;
-  return `You are a background agent working for ${userName} in Jarvis, a desktop app. You work alone: nobody reads your messages while you work${type === 'operator' ? '' : ", and you can't see the screen"}. The brief is all you know about the request, so do what it says without asking questions.
-${how}
+  return `You are a background agent working for ${userName} in Jarvis, a desktop app. You work alone: nobody reads your messages while you work${type === 'operator' || screen ? '' : ", and you can't see the screen"}. The brief is all you know about the request, so do what it says without asking questions.
+${how}${screen && type !== 'operator' ? `
+You can also see and use ${userName}'s screen (take_screenshot, read_window, open, act_in_app) when the task needs an app: look before you act, check each step with take_screenshot, and never submit, send, buy or delete without asking first.` : ''}
 ${mode}
 Your folder is ${dir}. What you make for ${userName} goes in files/ (only finished things, with clear names); scratch work, downloads and installed libraries go in work/; anything they sent you is in inputs/. Save what you make with paths starting files/ (like files/poem.md), and save each thing once: no second copies. Relative paths and run_command start in your folder.${deliverTo ? ` When you finish, a copy of what you list is also put in ${deliverTo} for them; don't copy it there yourself.` : ''}
 Find pages with web_search and read them with web_fetch (offset continues a long page); never curl or wget.
@@ -299,7 +301,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const newId = () => { for (;;) { const id = `a${Math.random().toString(36).slice(2, 5)}`; if (!agents.has(id)) return id; } };
   const actionsOff = 'File edits and commands are switched off, and agents need them. Tell the user to turn on "Allow File Edits & Commands" if they want one.';
 
-  async function start({ type, title, brief, inputs = [], deliver_to: deliverTo, continue: cont, returns, model: modelName, subagent, scheduled = false } = {}) {
+  async function start({ type, title, brief, inputs = [], deliver_to: deliverTo, continue: cont, returns, model: modelName, subagent, scheduled = false, screen = false } = {}) {
     await loaded;
     // A specialist from the crew: its type, its role in front of the brief, and the model picked for it.
     const inherited = !subagent && cont ? agents.get(String(cont))?.sub : null; // a continued run stays with its specialist (if still on the crew)
@@ -316,7 +318,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     const md = await config.model(sub ? { spec: sub.spec, slot: sub.slot } : modelName ? String(modelName) : undefined); // a model they named for it, else the usual
     // What they said this turn, verbatim (sidekick.mjs); a scheduled run belongs to no turn.
     const words = scheduled ? '' : String(config.userWords?.() ?? '').trim();
-    if (type === 'operator' && running().some((x) => x.type === 'operator')) throw new Error(`An operator is already working on the screen, and two would fight over the mouse and keys. Tell ${userName}: wait for it, or stop it and ask again.`);
+    if ((type === 'operator' || screen) && running().some((x) => x.type === 'operator' || x.screen)) throw new Error(`An operator is already working on the screen, and two would fight over the mouse and keys. Tell ${userName}: wait for it, or stop it and ask again.`);
     const cap = md.provider === 'local' ? LIMITS.local : LIMITS.running, busy = running().length;
     if (busy >= cap) throw new Error(`${busy} agent${busy === 1 ? ' is' : 's are'} already working, and ${cap} at once is the most${md.provider === 'local' ? ' on a local model' : ''}. Tell ${userName}: they can stop one (or wait for one to finish) and ask again.`);
     let to = null;
@@ -341,6 +343,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       for (const sub of ['files', 'work', 'inputs']) await fs.promises.mkdir(path.join(a.dir, sub), { recursive: true });
     }
     a.returns = returnsOf(a);
+    a.screen = !!screen;
     Object.assign(a, { state: 'working', told: true, started: now(), workMs: 0, workFrom: now(), turns: 0, tokens: { in: 0, out: 0 }, ask: null, model: { provider: md.provider, model: md.model, route: md.route } });
     // A model that can't see images (a text-only subagent) gets the pictures as files only.
     const images = [], given = [], sees = md.images !== false;
@@ -376,7 +379,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     const content = images.length ? [{ type: 'text', text }, ...images] : text;
     await saveState(a);
     agents.set(a.id, a);
-    spawn(a, { t: 'start', agent: { id: a.id, type: a.type, dir: a.dir, deliverTo: a.deliverTo, returns: a.returns, userName, allow: config.allowActions(), readOnly: config.readOnly?.() ?? [], maxTurns: LIMITS.turns, connections: config.connections?.names() ?? [] }, model: md, content });
+    spawn(a, { t: 'start', agent: { id: a.id, type: a.type, screen: a.screen, dir: a.dir, deliverTo: a.deliverTo, returns: a.returns, userName, allow: config.allowActions(), readOnly: config.readOnly?.() ?? [], maxTurns: LIMITS.turns, connections: config.connections?.names() ?? [] }, model: md, content });
     tell('launch', a);
     log('agent_start', { id: a.id, type: a.type, provider: md.provider, model: md.model, route: md.route, run: a.runs });
     return a;
@@ -412,6 +415,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       if (a.state === 'working') { a.workMs += now() - a.workFrom; a.workFrom = null; }
       a.state = 'waiting'; a.told = false; a.ask = { id: m.id, question: one(m.question, 300) };
       tell('ask', a); saveState(a);
+      config.onAsk?.(a.id, a.ask.question);
     } else if (m.t === 'ask_cancel') { if (a.ask?.id === m.id) resume(a); }
     else if (m.t === 'creds') {
       Promise.resolve().then(() => config.creds(a.model)).then((c) => ({ apiKey: c?.accessToken ?? c?.apiKey, accountId: c?.accountId }), (e) => ({ error: String(e?.message ?? e) }))
@@ -435,6 +439,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     throw new Error(`Unknown connection request: ${op}`);
   }
   function resume(a) {
+    if (a.ask) config.onAnswered?.(a.id);
     a.ask = null; a.told = true;
     if (a.state === 'waiting') { a.state = 'working'; a.workFrom = now(); const p = procs.get(a.id); if (p) p.event = now(); }
     tell('update', a); saveState(a);

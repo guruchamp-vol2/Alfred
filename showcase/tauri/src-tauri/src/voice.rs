@@ -351,6 +351,8 @@ fn handle_voice(app: &AppHandle, msg: Value) {
             m["type"] = json!("voice_lang");
             to_sidecar(app, &m);
         }
+        // A listen asked for while the helper was still busy: the app asks again (a live conversation mustn't hang).
+        Some("listen_busy") => to_sidecar(app, &json!({ "type": "voice_listen_busy" })),
         // The mic list, for the panel's picker.
         Some("mics") => {
             let mut m = msg.clone();

@@ -38,5 +38,23 @@ assert.ok(LIVE_WAIT >= 3 && LIVE_WAIT <= 15, 'within what the voice helper allow
   assert.match(host, /ghost: !!Jarvis\.convoSpoken/, 'spoken replies are ghosted');
   assert.match(agent, /const drawBubble = \(ctx, bb\) => \{\s*if \(bb\.ghost\) return;/, 'a ghost bubble is not drawn');
   assert.match(agent, /b\.ghost = b\.kind === 'speech' && !!opts\.ghost/, 'only speech, never a prompt or an error');
+  // The wake word and a live conversation don't fight over the mic: the wake word waits while one is on.
+  assert.match(side, /function holdWake\(on\) \{\n  on = on \|\| live\.on;/, 'held for the whole conversation');
+  assert.match(side, /logLine\('live', \{ start: why \}\);\n  holdWake\(true\);/, 'held as it starts');
+  assert.match(side, /listenRetries = 0;\n  holdWake\(busy \|\| saidPending\);/, 'let go as it ends');
+  // A listen the helper couldn't open yet is asked again, a few times, then the conversation ends (never hangs).
+  assert.match(side, /m\.type === 'voice_listen_busy'/);
+  assert.match(side, /listenRetries < 5/);
+  assert.match(side, /if \(live\.on\) endLive\('mic busy'\)/);
+  assert.match(rust, /Some\("listen_busy"\) => to_sidecar\(app, &json!\(\{ "type": "voice_listen_busy" \}\)\)/);
+  const helper = rd('../../src-tauri/voice-win/src/main.rs');
+  assert.match(helper, /emit\(json!\(\{ "type": "listen_busy" \}\)\)/, 'the helper says when it can\'t listen yet');
+  // Wake sensitivity: three steps, normal by default, passed to the helper.
+  assert.match(side, /const WAKE_SENS = \['normal', 'high', 'max'\];/);
+  assert.match(side, /wakeSensitivity: 'normal',/);
+  assert.match(side, /wakeSensitivity: wakeSens\(\)/);
+  assert.match(panel, /act\(`wakesens_\$\{x\}`\)/);
+  assert.match(rd('../../src-tauri/src/main.rs'), /"cmd": "wake_sensitivity", "level": level/);
+  assert.match(helper, /Some\("wake_sensitivity"\)/);
 }
 console.log('live conversation tests: passed');

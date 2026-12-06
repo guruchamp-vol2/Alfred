@@ -1196,6 +1196,16 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       },
     },
     {
+      name: 'phone_alert',
+      description: 'Message their phone (over the paired phone link) once something happens on this computer: kind battery (below value %, default 20), charged (up to value %), download (the Downloads folder finishes downloading), app_closed (value: the app\'s name, like chrome). Or kind message: send value as a line to their phone now.',
+      parameters: z.object({ kind: z.enum(['battery', 'charged', 'download', 'app_closed', 'message']), value: z.string().max(500).optional() }),
+      execute: async ({ kind, value }) => {
+        if (!phone?.alert) throw new Error('The phone link is not set up. Tell them to turn it on on the General page.');
+        if (kind === 'message') return (await phone.notify(String(value ?? ''))) ? 'Sent to their phone.' : 'The phone link is off or not paired.';
+        return phone.alert(kind, value);
+      },
+    },
+    {
       name: 'save_photo',
       description: 'Save a camera picture (a camera:N url from look_through_camera) as a .jpg file, when they ask to keep it, such as beside a note made from it. A new file needs no yes; overwriting asks.',
       parameters: z.object({ url: z.string().max(20), path: z.string() }), executionMode: 'sequential',

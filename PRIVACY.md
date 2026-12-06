@@ -96,7 +96,11 @@ Each provider's own privacy policy applies to what is sent to it.
   saved in `Downloads/Jarvis inbox` and never opened or run. Files go from the computer to the phone only when you
   ask (`send <file>`, "send it to my phone", or with an agent's answer), only to the paired chat, and never files
   with keys or passwords. `screenshot` sends a picture of your screen to the chat, through Discord's or Telegram's
-  servers.
+  servers. Voice messages are written out on your computer by the speech model; the sound file stays in
+  `Downloads/Jarvis inbox`. `clip` sends your clipboard's text to the chat only when you ask.
+- **Full control from the phone (off by default, needs a PIN):** agents from your phone may then see the screen and use
+  apps, and their questions go to your phone. Your PIN is kept only as a salted hash in your Keychain, DPAPI or
+  keyring, never in settings or logs. Three wrong PINs turn full control off.
 
 ## What's stored on your computer
 

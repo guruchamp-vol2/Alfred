@@ -110,7 +110,7 @@ async function run({ agent: a, model: md, content }) {
     },
   });
   const tools = [
-    ...guardTools(toolsFor(a.type, all)),
+    ...guardTools(toolsFor(a.type, all, !!a.screen)),
     ...connectionTools(a, ask),
     {
       name: 'plan', description: 'Say what you are doing now, in one short line (under 60 characters). It shows on your row in the corner of their screen. Call it at the start of each new stage.',
@@ -134,7 +134,7 @@ async function run({ agent: a, model: md, content }) {
   const ctl = new AbortController();
   const budget = (md.budget ?? 100_000) * 3.6;
   const common = {
-    model: md.model, system: agentSystem(a.type, { dir: a.dir, userName: a.userName, deliverTo: a.deliverTo, returns: a.returns, connections: a.connections ?? [] }), tools, maxTurns: a.maxTurns ?? 80,
+    model: md.model, system: agentSystem(a.type, { screen: !!a.screen, dir: a.dir, userName: a.userName, deliverTo: a.deliverTo, returns: a.returns, connections: a.connections ?? [] }), tools, maxTurns: a.maxTurns ?? 80,
     thinking: md.thinking ?? undefined, signal: ctl.signal, priorMessages: [], transformContext: (msgs) => trimRun(msgs, budget),
   };
   const Fake = process.env.JARVIS_FAKE_AGENT ? (await import(pathToFileURL(process.env.JARVIS_FAKE_AGENT).href)).default : null;

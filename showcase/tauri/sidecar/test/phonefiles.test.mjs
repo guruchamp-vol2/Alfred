@@ -263,6 +263,6 @@ assert.ok(safeName('x'.repeat(300) + '.jpeg').endsWith('.jpeg'));
   const src = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
   assert.match(src, /PHONE_INBOX = path\.join\(downloadsDir\(HOME\), 'Jarvis inbox'\)/);
   assert.match(src, /readFile: \(p\) => readForPhone\(p, \{ home: HOME \}\)/);
-  assert.match(src, /phone: \{ sendFile: \(p, c\) => phone\.sendFile\(p, c\) \}/);
+  assert.match(src, /phone: \{ sendFile: \(p, c\) => phone\.sendFile\(p, c\),/);
 }
 console.log('phone files ok');

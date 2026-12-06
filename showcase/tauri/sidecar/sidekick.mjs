@@ -52,6 +52,8 @@ import { createCamera, createSightings } from './camera.mjs';
 import { createAir, saveDrawing } from './air.mjs';
 import { AWAY_ACTIONS, BREAK_MINUTES, createPresence, presenceSettings } from './presence.mjs';
 import { media } from './media.mjs';
+import { PIN_RE, pinHash } from './phone.mjs';
+import { battery, clipGet, clipSet, createAlerts, createKeepAwake, createWakeWatch, downloads, power, runProgram, running as runningApps, wakeCards, wakeText } from './devices.mjs';
 import { APP_NAMES, PHONE_APPS, createPhone, discordInvite, discordTransport, phoneBrief, phoneSecret, readForPhone, saveUnique, telegramTransport } from './phone.mjs';
 import { handoffNote } from './quote.mjs';
 import { DELEGATE_MODES, SUBAGENTS, activeCrew, crewText, delegateNote, findSubagent } from './subagents.mjs';
@@ -142,6 +144,8 @@ const DEFAULT_LOOK = 'jarvis';
 const DEFAULTS = {
   provider: null, model: null, sound: true, allowActions: false, skipAllow: false, voice: true,
   camera: false, // look_through_camera may take a photo (camera.mjs); off until the user turns it on (General page)
+  phoneFull: false, // full control from the phone (screen, apps, power), approved with a PIN; needs phonePinSet
+  phoneHello: true, // message the phone when the computer starts or wakes
   phone: false, // the phone link (phone.mjs): a paired chat's messages start background agents; off until set up
   phoneApp: 'discord', // which app's bot: discord or telegram
   phoneChat: null, // { app, chat, user, name } of the paired chat
@@ -163,7 +167,7 @@ const DEFAULTS = {
   fallbacks: ['', ''], // backup models, in order, for when the default hits its usage limit (limits.mjs)
   efforts: {}, // how hard each model slot thinks: default, each heavy job, backup1, backup2 ('' = automatic, 'off', or a level)
   notch: 'off', // where I appear: 'off' (beside the cursor, default), 'drop' (the capsule) or 'spread' (a Mac's notch; see notchMode)
-  onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, muteWhileTalking: true, volume: 100, autoListen: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: false, setupVersion: 0, size: 'default', look: DEFAULT_LOOK, introDone: false,
+  onboarded: false, onboardStep: 0, filesAsked: false, keys: DEFAULT_KEYS, wakeSensitivity: 'normal', muteWhileTalking: true, volume: 100, autoListen: false, listenEvery: false, listenSecs: 8, lite: false, wakeWord: false, setupVersion: 0, size: 'default', look: DEFAULT_LOOK, introDone: false,
   voiceMode: DEFAULT_VOICE_MODE, // how I talk: 'classic' (speech to text, the brain, text to speech) or 'live' (a Gemini Live call)
   liveVoice: null, // the Gemini Live voice (a prebuilt one); null follows the look's Gemini voice
   liveModel: DEFAULT_LIVE_MODEL, // the Gemini Live model
@@ -759,7 +763,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
   camera: { on: () => !!config.camera, shot: () => camera.shot(), memory: () => !!config.camera && !!config.cameraMemory, sightings },
   air: { on: airOn, run: (a) => air.run(a) },
-  phone: { sendFile: (p, c) => phone.sendFile(p, c) },
+  phone: { sendFile: (p, c) => phone.sendFile(p, c), alert: (k, v) => alerts.add(k, v), notify: (t) => phone.notify(t) },
   // web_search's side search runs on the chat's own Anthropic sign-in; other providers use the keyless engines.
   sideSearch: async () => {
     if (config.provider !== 'anthropic') return null;
@@ -786,6 +790,9 @@ const agents = createAgents({
     model: agentModel, subagent: (name) => { const s = config.subagents ? findSubagent(name, crewNow()) : null; return s ? { id: s.id, label: s.label, type: s.type, role: s.role, spec: s.spec.spec, slot: s.slot } : null; }, userWords: () => turnWords, openUrl: (u) => openUrl(u), creds: (m) => credsFor(m.provider, m.model), allowActions: () => !!config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, readOnly: rawDirs, image: () => turnImage,
     open: (p) => (process.platform === 'win32' ? winOpen(p) : new Promise((r) => execFile(MAC ? 'open' : 'xdg-open', [p], () => r()))),
     reveal: async (p) => reveal(p),
+    // An agent from the phone asks its yes there (with full control, approved with the PIN; phone.mjs).
+    onAsk: (id, q) => { phone.askApproval(id, q).catch((e) => logLine("phone_error", { error: String(e?.message ?? e).slice(0, 120) })); },
+    onAnswered: (id) => phone.approvalGone(id),
     // Agents (and so scheduled jobs) use the same connections, with the same Always allow (#214).
     connections: {
       names: () => mcp.status().filter((s) => s.enabled).map((s) => s.name),
@@ -798,12 +805,51 @@ tools.push(...agents.tools);
 // The phone link (phone.mjs): messages from the paired chat (Discord or Telegram) start background agents; their answers go back.
 const phoneApp = () => (PHONE_APPS.includes(config.phoneApp) ? config.phoneApp : 'discord');
 const PHONE_INBOX = path.join(downloadsDir(HOME), 'Jarvis inbox');
+// Full control (phone.mjs): only with a PIN set; the PIN itself is a salted hash in the secret store.
+const PIN_SECRET = 'phone-pin';
+const phoneFull = () => !!config.phoneFull && !!config.phonePinSet;
+const keepAwake = createKeepAwake();
+// Alerts to the phone (devices.mjs): battery, finished downloads, an app closing. Checked every half minute.
+const alerts = createAlerts({
+  sense: { battery: () => battery(), running: () => runningApps(), downloads: () => downloads(downloadsDir(HOME)) },
+  notify: (t) => phone.notify(t), log: (kind, data) => logLine(kind, data),
+});
+setInterval(() => { alerts.check().catch((e) => logLine('alert_error', { error: String(e?.message ?? e).slice(0, 120) })); }, 30_000).unref?.();
+// A voice message from the phone: the overlay decodes it to WAV (decode.js), the voice helper writes it out.
+const audioWaits = new Map();
+let audioN = 0;
+function decodeAudio(data) {
+  const id = `au${++audioN}`;
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { audioWaits.delete(id); resolve({ error: 'the overlay did not answer' }); }, 30_000);
+    audioWaits.set(id, (m) => { clearTimeout(t); audioWaits.delete(id); resolve(m); });
+    ui({ kind: 'decode_audio', id, data: Buffer.from(data).toString('base64') });
+  });
+}
+async function transcribeFile(p) {
+  if (!isReady(MODEL_DIR)) throw new Error('the voice model is not downloaded yet (turn on Voice once)');
+  const bin = path.join(path.dirname(process.execPath), process.platform === 'win32' ? 'jarvis-voice.exe' : 'jarvis-voice');
+  if (!existsSync(bin)) throw new Error('the voice helper is missing');
+  const got = await decodeAudio(await fs.readFile(p));
+  if (!got?.wav) throw new Error(`I couldn't decode it (${got?.error ?? 'no answer'})`);
+  const tmp = path.join(os.tmpdir(), `jarvis-phone-${Date.now()}.wav`);
+  await fs.writeFile(tmp, Buffer.from(got.wav, 'base64'));
+  try {
+    const r = await runProgram(bin, ['--model', MODEL_DIR, '--transcribe', tmp], { timeout: 120_000 });
+    const line = r.out.split(/\r?\n/).reverse().find((l) => l.trim().startsWith('{'));
+    return line ? String(JSON.parse(line).text ?? '') : '';
+  } finally { fs.unlink(tmp).catch(() => {}); }
+}
 const phone = createPhone({
   transports: { discord: discordTransport(), telegram: telegramTransport() }, app: phoneApp,
   token: (app) => secrets.get(phoneSecret(app)),
   paired: () => config.phoneChat ?? null,
   setPaired: async (p) => { config.phoneChat = p; saveConfig(); },
-  start: async (text, files = []) => (await agents.start({ type: 'researcher', returns: 'answer', title: `From your phone: ${String(text).replace(/\s+/g, ' ').slice(0, 40)}`, brief: phoneBrief(text, userName), inputs: files })).id,
+  start: async (text, files = []) => (await agents.start({ type: 'researcher', returns: 'answer', title: `From your phone: ${String(text).replace(/\s+/g, ' ').slice(0, 40)}`, brief: phoneBrief(text, userName, phoneFull()), inputs: files, screen: phoneFull() })).id,
+  full: phoneFull,
+  pin: () => secrets.get(PIN_SECRET),
+  onPinLock: () => { config.phoneFull = false; saveConfig(); panel(); say('Wrong PINs were sent from your phone three times, so I turned off full control.', 'concerned'); },
+  answer: (id, yes) => agents.answer(id, yes),
   onChange: () => panel(), log: (kind, data) => logLine(kind, data),
   // Files from the phone land in <Downloads>/Jarvis inbox; files go back through the same read checks as read_file.
   saveIncoming: (name, data) => saveUnique(PHONE_INBOX, name, data, { home: HOME, readOnly: rawDirs() }),
@@ -817,6 +863,13 @@ const phone = createPhone({
     press: (k) => press(k),
     media: (v) => media(v),
     readFile: (p) => readForPhone(p, { home: HOME }),
+    clipboard: { get: () => clipGet(), set: (t) => clipSet(t) },
+    battery: () => battery(),
+    awake: { on: () => keepAwake.on(), set: (v) => { const r = keepAwake.set(v); panel(); return r; } },
+    wakeInfo: () => wakeText(wakeCards()),
+    power: (v) => power(v),
+    alerts,
+    transcribe: (p) => transcribeFile(p),
   },
 });
 // An agent from the phone answers there, so the chat doesn't announce it as well.
@@ -842,7 +895,10 @@ async function phoneKey(key) {
   } catch (e) { say(`That ${name} bot token didn't work: ${e.message}`, 'concerned'); }
   panel();
 }
-if (config.phone) setTimeout(() => phone.start().catch((e) => console.error('phone', e)), 3000).unref?.();
+// Booting up: when Jarvis starts (Open at Login starts it with the computer) and when the computer wakes, the phone hears.
+const hello = (text, wait) => { if (config.phone && config.phoneHello !== false) setTimeout(() => phone.notify(text).catch(() => {}), wait).unref?.(); };
+if (config.phone) setTimeout(() => phone.start().then((ok) => { if (ok) hello("💻 Your computer is on and I'm ready. Send help to see what I can do.", 5000); }).catch((e) => console.error('phone', e)), 3000).unref?.();
+createWakeWatch({ onWake: (gap) => hello(`☀️ Your computer woke up (it slept ${Math.max(1, Math.round(gap / 60_000))} min).`, 20_000) });
 // Connections (mcp.mjs): apps and services through their MCP servers, added only by asking Jarvis. Connected the
 // first time one is needed (or a moment after launch, when some are saved).
 const mcp = createMcp({ secrets, log: (kind, data) => logLine(kind, data) });
@@ -1615,8 +1671,13 @@ const frontWithin = (p) => new Promise((done) => {
 let autoTurn = null;
 // Wake word: the voice helper doesn't listen for "Hey Jarvis" while a reply runs, until the overlay says it's been
 // typed out and said (reply_said), so Jarvis can't wake itself. Let go after a while in case that never comes.
-let wakeHeld = false, wakeHoldTimer = null;
+let wakeHeld = false, wakeHoldTimer = null, listenRetries = 0;
+// A live conversation listens by itself after every reply, so the wake word waits for it to end: two listeners on
+// one mic fought over each take.
+const WAKE_SENS = ['normal', 'high', 'max'];
+function wakeSens() { return WAKE_SENS.includes(config.wakeSensitivity) ? config.wakeSensitivity : 'normal'; }
 function holdWake(on) {
+  on = on || live.on;
   clearTimeout(wakeHoldTimer); wakeHoldTimer = null;
   if (on) wakeHoldTimer = setTimeout(() => holdWake(busy), 3 * 60_000);
   if (on === wakeHeld) return;
@@ -1638,6 +1699,7 @@ function startLive(why) {
   clearInterval(live.timer);
   live.timer = setInterval(() => { if (busy || voiceBusy || saidPending) live.last = Date.now(); else if (Date.now() - live.last > LIVE_IDLE) endLive('idle'); }, 5000);
   logLine('live', { start: why });
+  holdWake(true);
   ui({ kind: 'convo', on: true, spoken: VOICE_ON() });
 }
 function endLive(why) {
@@ -1645,6 +1707,8 @@ function endLive(why) {
   logLine('live', { end: why, turns: live.turns, secs: Math.round((Date.now() - live.startedAt) / 1000) });
   clearInterval(live.timer);
   Object.assign(live, { on: false, ending: false, waiting: false, timer: null });
+  listenRetries = 0;
+  holdWake(busy || saidPending);
   ui({ kind: 'convo', on: false });
 }
 // The agents' news waits for a quiet moment (desk.tick): nothing running or queued, not listening, the last reply
@@ -2620,12 +2684,12 @@ function panelState() {
     geminiModel: config.geminiModel, geminiModels: GEMINI_CHOICES,
     studio: tts().local ? studioState() : null,
     voice: VOICE_OK ? {
-      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, liveConvo: !!config.liveConvo, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, boosts: MAC ? null : micBoosts(), boost: micBoost(), snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config),
+      on: !!config.voice, lang: speechLangId(), langOnline: langInfo && langInfo.id === speechLangId() ? langInfo.online : null, studioSpeak: config.studioSpeak === 'full' || config.studioSpeak === 'medium' ? config.studioSpeak : 'short', keys: HOTKEYS_OK ? talkSymbols() : null, ready: voiceReady(), mac: MAC, mute: config.muteWhileTalking !== false, autoListen: !!config.autoListen, liveConvo: !!config.liveConvo, listenEvery: !!config.listenEvery, listenSecs: listenSecs(), listenChoices: LISTEN_SECS, boosts: MAC ? null : micBoosts(), boost: micBoost(), snoozeListen: !!config.snoozeListen, wake: WAKE_OK, wakeWord: !!config.wakeWord, wakeName: wakeName(config), wakeSens: wakeSens(),
       // The mic picker: what the voice helper lists, the pick ('' is automatic) and the mic automatic uses now.
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state() }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, phone: { ...phone.state(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state() }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -2643,7 +2707,7 @@ let langInfo = null; // what the voice helper settled on for it: { id, engine, o
 // speech model (in Live the helper has no takes; its wake word opens a call, live_wake).
 const liveTalk = () => MAC && voiceModeOf(config) === 'live';
 const voiceConfig = () => {
-  send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', gain: micBoost(), lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
+  send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', wakeSensitivity: wakeSens(), gain: micBoost(), lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
   // The native listening pill beside the cursor stays hidden while the notch capsule is where I appear.
   send({ type: 'pill', on: notchMode() === 'off' });
 };
@@ -3035,6 +3099,16 @@ async function onMenu(id, via) {
     config.phone = !config.phone; saveConfig(); menu();
     if (!config.phone) { phone.stop(); say("Phone link's off. I won't read messages from your phone.", 'happy'); }
     else if (config.phoneBot) phone.start().then(() => { if (!phone.state().paired) phone.newCode(); }).catch((e) => console.error('phone', e));
+  } else if (id === 'phonefull') {
+    if (!config.phonePinSet) { say('Set a PIN first (Full control, Set PIN).', 'concerned'); panel(); return; }
+    config.phoneFull = !config.phoneFull; saveConfig(); panel();
+    say(config.phoneFull ? 'Full control from your phone is on. Risky steps go to your phone for your PIN.' : 'Full control is off. Risky steps from your phone wait for you here again.', 'happy');
+  } else if (id === 'phonehello') {
+    config.phoneHello = config.phoneHello === false; saveConfig(); panel();
+  } else if (id === 'phoneawake') {
+    keepAwake.set(!keepAwake.on()); panel();
+  } else if (id === 'phonepinclear') {
+    secrets.delete(PIN_SECRET).catch(() => {}).then(() => { Object.assign(config, { phonePinSet: false, phoneFull: false }); saveConfig(); panel(); say('PIN removed and full control is off.', 'happy'); });
   } else if (id === 'phonecode') {
     if (config.phone && config.phoneBot) phone.start().then(() => phone.newCode()).catch((e) => console.error('phone', e));
   } else if (id === 'phoneunpair') {
@@ -3078,6 +3152,7 @@ async function onMenu(id, via) {
   else if (id.startsWith('micboost:') && micBoosts().includes(Number(id.slice(9)))) { config.micBoost = Number(id.slice(9)); saveConfig(); voiceConfig(); menu(); }
   else if (id.startsWith('listensecs:') && LISTEN_SECS.includes(Number(id.slice(11)))) { config.listenSecs = Number(id.slice(11)); saveConfig(); menu(); }
   else if (id === 'snoozelisten') { config.snoozeListen = !config.snoozeListen; saveConfig(); menu(); }
+  else if (id.startsWith('wakesens_') && WAKE_SENS.includes(id.slice(9))) { config.wakeSensitivity = id.slice(9); saveConfig(); voiceConfig(); menu(); }
   else if (id === 'wakeword' && WAKE_OK) { config.wakeWord = !config.wakeWord; saveConfig(); agentStale = true; voiceConfig(); menu(); }
   else if (id === 'wakename' && WAKE_OK) {
     const typed = await ask({ prompt: `Wake word: what should come after "Hey"? (now ${wakeName(config)}; leave empty for Jarvis)`, placeholder: 'Jarvis' });
@@ -3360,6 +3435,14 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if (m.type === 'panel_fishvoice' && typeof m.id === 'string') setFishVoice(m.id.slice(0, 300));
   else if (m.type === 'panel_phonekey' && typeof m.key === 'string') phoneKey(m.key.slice(0, 200));
+  else if (m.type === 'panel_phonepin' && typeof m.pin === 'string') {
+    const pin = m.pin.trim();
+    if (!PIN_RE.test(pin)) say('A phone PIN is 4 to 8 digits.', 'concerned');
+    else secrets.set(PIN_SECRET, pinHash(pin)).then(() => {
+      Object.assign(config, { phonePinSet: true, phoneFull: true }); saveConfig(); panel();
+      say('PIN saved, and full control from your phone is on. Risky steps go to your phone; reply yes and your PIN to allow them.', 'happy');
+    }).catch((e) => say(`I couldn't save the PIN: ${e.message}`, 'concerned'));
+  }
   else if ((m.type === 'panel_fishkey' || m.type === 'panel_geminikey') && typeof m.key === 'string') voiceKeyLogin({ provider: m.type === 'panel_geminikey' ? 'gemini' : 'fish', given: m.key.slice(0, 1000), note: panelNote }).catch((e) => console.error('voice key', e));
   else if (m.type === 'answer') { pending.get(m.id)?.(m.text ?? null); pending.delete(m.id); }
   else if (m.type === 'ui_ready') {
@@ -3403,6 +3486,11 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     send({ type: 'listen', wait: live.on ? LIVE_WAIT : autoListenOn() ? listenSecs() : 8 });
   }
   else if (m.type === 'feedback') { if (m.good === true) onFeedback('good', '', 'button'); else wrongButton().catch((e) => console.error('feedback', e)); }
+  // The voice helper was still finishing the last take: ask again shortly, a few times, before giving up.
+  else if (m.type === 'voice_listen_busy') {
+    if (autoTurn && listenRetries < 5) { listenRetries++; setTimeout(() => { if (autoTurn && !busy) send({ type: 'listen', wait: live.on ? LIVE_WAIT : autoListenOn() ? listenSecs() : 8 }); }, 600); }
+    else { listenRetries = 0; if (live.on) endLive('mic busy'); }
+  }
   else if (m.type === 'reply_said') { live.last = Date.now(); if (!busy) { holdWake(false); saidPending = false; clearTimeout(saidCap); stir(); } }
   else if (m.type === 'listen_cancel') { autoTurn = null; endLive('esc'); send({ type: 'listen_cancel' }); } // Esc while the mic is on
   // A link clicked on the research card: web and mail links only.
@@ -3426,6 +3514,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'camera_frame') camera.frame(m);
   else if (m.type === 'air_state') { const why = air.onState(m); if (why) say(why, 'concerned'); panel(); }
   else if (m.type === 'air_shapes') air.onShapes(m);
+  else if (m.type === 'audio_wav') audioWaits.get(m.id)?.(m);
   else if (m.type === 'presence') presence.event(m).then(() => { if (m.event === 'error') panel(); }).catch((e) => console.error('presence', e));
   else if (m.type === 'quiz_done') onQuizDone(String(m.part), Array.isArray(m.picks) ? m.picks.slice(0, 12).map((v) => (Number.isInteger(v) ? v : -1)) : []);
   else if (m.type === 'ink_cleared') { inkGone = true; ink.cleared(); endShowcase('gone'); }

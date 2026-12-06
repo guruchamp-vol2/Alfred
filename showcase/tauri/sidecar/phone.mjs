@@ -84,11 +84,32 @@ export const PHONE_COMMANDS = ['screenshot', 'lock', 'pause', 'play', 'next', 'p
 export const TOKEN_GONE ='The bot token stopped working. Remove the bot and add its token again.';
 
 /** The agent's brief for a message from the phone. The message is theirs (the paired chat), so it is the request. */
-export function phoneBrief(text, userName = 'The user') {
+export function phoneBrief(text, userName = 'The user', full = false) {
   return `${userName} sent this from their phone, away from the computer:\n"""\n${String(text).slice(0, MAX_TEXT)}\n"""\n`
-    + 'Do it, then answer in a few short sentences they can read on a phone: plain text, no tables. You can\'t see or use their screen. '
-    + 'If a step needs their yes, ask as usual: it waits for them at the computer, so say in your answer that it is waiting there.';
+    + 'Do it, then answer in a few short sentences they can read on a phone: plain text, no tables. '
+    + (full
+      ? 'You have full control of their computer: you can see the screen (take_screenshot, read_window) and use any app (open, act_in_app), as well as files, commands and the web. Look before each step and check it worked. '
+        + 'If a step needs their yes, ask as usual: the question goes to their phone, and they approve it there with their PIN.'
+      : 'You can\'t see or use their screen. If a step needs their yes, ask as usual: it waits for them at the computer, so say in your answer that it is waiting there.');
 }
+
+// Full control from the phone (off by default): a PIN only they know approves risky steps and power commands.
+// It is kept as a salted scrypt hash in the secret store; PIN_TRIES wrong ones in a row turn full control off
+// until it is turned on again at the computer.
+export const PIN_RE = /^\d{4,8}$/;
+export const PIN_TRIES = 3;
+export function pinHash(pin, salt = crypto.randomBytes(16).toString('hex')) {
+  if (!PIN_RE.test(String(pin))) throw new Error('A PIN is 4 to 8 digits.');
+  return `${salt}:${crypto.scryptSync(String(pin), salt, 32).toString('hex')}`;
+}
+export function pinMatches(pin, stored) {
+  const [salt, h] = String(stored ?? '').split(':');
+  if (!salt || !h || !PIN_RE.test(String(pin ?? ''))) return false;
+  const got = crypto.scryptSync(String(pin), salt, 32), want = Buffer.from(h, 'hex');
+  return want.length === got.length && crypto.timingSafeEqual(got, want);
+}
+const AUDIO = /\.(ogg|oga|opus|mp3|m4a|wav|aac|webm)$/i;
+export const isAudio = (f) => /^audio\//i.test(String(f?.type ?? '')) || AUDIO.test(String(f?.name ?? ''));
 
 /** What goes back to the phone when the agent ends. */
 export function phoneAnswer(a) {
@@ -200,7 +221,7 @@ export function discordTransport({ fetchImpl = fetch, makeSocket = (u) => new We
           else if (p.op === 0 && p.t === 'MESSAGE_CREATE') {
             const d = p.d ?? {};
             const files = (Array.isArray(d.attachments) ? d.attachments : []).map((f) => ({ name: String(f.filename ?? 'file'), type: String(f.content_type ?? ''), size: Number(f.size) || 0, ref: String(f.url ?? '') }));
-            onMessage({ chat: String(d.channel_id), user: String(d.author?.id), name: String(d.author?.global_name || d.author?.username || ''), text: String(d.content ?? ''), private: !d.guild_id, bot: !!d.author?.bot, date: Date.parse(d.timestamp) || Date.now(), files });
+            onMessage({ chat: String(d.channel_id), user: String(d.author?.id), name: String(d.author?.global_name || d.author?.username || ''), text: String(d.content ?? ''), private: !d.guild_id, bot: !!d.author?.bot, date: Date.parse(d.timestamp) || Date.now(), files, id: String(d.id ?? '') });
           }
         };
         ws.onerror = () => {}; // a close follows
@@ -233,9 +254,12 @@ export function fromTelegram(u) {
   const files = [];
   if (Array.isArray(m.photo) && m.photo.length) { const p = m.photo[m.photo.length - 1]; files.push({ name: `photo-${m.message_id ?? Date.now()}.jpg`, type: 'image/jpeg', size: Number(p.file_size) || 0, ref: String(p.file_id) }); }
   if (m.document?.file_id) files.push({ name: String(m.document.file_name ?? 'file'), type: String(m.document.mime_type ?? ''), size: Number(m.document.file_size) || 0, ref: String(m.document.file_id) });
+  // A voice message (and an audio file) is transcribed on the computer.
+  if (m.voice?.file_id) files.push({ name: `voice-${m.message_id ?? Date.now()}.ogg`, type: String(m.voice.mime_type ?? 'audio/ogg'), size: Number(m.voice.file_size) || 0, ref: String(m.voice.file_id) });
+  if (m.audio?.file_id) files.push({ name: String(m.audio.file_name ?? `audio-${m.message_id ?? Date.now()}.mp3`), type: String(m.audio.mime_type ?? 'audio/mpeg'), size: Number(m.audio.file_size) || 0, ref: String(m.audio.file_id) });
   const text = typeof m.text === 'string' ? m.text : typeof m.caption === 'string' ? m.caption : '';
   if (!text && !files.length) return null;
-  return { chat: String(m.chat?.id), user: String(m.from?.id), name: String(m.from?.first_name ?? ''), text, private: m.chat?.type === 'private', bot: !!m.from?.is_bot, date: Number(m.date) * 1000, files };
+  return { chat: String(m.chat?.id), user: String(m.from?.id), name: String(m.from?.first_name ?? ''), text, private: m.chat?.type === 'private', bot: !!m.from?.is_bot, date: Number(m.date) * 1000, files, id: String(m.message_id ?? '') };
 }
 
 export function telegramTransport({ fetchImpl = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
@@ -262,6 +286,8 @@ export function telegramTransport({ fetchImpl = fetch, sleep = (ms) => new Promi
       return { username: `@${bot.username}`, id: String(bot.id ?? '') };
     },
     send: (token, chat, text) => call(token, 'sendMessage', { chat_id: chat, text, disable_web_page_preview: true }),
+    /** Deletes one of their messages (one with their PIN in it), so it doesn't stay in the chat. */
+    forget: (token, chat, id) => (id ? call(token, 'deleteMessage', { chat_id: chat, message_id: Number(id) }).catch(() => {}) : Promise.resolve()),
     fileMax: 25 << 20, // Telegram takes 50 MB from bots; Jarvis sends 25 at most
     /** A file the phone sent: Telegram says where it is, then it comes from Telegram's file server. */
     async download(token, file) {
@@ -316,10 +342,12 @@ export function telegramTransport({ fetchImpl = fetch, sleep = (ms) => new Promi
  * computer: screenshot() → { name, data }, press(key) → { ok, error }, media(verb) → media.mjs's word,
  * readFile(path) → { name, data } (through the read checks; for "send <file>").
  */
-export function createPhone({ transports, app, token, paired, setPaired, start, onChange = () => {}, log = () => {}, now = () => Date.now(), code6 = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0'), saveIncoming = null, controls = {} }) {
+export function createPhone({ transports, app, token, paired, setPaired, start, onChange = () => {}, log = () => {}, now = () => Date.now(), code6 = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0'), saveIncoming = null, controls = {},
+  full = () => false, pin = async () => null, onPinLock = () => {}, answer = () => false }) {
   let on = false, conn = null, startedAt = 0, error = null, code = null;
   const mine = new Map(); // agent id → chat id
   let sent = []; // times of the messages that started agents, for PER_HOUR
+  let approvals = [], approvalN = 0, pinFails = 0; // steps waiting for a yes from the phone: { n, agent, question }
   const tr = () => transports[app()] ?? transports.discord;
   const pairedNow = () => { const p = paired(); return p && (p.app ?? 'telegram') === app() ? p : null; };
   const setError = (e) => { if (error !== e) { error = e; onChange(); } };
@@ -330,12 +358,38 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     for (const part of chunks(text, t.max)) await t.send(tok, chat, part);
   };
 
-  const HELP = 'Send me anything you\'d ask Jarvis: I hand it to a background agent on your computer and message you here when it\'s done. '
-    + 'It can use files, the web and your connections, but not your screen. Anything risky waits for your yes at the computer.\n'
-    + 'Send a photo or file and it\'s saved on your computer; add a question to the photo ("what is this?") and I look at it.\n'
+  const help = () => 'Send me anything you\'d ask Jarvis: I hand it to a background agent on your computer and message you here when it\'s done. '
+    + (full()
+      ? 'Full control is on: it can see and use your screen and apps too. Risky steps come here for your OK: reply yes <PIN> or no.\n'
+      : 'It can use files, the web and your connections, but not your screen. Anything risky waits for your yes at the computer.\n')
+    + 'Send a photo, file or voice message and it\'s saved on your computer (voice is written out); add a question to a photo ("what is this?") and I look at it.\n'
     + 'send <file>: get a file from your computer (like send ~/Documents/notes.pdf)\n'
     + 'screenshot: see your screen · lock: lock the computer · pause, play, next, previous: your music\n'
+    + 'clip: what\'s on your clipboard · copy: <text>: put text on it\n'
+    + 'battery · awake / awake off: keep the computer from sleeping · wake: how to wake it from sleep\n'
+    + (full() ? 'sleep <PIN> · restart <PIN> · shutdown <PIN> · cancel: stop a restart or shutdown\n' : '')
+    + 'alert battery 20 · alert charged 90 · alert download · alert closed <app> · alerts · alerts off\n'
     + 'status: what\'s still going\nunpair: stop listening to this chat';
+  // Checks a PIN; too many wrong ones in a row turn full control off.
+  async function pinOk(given, chat) {
+    const stored = await pin();
+    if (!stored) { await reply(chat, 'There\'s no PIN yet. Set one at the computer (General page, Phone link, Full control).'); return false; }
+    if (pinMatches(given, stored)) { pinFails = 0; return true; }
+    pinFails++;
+    log('phone_pin', { ok: false, fails: pinFails });
+    if (pinFails >= PIN_TRIES) {
+      pinFails = 0;
+      const waiting = approvals.splice(0);
+      for (const w of waiting) answer(w.agent, false);
+      onPinLock();
+      onChange();
+      await reply(chat, 'Too many wrong PINs, so full control is now off. Turn it on again at the computer.');
+      return false;
+    }
+    await reply(chat, `Wrong PIN (${PIN_TRIES - pinFails} more tr${PIN_TRIES - pinFails === 1 ? 'y' : 'ies'}).`);
+    return false;
+  }
+  const forget = async (chat, id) => { const t = tr(); if (t.forget && id) await t.forget(await token(app()), chat, id); };
   const command = (text, word) => new RegExp(`^/?${word}$`, 'i').test(text); // the whole message, so "status of my build" is a request
   const why = (e) => String(e?.message ?? e).slice(0, 200);
 
@@ -392,13 +446,102 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     return { saved, skipped };
   }
 
-  async function fromOwner(text, chat, files = []) {
+  // yes <PIN> / yes <n> <PIN> / no / no <n>: a step an agent from the phone is waiting on.
+  async function approve(text, chat, msgId) {
+    const yes = /^\/?(?:yes|y|approve|allow|ok)(?:\s+#?(\d{1,2}))?(?:\s+(\d{4,8}))?$/i.exec(text);
+    const no = /^\/?(?:no|n|deny|don't|dont)(?:\s+#?(\d{1,2}))?$/i.exec(text);
+    if (!yes && !no) return false;
+    if (!approvals.length) { await reply(chat, 'Nothing is waiting for your OK.'); return true; }
+    const n = Number((yes ?? no)[1] ?? 0), w = n ? approvals.find((x) => x.n === n) : approvals[0];
+    if (!w) { await reply(chat, `There's no #${n}. Waiting: ${approvals.map((x) => `#${x.n}`).join(', ')}.`); return true; }
+    if (no) {
+      approvals = approvals.filter((x) => x !== w);
+      answer(w.agent, false);
+      log('phone_approve', { ok: false });
+      await reply(chat, `Told it no (#${w.n}). It carries on without that step.`);
+      return true;
+    }
+    if (!yes[2]) { await reply(chat, `Add your PIN: yes ${approvals.length > 1 ? `${w.n} ` : ''}1234 (with your own PIN).`); return true; }
+    await forget(chat, msgId);
+    if (!full()) { await reply(chat, 'Full control is off, so this waits for you at the computer.'); return true; }
+    if (!(await pinOk(yes[2], chat))) return true;
+    approvals = approvals.filter((x) => x !== w);
+    const ok = answer(w.agent, true);
+    log('phone_approve', { ok });
+    await reply(chat, ok ? `Approved (#${w.n}). It carries on.` : 'That one was already answered, or it stopped.');
+    return true;
+  }
+  // The computer's own commands: clipboard, battery, staying awake, power, alerts.
+  async function device(text, chat, msgId) {
+    const c = controls;
+    const say = (t) => reply(chat, t).then(() => true);
+    try {
+      if (/^\/?(clip|clipboard|paste)$/i.test(text)) {
+        if (!c.clipboard) return say("I can't read the clipboard here.");
+        const t = await c.clipboard.get();
+        log('phone_control', { cmd: 'clip' });
+        return say(t ? `📋 ${t.slice(0, 3500)}` : 'The clipboard is empty (or holds a picture).');
+      }
+      const copy = /^\/?(?:copy|clip)\s*:\s*([\s\S]+)$/i.exec(text); // "copy: text" (the colon: "copy the report to…" is a request)
+      if (copy) {
+        if (!c.clipboard) return say("I can't set the clipboard here.");
+        const n = await c.clipboard.set(copy[1]);
+        log('phone_control', { cmd: 'copy' });
+        return say(`Copied to your computer's clipboard (${n} characters).`);
+      }
+      if (/^\/?battery$/i.test(text)) {
+        const b = await c.battery?.();
+        return say(b ? `🔋 ${b.percent}%${b.charging ? ', charging' : ', on battery'}.` : 'This computer has no battery (or I can\'t read it).');
+      }
+      const awake = /^\/?(?:stay\s+)?awake(?:\s+(on|off))?$|^\/?sleep\s+ok$/i.exec(text);
+      if (awake) {
+        if (!c.awake) return say("I can't keep this computer awake.");
+        const want = !(awake[1]?.toLowerCase() === 'off' || /sleep\s+ok/i.test(text));
+        c.awake.set(want);
+        log('phone_control', { cmd: 'awake', on: want });
+        return say(want ? '☕ Staying awake: the computer won\'t go to sleep until you send "awake off".' : 'OK, the computer can sleep again.');
+      }
+      if (/^\/?(wake|wake\s*info|wol)$/i.test(text)) return say(c.wakeInfo ? c.wakeInfo() : "I can't tell how to wake this computer.");
+      const pw = /^\/?(sleep|restart|reboot|shutdown|shut\s+down|power\s+off)(?:\s+(\d{4,8}))?$/i.exec(text);
+      if (pw) {
+        const verb = /sleep/i.test(pw[1]) ? 'sleep' : /restart|reboot/i.test(pw[1]) ? 'restart' : 'shutdown';
+        if (!c.power) return say("I can't do that on this computer.");
+        if (!full()) return say(`Turn on Full control at the computer (General page, Phone link) to ${verb === 'shutdown' ? 'shut down' : verb} from here.`);
+        if (!pw[2]) return say(`Add your PIN: ${verb} 1234 (with your own PIN).`);
+        await forget(chat, msgId);
+        if (!(await pinOk(pw[2], chat))) return true;
+        log('phone_control', { cmd: verb });
+        // Said first: after sleep or shutdown the message couldn't go.
+        await reply(chat, { sleep: '😴 Going to sleep now.', restart: '🔄 Restarting in a minute. Send "cancel" to stop it.', shutdown: '⏻ Shutting down in a minute. Send "cancel" to stop it.' }[verb]);
+        const r = await c.power(verb);
+        if (!r?.ok) await reply(chat, `That didn't work: ${r?.error || 'the computer said no'}.`);
+        return true;
+      }
+      if (/^\/?cancel(\s+(shutdown|restart))?$/i.test(text)) {
+        const r = await c.power?.('cancel');
+        return say(r?.ok ? 'Cancelled.' : 'There was nothing to cancel.');
+      }
+      if (/^\/?alerts$/i.test(text)) { const l = c.alerts?.list() ?? []; return say(l.length ? `Alerts:\n${l.join('\n')}` : 'No alerts. Try: alert battery 20, alert download, alert closed chrome.'); }
+      if (/^\/?(alerts\s+off|clear\s+alerts|no\s+alerts)$/i.test(text)) { const k = c.alerts?.clear() ?? 0; return say(k ? `Cleared ${k} alert${k === 1 ? '' : 's'}.` : 'There were no alerts.'); }
+      const al = /^\/?alert\s+(battery|charged|download|downloads|closed|app)(?:\s+(.+))?$/i.exec(text);
+      if (al) {
+        if (!c.alerts) return say("I can't watch for that here.");
+        const kind = { battery: 'battery', charged: 'charged', download: 'download', downloads: 'download', closed: 'app_closed', app: 'app_closed' }[al[1].toLowerCase()];
+        return say(await c.alerts.add(kind, al[2]?.replace(/%$/, '')));
+      }
+    } catch (e) { return say(`That didn't work: ${why(e)}`); }
+    return false;
+  }
+
+  async function fromOwner(text, chat, files = [], msgId = '') {
     if (!files.length) {
-      if (command(text, 'start') || command(text, 'help')) return reply(chat, HELP);
-      if (command(text, 'status')) return reply(chat, mine.size ? `Still going: ${mine.size}.` : 'Nothing from your phone is running.');
+      if (command(text, 'start') || command(text, 'help')) return reply(chat, help());
+      if (command(text, 'status')) return reply(chat, `${mine.size ? `Still going: ${mine.size}.` : 'Nothing from your phone is running.'}${approvals.length ? ` Waiting for your OK: ${approvals.map((x) => `#${x.n}`).join(', ')}.` : ''}`);
       if (command(text, 'unpair')) { await setPaired(null); onChange(); log('phone_unpaired', { via: 'phone' }); return reply(chat, 'Unpaired. Pair again from the Jarvis panel (General page).'); }
+      if (await approve(text, chat, msgId)) return;
       const cmd = PHONE_COMMANDS.find((c) => command(text, c));
       if (cmd) return control(cmd, chat);
+      if (await device(text, chat, msgId)) return;
       const want = wantedFile(text);
       if (want) return sendWanted(chat, want);
     }
@@ -408,8 +551,20 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       const got = await takeFiles(files);
       saved = got.saved;
       const not = got.skipped.length ? `\nNot saved: ${got.skipped.join(', ')}.` : '';
+      // A voice message: written out on the computer, then read like a typed message (commands included).
+      const voice = saved.filter((p) => isAudio({ name: p }));
+      if (voice.length && controls.transcribe) {
+        let heard = '';
+        try { heard = String(await controls.transcribe(voice[0]) ?? '').trim(); } catch (e) { log('phone_error', { error: why(e) }); }
+        if (!heard) return reply(chat, `I couldn't make out the voice message (it's saved on your computer).${not}`);
+        await reply(chat, `🎤 "${heard.slice(0, 500)}"`);
+        const rest = saved.filter((p) => !voice.includes(p));
+        if (!rest.length && !text) return fromOwner(heard, chat, [], '');
+        text = `${text ? `${text}\n` : ''}${heard}`;
+        saved = rest;
+      }
       if (!text) return reply(chat, saved.length ? `Saved on your computer:\n${saved.join('\n')}${not}` : `I couldn't save that.${not}`);
-      if (!saved.length) return reply(chat, `I couldn't save the file, so I didn't start on it.${not}`);
+      if (!saved.length && !voice.length) return reply(chat, `I couldn't save the file, so I didn't start on it.${not}`);
     }
     sent = sent.filter((t) => now() - t < 3600_000);
     if (sent.length >= PER_HOUR) return reply(chat, `That's ${PER_HOUR} in the last hour, the most I take. Try again a little later.`);
@@ -431,7 +586,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     const p = pairedNow();
     if (p) {
       if (String(m.chat) !== String(p.chat) || String(m.user) !== String(p.user)) return; // anyone else: silence
-      return fromOwner(text, m.chat, Array.isArray(m.files) ? m.files : []);
+      return fromOwner(text, m.chat, Array.isArray(m.files) ? m.files : [], String(m.id ?? ''));
     }
     const given = /^(?:\/?pair\s+)?(\d{6})$/i.exec(text)?.[1];
     if (!given) return reply(m.chat, 'Hi! To pair, send the 6-digit code from the Jarvis panel (General page, Phone link).');
@@ -445,7 +600,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     await setPaired({ app: app(), chat: String(m.chat), user: String(m.user), name: String(m.name ?? '').slice(0, 40) });
     onChange();
     log('phone_pair', { ok: true, app: app() });
-    return reply(m.chat, `Paired. ${HELP}`);
+    return reply(m.chat, `Paired. ${help()}`);
   }
 
   return {
@@ -482,6 +637,30 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       log('phone_file_out', { bytes: f.data.length, via: 'tool' });
       return `Sent ${f.name} to their phone (${APP_NAMES[app()]}).`;
     },
+    /** An agent from the phone wants a yes: with full control the question goes to the phone (approved there with
+     *  the PIN); without it the phone hears that it waits at the computer. Returns whether it was the phone's. */
+    async askApproval(agentId, question) {
+      const chat = mine.get(String(agentId));
+      if (chat == null) return false;
+      if (!full()) { await reply(chat, `⏸ Waiting for your yes at the computer: ${String(question).slice(0, 300)}`); return true; }
+      const w = { n: (approvalN % 99) + 1, agent: String(agentId), question: String(question).slice(0, 300) };
+      approvalN++;
+      approvals = approvals.filter((x) => x.agent !== w.agent).concat(w);
+      const tag = approvals.length > 1 ? ` #${w.n}` : '';
+      await reply(chat, `🔐 Jarvis needs your OK${tag}: ${w.question}\nReply yes${tag} <PIN> to allow, or no${tag}.`);
+      log('phone_ask', {});
+      onChange();
+      return true;
+    },
+    /** The step was answered at the computer (or the agent ended): no longer waiting here. */
+    approvalGone(agentId) { const k = approvals.length; approvals = approvals.filter((x) => x.agent !== String(agentId)); if (k !== approvals.length) onChange(); },
+    /** A line to the paired phone (alerts, "I'm up"). Returns whether it went. */
+    async notify(text) {
+      const pr = pairedNow();
+      if (!on || !pr) return false;
+      await reply(pr.chat, String(text).slice(0, 3500));
+      return true;
+    },
     /** Whether this agent came from the phone (checked as it ends, before the chat would be told). */
     owns: (id) => mine.has(String(id)),
     /** An agent ended: its answer goes to the phone that asked. */
@@ -489,6 +668,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       const chat = mine.get(String(a?.id));
       if (chat == null) return false;
       mine.delete(String(a.id));
+      approvals = approvals.filter((x) => x.agent !== String(a.id));
       await reply(chat, phoneAnswer(a));
       // What it made comes along (a few files, each small enough for the app), so they needn't be at the computer.
       const made = (a.state === 'done' ? a.result?.files ?? [] : []).filter((f) => f?.path && !f.dir).slice(0, 3);
@@ -499,7 +679,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     },
     state() {
       const p = pairedNow(), live = code && now() <= code.until ? code : null;
-      return { on, paired: !!p, pairedName: p?.name ?? '', code: live?.value ?? null, codeMinutes: live ? Math.max(1, Math.ceil((live.until - now()) / 60_000)) : 0, error, running: mine.size };
+      return { on, paired: !!p, pairedName: p?.name ?? '', code: live?.value ?? null, codeMinutes: live ? Math.max(1, Math.ceil((live.until - now()) / 60_000)) : 0, error, running: mine.size, waiting: approvals.length };
     },
     handle, // for tests
   };

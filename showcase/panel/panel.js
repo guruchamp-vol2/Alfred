@@ -990,7 +990,9 @@
         toggle('Listen after reminders', needs('Mic opens after a reminder, so you can say “snooze 10 minutes”.'), v.snoozeListen, () => act('snoozelisten'), 'snoozelisten'),
         v.wake ? toggle('Wake word', needs(`Say “Hey ${v.wakeName || 'Jarvis'}” to talk. Mic stays on.`), v.wakeWord, () => act('wakeword'), 'wakeword') : null,
         v.wake ? el('div', { className: 'setting' }, el('span', {}, 'Wake word name', el('small', { textContent: `Hey ${v.wakeName || 'Jarvis'}` })),
-          link('Change', () => act('wakename'), { k: 'wakename', aria: 'Change the wake word name' })) : null))];
+          link('Change', () => act('wakename'), { k: 'wakename', aria: 'Change the wake word name' })) : null,
+        v.wake && v.wakeWord && v.wakeSens ? picks('Wake sensitivity', [['normal', 'Normal'], ['high', 'High'], ['max', 'Max']], v.wakeSens, (x) => act(`wakesens_${x}`), 'wakesens',
+          { normal: 'Only a clear “Hey Jarvis”.', high: 'Hears more ways of saying it, and quieter.', max: 'Hears it quietly, misheard, or just “Jarvis”. May wake by mistake now and then.' }) : null))];
   }
   // The keys that work from anywhere. On Wayland no app may hold its own, so it lists the commands to bind instead.
   const SHORTCUT_LABELS = { summon: 'Show or hide me', snap: 'Ask about an area', list: 'Your list' };
@@ -1148,7 +1150,26 @@
           p.paired ? armed('Unpair', 'Confirm', 'phoneunpair', 'phoneunpair', 'Unpair your phone')
             : link(p.code ? 'New code' : 'Get code', () => act('phonecode'), { k: 'phonecode', aria: 'Get a pairing code' }),
           armed('Remove bot', 'Confirm', 'phoneremove', 'phoneremove', `Remove the ${name} bot from Jarvis`))) : null,
+      // Full control (phone.mjs): screen, apps and power from the phone, each risky step approved there with a PIN.
+      p.on && p.paired ? el('div', { className: 'setting' },
+        el('span', {}, 'Full control', el('small', { textContent: p.full
+          ? `Your phone can see and use this computer. Risky steps, sleep, restart and shutdown need your PIN.${p.waiting ? ` ${p.waiting} waiting for your OK.` : ''}`
+          : p.pinSet ? 'Off: your phone can\'t use the screen, and risky steps wait for you here.' : 'Set a 4 to 8 digit PIN to let your phone see and use this computer.' })),
+        el('span', { className: 'links' },
+          p.pinSet ? link(p.full ? 'Turn off' : 'Turn on', () => act('phonefull'), { k: 'phonefull', aria: 'Full control from your phone' }) : null,
+          link(ui.key === 'phonepin' ? 'Cancel' : p.pinSet ? 'Change PIN' : 'Set PIN', () => toggleKey('phonepin'), { k: 'addkey:phonepin', aria: 'Set the phone PIN' }),
+          p.pinSet ? armed('Remove PIN', 'Confirm', 'phonepinclear', 'phonepinclear', 'Remove the phone PIN') : null)) : null,
+      p.on && p.paired ? pinForm() : null,
+      p.on && p.paired ? toggle('Tell my phone when I start', 'A message when this computer turns on or wakes up. Turn on Open at Login too.', p.hello, () => act('phonehello'), 'phonehello') : null,
+      p.on && p.paired ? toggle('Keep awake', 'Stop this computer from sleeping, so your phone can reach it. Send "awake off" from the phone to stop.', p.awake, () => act('phoneawake'), 'phoneawake') : null,
     ];
+  }
+  // The phone PIN: digits only, never shown, sent once to be hashed (kept as a salted hash in the key store).
+  function pinForm() {
+    const input = el('input', { type: 'password', id: 'key-phonepin', inputMode: 'numeric', autocomplete: 'off', placeholder: '4 to 8 digits', 'aria-label': 'Phone PIN', maxLength: 8 });
+    const save = () => { const v = input.value.trim(); if (!/^\d{4,8}$/.test(v)) return input.focus(); send({ type: 'panel_phonepin', pin: v }); input.value = ''; closeKey(); };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } });
+    return el('div', { className: 'keyform', hidden: ui.key !== 'phonepin', 'data-anim': 'key-phonepin' }, el('span', { className: 'px field' }, input), btn('Save', save, { k: 'save:phonepin' }));
   }
 
   // What I may do, and when I start.

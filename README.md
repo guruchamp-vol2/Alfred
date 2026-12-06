@@ -116,6 +116,15 @@ on your computer, and no picture is kept or sent.
 If Jarvis only hears you when you speak up, pick **+6**, **+12** or **+18 dB** under **Mic boost** on the panel's
 Listening page (Windows, Linux). Also check the input volume in your computer's sound settings.
 
+### Wake sensitivity
+
+With the wake word on, **Wake sensitivity** (Listening page, Windows and Linux) sets how easily "Hey Jarvis" wakes
+it. **Normal** wants a clear "Hey Jarvis". **High** also takes "Okay Jarvis", "A Jarvis", a near-miss and quieter
+speech. **Max** also takes "Jarvis" on its own at the start and common mishearings ("Hey Travis"), and finds the phrase
+anywhere in what you say, so it may wake by mistake now and then.
+
+While a live conversation is on, the wake word waits: the conversation listens after every reply by itself.
+
 ## Phone link
 
 Message Jarvis from your phone through your own Discord or Telegram bot. Turn on **Phone link** on the panel's General
@@ -153,6 +162,34 @@ risky waits for your yes at the computer. Send `status` to see what's running an
 - Files an agent makes for you come back with its answer (up to three)
 
 Jarvis can't control the phone itself. Discord and Telegram bots can only send and receive messages.
+
+- Voice messages are written out on your computer (by the same speech model as talking to Jarvis), then handled like
+  a typed message
+- `clip` sends what's on your clipboard, `copy: some text` puts text on it, `battery` says how charged it is
+- `alert battery 20`, `alert charged 90`, `alert download` and `alert closed chrome` message you once it happens;
+  `alerts` lists them and `alerts off` clears them. At the computer, say "tell my phone when the download finishes"
+
+**Full control from your phone (off by default)**
+
+On the General page, under Phone link, click **Set PIN** and pick 4 to 8 digits. Full control turns on:
+
+- Agents from your phone can see your screen and use your apps, not only files, commands and the web
+- When one needs a yes, your phone gets the question. Reply `yes 1234` (your PIN) to allow it, or `no`. On Telegram
+  Jarvis deletes the message with your PIN; on Discord, delete it yourself
+- `sleep 1234`, `restart 1234` and `shutdown 1234` (restart and shutdown wait a minute; `cancel` stops them)
+- Three wrong PINs in a row turn full control off until you turn it on again at the computer
+
+Anyone who gets into your Discord or Telegram account and knows your PIN could control your computer. Turn on
+two-factor sign-in for that account.
+
+**Booting up**
+
+- Turn on **Open at Login** and **Tell my phone when I start**: when the computer turns on or wakes from sleep, your
+  phone gets a message and Jarvis is ready for commands
+- **Keep awake** (or `awake` from the phone) stops the computer from sleeping so your phone can reach it; `awake off`
+  lets it sleep again
+- A computer that's asleep or off can't hear messages. `wake` shows its network address for a Wake-on-LAN app on your
+  phone. That works on the same network, best over a cable, and only if the computer supports it
 
 ## Second brain
 
@@ -213,6 +250,7 @@ Risky things start off. Defaults:
   "airHands":     false, // hand tracking (needs the camera)
   "watch":        false, // watch while I work: away, posture, breaks (needs the camera)
   "phone":        false, // the phone link (Discord or Telegram)
+  "phoneFull":    false, // full control from the phone, approved with a PIN (needs a PIN set)
   "rawReadOnly":  true,  // fixed: _raw is never written
   "telemetry":    false  // fixed: nothing goes to the developer
 }

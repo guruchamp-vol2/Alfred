@@ -170,6 +170,10 @@ const WAKE_PREROLL: f64 = 0.3;
 const WAKE_PAUSE: f64 = 0.7;
 const WAKE_LONGEST: f64 = 2.5;
 const WAKE_COOLDOWN: f64 = 2.0;
+/// How much louder speech seems while listening for the wake phrase: normal, high, max (about +3 and +6 dB).
+fn wake_boost(level: u8) -> f64 {
+    [1.0, 1.4, 2.0][level.min(2) as usize]
+}
 
 /// The room's steady noise on the level scale, so background noise (a fan, a TV, a busy room) doesn't count as talking
 /// and keep a hands-free take open (#64). It starts at the take's first reading, falls almost at once to a quieter
@@ -587,7 +591,9 @@ impl Voice {
     fn level_reading(&mut self, v: f64, now: f64) {
         let dt = (now - self.last_level).clamp(0.0, 0.1);
         self.last_level = now;
-        let voice = self.floor.is_voice(v, now);
+        // Listening for the wake phrase at high or max sensitivity: quieter speech counts as someone talking.
+        let wv = if self.phase == Phase::Wake { v * wake_boost(self.wake.level()) } else { v };
+        let voice = self.floor.is_voice(wv, now);
         self.voice_run = if voice { self.voice_run + dt } else { 0.0 };
         if voice {
             self.voice_at = now;
@@ -664,6 +670,10 @@ impl Voice {
     fn listen_now(&mut self, wait: Option<f64>) {
         self.stop_wake();
         if self.phase != Phase::Idle {
+            // Still finishing the last take (or the keys are held): say so, so the app can ask again in a moment
+            // instead of waiting for a listen that never opens (a live conversation would hang).
+            log("listen: busy, asked to try again");
+            emit(json!({ "type": "listen_busy" }));
             return;
         }
         let now = self.now();
@@ -869,6 +879,16 @@ impl Voice {
                     let db = msg.get("db").and_then(Value::as_f64).unwrap_or(0.0);
                     let g = audio::set_gain(db);
                     log(&format!("mic boost: {db:.0} dB (x{g:.2})"));
+                }
+                // Wake sensitivity from the panel: normal, high or max (wake.rs; max also hears quieter speech).
+                Some("wake_sensitivity") => {
+                    let level = match msg.get("level").and_then(Value::as_str) {
+                        Some("max") => 2,
+                        Some("high") => 1,
+                        _ => 0,
+                    };
+                    self.wake.set_level(level);
+                    log(&format!("wake sensitivity: {}", ["normal", "high", "max"][level as usize]));
                 }
                 Some("wake_name") => {
                     let ok = self.wake.set_name(msg.get("word").and_then(Value::as_str));

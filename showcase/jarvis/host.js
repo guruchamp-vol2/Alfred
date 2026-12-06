@@ -613,6 +613,7 @@
     if (m.kind === 'camera_snap') { snapCamera(m); return; } // never queued: the sidecar is waiting for it
     if (m.kind === 'air' || m.kind === 'air_do') { Jarvis.air?.handle(m); return; } // hand tracking (air.js)
     if (m.kind === 'presence') { Jarvis.presence?.handle(m); return; } // watching while they work (presence.js)
+    if (m.kind === 'decode_audio') { Jarvis.decodeAudio?.handle(m); return; } // a voice message from the phone (decode.js)
     if (held) { held.q.push(m); return; }
     if (m.kind === 'notch') { if (Jarvis.notch) { Jarvis.notch.enabled = !!m.on; if (m.style) Jarvis.notch.style = m.style; if (!m.on) Jarvis.notch.close(); else sendJarvisAway(); } return; }
     if (m.kind === 'sound') { if (Jarvis.sfx) Jarvis.sfx.enabled = m.on; return; }

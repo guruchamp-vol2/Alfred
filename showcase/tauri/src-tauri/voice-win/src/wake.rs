@@ -4,17 +4,23 @@
 // the name alone in a sentence never wakes it.
 
 const GREETINGS: [&str; 5] = ["hey", "hi", "hay", "heya", "hiya"];
+// Sensitivity High and Max: more ways the recogniser writes the greeting ("A Jarvis", "Hei Jarvis", "Okay Jarvis").
+const MORE_GREETINGS: [&str; 10] = ["hei", "hai", "he", "a", "ok", "okay", "yo", "hello", "high", "eh"];
 const DEFAULT_NAMES: [&str; 1] = ["jarvis"];
+// Sensitivity Max, the default name only: what the recogniser often writes for a quick or quiet "Jarvis".
+const SOUNDALIKES: [&str; 12] = ["travis", "service", "jervis", "javis", "jarvas", "garvis", "charvis", "davis", "jarves", "jervice", "jarbis", "harvis"];
 
 pub struct WakeWord {
     names: Vec<String>,
     /// The chosen name ("Friday"); None for the default, Jarvis.
     custom: Option<String>,
+    /// Sensitivity: 0 normal, 1 high, 2 max (more near-misses count, and at max the name alone wakes it).
+    level: u8,
 }
 
 impl Default for WakeWord {
     fn default() -> Self {
-        WakeWord { names: DEFAULT_NAMES.map(String::from).to_vec(), custom: None }
+        WakeWord { names: DEFAULT_NAMES.map(String::from).to_vec(), custom: None, level: 0 }
     }
 }
 
@@ -40,7 +46,7 @@ impl WakeWord {
     pub fn set_name(&mut self, raw: Option<&str>) -> bool {
         let w: String = raw.unwrap_or("").to_lowercase().chars().filter(|c| c.is_alphabetic()).collect();
         if w.is_empty() || DEFAULT_NAMES.contains(&w.as_str()) {
-            *self = WakeWord::default();
+            *self = WakeWord { level: self.level, ..WakeWord::default() };
             return true;
         }
         let n = w.chars().count();
@@ -53,23 +59,51 @@ impl WakeWord {
         true
     }
 
+    /// Sensitivity: 0 normal, 1 high, 2 max (anything above is max).
+    pub fn set_level(&mut self, level: u8) {
+        self.level = level.min(2);
+    }
+
+    pub fn level(&self) -> u8 {
+        self.level
+    }
+
     /// Whether a heard word (within the allowed edits) is shaped like the name: the same first letter, and at most
     /// one letter short. The default, Jarvis, follows the same rule as a name of the user's own.
     fn plausible(&self, heard: &str) -> bool {
         self.names.first().is_some_and(|n| heard.chars().next() == n.chars().next() && heard.chars().count() + 1 >= n.chars().count())
     }
 
+    /// At max, the default name's usual mishearings count as the name.
+    fn soundalike(&self, heard: &str) -> bool {
+        self.level >= 2 && self.custom.is_none() && SOUNDALIKES.contains(&heard)
+    }
+
     /// Edits allowed for the next word (one fewer for two words joined). A short name must be heard exactly ("Nova"
-    /// mustn't take "Nora"); 6 or 7 letters (Jarvis) allow one edit, longer ones two.
+    /// mustn't take "Nora"); 6 or 7 letters (Jarvis) allow one edit, longer ones two. High and max allow one more
+    /// (a name under 6 letters still gets at most one).
     fn allowed_edits(&self) -> i64 {
         let n = self.names.first().map_or(0, |n| n.chars().count());
-        if n >= 8 {
+        let base = if n >= 8 {
             2
         } else if n >= 6 {
             1
         } else {
             0
+        };
+        base + if n >= 6 { i64::from(self.level.min(1)) } else { i64::from(self.level >= 2) }
+    }
+
+    fn greeting(&self, w: &str) -> bool {
+        GREETINGS.contains(&w) || (self.level >= 1 && MORE_GREETINGS.contains(&w))
+    }
+
+    fn name_match(&self, name: &str, allowed: i64) -> Option<usize> {
+        if self.soundalike(name) {
+            return Some(1);
         }
+        let d = self.distance(name);
+        ((d as i64) <= allowed && self.plausible(name)).then_some(d)
     }
 
     /// What was said after the phrase ("" if nothing yet), or None when the phrase isn't there.
@@ -81,14 +115,27 @@ impl WakeWord {
     pub fn scan(&self, text: &str) -> Scan {
         let words = tokens(text);
         let mut closest: Option<usize> = None;
+        // Max: the name alone, as the first word or two of something said ("Jarvis, what's the time?").
+        if self.level >= 2 {
+            for (i, w) in words.iter().enumerate().take(2) {
+                if let Some(d) = self.name_match(&w.word, self.allowed_edits()) {
+                    let rest = text[w.end..].trim_start_matches(|c: char| !c.is_alphanumeric());
+                    return Scan { rest: Some(rest.trim().to_string()), distance: Some(d) };
+                }
+                if i == 0 && !self.greeting(&w.word) && !["um", "uh", "so", "the", "and", "okay", "ok"].contains(&w.word.as_str()) {
+                    break;
+                }
+            }
+        }
         for i in 0..words.len().saturating_sub(1) {
             let w = &words[i];
-            if !GREETINGS.contains(&w.word.as_str()) {
+            if !self.greeting(&w.word) {
                 continue;
             }
             let before = &text[if i == 0 { 0 } else { words[i - 1].end }..w.start];
             // Up to two stray words may come first ("um", "okay", a cough heard as "the"); live text rarely has a full stop.
-            let at_start = i <= 2 || before.contains(['.', '?', '!']);
+            // High allows four; max finds the phrase anywhere.
+            let at_start = self.level >= 2 || i <= if self.level >= 1 { 4 } else { 2 } || before.contains(['.', '?', '!']);
             // Only spaces or a comma between greeting and name ("Hey, Jarvis").
             if !text[w.end..words[i + 1].start].chars().all(|c| c == ' ' || c == ',') {
                 continue;
@@ -101,7 +148,7 @@ impl WakeWord {
             for (name, end, allowed) in candidates {
                 let d = self.distance(&name);
                 closest = Some(closest.map_or(d, |c| c.min(d)));
-                if (d as i64) <= allowed && self.plausible(&name) && at_start {
+                if let (Some(d), true) = (self.name_match(&name, allowed), at_start) {
                     let rest = text[end..].trim_start_matches(|c: char| !c.is_alphanumeric());
                     return Scan { rest: Some(rest.trim().to_string()), distance: Some(d) };
                 }
@@ -252,5 +299,41 @@ mod tests {
         check(&w, "Hey Jarvis, open Mail", Some("open Mail"));
         check(&w, "Hey Friday", None);
         assert!(w.set_name(None));
+    }
+
+    #[test]
+    fn sensitivity() {
+        let mut w = WakeWord::default();
+        // Normal: the strict rules above.
+        for t in ["A Jarvis", "Okay Jarvis", "Jarvis, open Mail", "Hey Travis", "Hey Jarbas"] {
+            check(&w, t, None);
+        }
+        // High: more greetings, one more edit, the phrase a little later.
+        w.set_level(1);
+        check(&w, "A Jarvis, open Mail", Some("open Mail"));
+        check(&w, "Okay Jarvis", Some(""));
+        check(&w, "Hey Jarbas", Some(""));
+        check(&w, "um so like hey Jarvis", Some(""));
+        check(&w, "Jarvis, open Mail", None);
+        check(&w, "Hey Travis", None);
+        // Max: the name alone at the start, the usual mishearings, the phrase anywhere.
+        w.set_level(9);
+        assert_eq!(w.level(), 2);
+        check(&w, "Jarvis, open Mail", Some("open Mail"));
+        check(&w, "Um Jarvis what time is it", Some("what time is it"));
+        check(&w, "Hey Travis, open Mail", Some("open Mail"));
+        check(&w, "Service, what's up", Some("what's up"));
+        check(&w, "So I said hey Jarvis", Some(""));
+        check(&w, "Hey Jarvis", Some(""));
+        // Still not just anything.
+        check(&w, "Hey there", None);
+        check(&w, "Open the mail app", None);
+        check(&w, "I like Harvard", None);
+        // A name of their own keeps the level, and gets no soundalikes of Jarvis.
+        assert!(w.set_name(Some("Friday")));
+        check(&w, "Friday, lights", Some("lights"));
+        check(&w, "Travis, lights", None);
+        assert!(w.set_name(None));
+        assert_eq!(w.level(), 2, "the level stays when the name changes");
     }
 }

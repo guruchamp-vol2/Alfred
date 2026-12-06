@@ -2236,6 +2236,9 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
                 to_voice(app, &json!({ "cmd": "wake", "on": wake }));
                 let name = msg.get("wakeName").and_then(Value::as_str).unwrap_or("");
                 to_voice(app, &json!({ "cmd": "wake_name", "word": name }));
+                // Wake sensitivity: normal, high or max (Windows and Linux helper).
+                let level = msg.get("wakeSensitivity").and_then(Value::as_str).unwrap_or("normal");
+                to_voice(app, &json!({ "cmd": "wake_sensitivity", "level": level }));
                 // Mic boost in dB (Windows and Linux helper; the macOS one ignores it).
                 let gain = msg.get("gain").and_then(Value::as_f64).unwrap_or(0.0);
                 to_voice(app, &json!({ "cmd": "gain", "db": gain }));
