@@ -84,6 +84,13 @@ Each provider's own privacy policy applies to what is sent to it.
   Jarvis's web cache. MediaPipe also tries to send usage counts to Google; Jarvis blocks that. It stops when you hold
   up both open hands, ask, or show no hand for two minutes. A drawing is saved to disk only when you ask, as a new
   picture in `Pictures/Jarvis drawings`, or in your notes' `Drawings` folder if you ask (never the camera's picture).
+  Two things do send a picture to the AI service, and only when you use them: **air writing** sends a picture of the
+  words you wrote in the air (white lines on black, never the camera's picture) so they can be read and typed, and
+  **"what's this?" while pointing** sends one camera picture with your fingertip marked. Whiteboard pages are saved
+  only when you ask, as a PDF in `Documents/Jarvis whiteboards`, and 3D shapes as a `.obj` file in
+  `Documents/Jarvis 3D`. Your hand settings (your reach and pinch, as a few numbers, never a picture) are kept in
+  `settings.json`. **Wake with a palm** (off by default) keeps the camera on while hand tracking is otherwise off,
+  checking a few frames a second for an open palm, on your computer only; the camera light stays on meanwhile.
 - **Watch while I work (off by default, needs the camera):** a small camera picture is read twice a second on your
   computer by MediaPipe's face detector, only to tell whether you're there and how you sit. No picture is saved or
   sent, and no AI service sees it. The face model (230 KB) is downloaded once from Google's storage and checked like

@@ -20,7 +20,8 @@
   const PINCH_ON = 0.34, PINCH_OFF = 0.48; // a little forgiving: a loose pinch still counts
 
   /** What one hand is doing, given what it was doing last frame (prev, for the pinch's two thresholds). */
-  function pose(lm, prev = {}) {
+  function pose(lm, prev = {}, th = null) {
+    const ON = th?.on ?? PINCH_ON, OFF = th?.off ?? PINCH_OFF;
     const up = fingersUp(lm), n = up.filter(Boolean).length;
     const r1 = pinchRatio(lm, 8), r2 = pinchRatio(lm, 12), size = handSize(lm);
     // Thumbs up or down: the fingers curled and the thumb out, well above (or below) the knuckles.
@@ -28,12 +29,12 @@
     const thumbUp = thumbOut && lm[4].y < Math.min(lm[5].y, lm[9].y) - size * 0.5;
     const thumbDown = thumbOut && lm[4].y > Math.max(lm[5].y, lm[17].y, lm[0].y) + size * 0.3;
     const fist = n === 0 && r1 > 0.25 && !thumbUp && !thumbDown;
-    const pinch = !fist && (prev.pinch ? r1 < PINCH_OFF : r1 < PINCH_ON);
+    const pinch = !fist && (prev.pinch ? r1 < OFF : r1 < ON);
     // Thumb to middle finger, with the index finger straight: the air mouse's right click.
-    const pinch2 = !fist && !pinch && up[0] && (prev.pinch2 ? r2 < PINCH_OFF : r2 < PINCH_ON);
+    const pinch2 = !fist && !pinch && up[0] && (prev.pinch2 ? r2 < OFF : r2 < ON);
     // Shapes for custom gestures: peace (index and middle up), pointing up (index alone), rock (index and pinky).
     // (A thumb resting on the curled middle finger is normal when pointing, so pinch2 doesn't stop point or rock.)
-    const free = !pinch && !fist && r1 > 0.45;
+    const free = !pinch && !fist && r1 > Math.max(0.45, OFF);
     const peace = free && !pinch2 && up[0] && up[1] && !up[2] && !up[3];
     const point = free && up[0] && !up[1] && !up[2] && !up[3] && lm[8].y < lm[5].y;
     const rock = free && up[0] && !up[1] && !up[2] && up[3];
@@ -393,7 +394,335 @@
     };
   }
 
+  // ---------------------------------------------------------------- feel: fitted to the person (air.js "feel" settings)
+  /** A steady point to steer by: the index and middle knuckles. They move with the hand but not with the fingers, so
+   *  the pointer stays put while a pinch closes (the fingertips were the old way, and a pinch pulled it aside). */
+  const steadyPoint = (lm) => ({ x: (lm[5].x + lm[9].x) / 2, y: (lm[5].y + lm[9].y) / 2 });
+  /** The comfortable reach from a sweep of the hand (camera points, x as seen: 0..1): the 4th to 96th percentile with
+   *  a little room, at least a fifth of the picture each way. Returned in mirrored x (as on screen), like toScreen. */
+  function reachBox(pts) {
+    if (!pts || pts.length < 12) return null;
+    const xs = pts.map((p) => 1 - p.x).sort((a, b) => a - b), ys = pts.map((p) => p.y).sort((a, b) => a - b);
+    const q = (a, f) => a[Math.min(a.length - 1, Math.max(0, Math.round(f * (a.length - 1))))];
+    let x0 = q(xs, 0.04), x1 = q(xs, 0.96), y0 = q(ys, 0.04), y1 = q(ys, 0.96);
+    const pad = (a, b) => (b - a) * 0.06;
+    [x0, x1] = [x0 - pad(x0, x1), x1 + pad(x0, x1)]; [y0, y1] = [y0 - pad(y0, y1), y1 + pad(y0, y1)];
+    const grow = (a, b) => { const m = (a + b) / 2, h = Math.max(0.1, (b - a) / 2); return [clamp(m - h, 0, 1), clamp(m + h, 0, 1)]; };
+    [x0, x1] = grow(x0, x1); [y0, y1] = grow(y0, y1);
+    return { x0: +x0.toFixed(4), y0: +y0.toFixed(4), x1: +x1.toFixed(4), y1: +y1.toFixed(4) };
+  }
+  /** The reach box to map from: the calibrated one (or the default middle of the picture), shrunk around its middle as
+   *  the speed goes up (faster: less hand movement crosses the screen). */
+  function reachFor(box, speed = 1, margin = 0.16) {
+    const b = box ?? { x0: margin, y0: margin, x1: 1 - margin, y1: 1 - margin };
+    const k = 1 / clamp(Number(speed) || 1, 0.4, 3), cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+    return { x0: cx - ((b.x1 - b.x0) / 2) * k, x1: cx + ((b.x1 - b.x0) / 2) * k, y0: cy - ((b.y1 - b.y0) / 2) * k, y1: cy + ((b.y1 - b.y0) / 2) * k };
+  }
+  /** Camera point → screen px through a reach box (mirrored x, like toScreen). */
+  function toScreenBox(p, w, h, b) {
+    const x = clamp((1 - p.x - b.x0) / Math.max(1e-3, b.x1 - b.x0), 0, 1), y = clamp((p.y - b.y0) / Math.max(1e-3, b.y1 - b.y0), 0, 1);
+    return [x * w, y * h];
+  }
+  /** The 1€ filter's settings for each smoothing choice. */
+  const SMOOTHING = { quick: { minCutoff: 2.4, beta: 0.03 }, normal: { minCutoff: 1.2, beta: 0.012 }, smooth: { minCutoff: 0.55, beta: 0.006 } };
+  /** How long gestures are held, by choice: a factor on every hold. */
+  const HOLDS = { fast: 0.6, normal: 1, careful: 1.5 };
+  /** MediaPipe names hands as if the picture were mirrored (a selfie); a webcam's isn't, so its "Left" is their right. */
+  const sideOf = (label) => (label === 'Left' ? 'right' : label === 'Right' ? 'left' : null);
+  /** Learnt pinch thresholds from ratios seen with the hand open and pinched: where it closes and opens, between the
+   *  two, or null when the two overlap (try again). */
+  function pinchThresholds(open, closed) {
+    if (!open?.length || !closed?.length) return null;
+    const s = (a) => a.slice().sort((x, y) => x - y), o = s(open), c = s(closed);
+    const lo = o[Math.floor(o.length * 0.1)], hi = c[Math.min(c.length - 1, Math.floor(c.length * 0.9))];
+    if (!(lo - hi > 0.08)) return null;
+    const on = clamp(hi + (lo - hi) * 0.35, 0.18, 0.55), off = clamp(hi + (lo - hi) * 0.6, on + 0.06, 0.8);
+    return { on: +on.toFixed(3), off: +off.toFixed(3) };
+  }
+  /** Resting: the hand dropped below the reach box (or low in the picture), so it is ignored. */
+  const resting = (lm, box) => palm(lm).y > (box ? box.y1 + 0.08 : 0.88);
+  /** Only the person at the computer: hands much smaller than the biggest (farther from the camera) are left out. */
+  const nearest = (sizes, k = 0.55) => { const top = Math.max(0, ...sizes); return sizes.map((s) => s >= top * k); };
+  /** A tip about distance from the hand's size in the picture, or ''. */
+  const distanceHint = (size) => (size < 0.06 ? 'Come a little closer to the camera' : size > 0.34 ? 'Move your hand back a little' : '');
+  /** A tip about the light from the picture's mean brightness (0..255), or ''. */
+  const lightHint = (luma) => (luma < 42 ? "It's quite dark: a light on your hands helps" : luma > 235 ? 'Too bright behind you: the camera struggles' : '');
+  /** About to pinch: the fingers closing in, so the pointer holds still and the click lands where it pointed. */
+  const nearPinch = (ratio, th = { on: PINCH_ON }) => ratio < th.on + 0.12;
+  /** The trackpad pointer: moves by how far the hand moved (not where it is), faster for quick moves, slower for
+   *  careful ones; a fist (clutch) lets the hand move without the pointer. step(pt camera, t, {clutch, speed, w, h}) →
+   *  [x, y] on screen. */
+  function trackpad(start = [0, 0]) {
+    let pos = start.slice(), last = null;
+    return {
+      get pos() { return pos; },
+      set(p) { pos = p.slice(); },
+      step(pt, t, { clutch = false, speed = 1, w = 1920, h = 1080 } = {}) {
+        if (clutch || !pt) { last = null; return pos; }
+        if (!last) { last = { x: pt.x, y: pt.y, t }; return pos; }
+        const dt = Math.max(1, t - last.t), dx = -(pt.x - last.x), dy = pt.y - last.y;
+        const v = Math.hypot(dx, dy) / (dt / 1000); // picture-widths a second
+        const gain = clamp(0.35 + v * 2.2, 0.35, 3.2) * clamp(Number(speed) || 1, 0.4, 3) * 1.6;
+        pos = [clamp(pos[0] + dx * w * gain, 0, w - 1), clamp(pos[1] + dy * h * gain * 1.25, 0, h - 1)];
+        last = { x: pt.x, y: pt.y, t };
+        return pos;
+      },
+    };
+  }
+  /** A pointer near a target is drawn into it: within r px of a box, pulled most of the way to its middle. */
+  function magnet(pt, boxes, r = 36, pull = 0.55) {
+    let best = null, bd = Infinity;
+    for (const b of boxes ?? []) {
+      const dx = Math.max(b.x - pt[0], 0, pt[0] - (b.x + b.w)), dy = Math.max(b.y - pt[1], 0, pt[1] - (b.y + b.h)), d = Math.hypot(dx, dy);
+      if (d < bd) { bd = d; best = b; }
+    }
+    if (!best || bd > r) return pt;
+    const cx = best.x + best.w / 2, cy = best.y + best.h / 2, k = pull * (1 - bd / (r + 1));
+    return [pt[0] + (cx - pt[0]) * k, pt[1] + (cy - pt[1]) * k];
+  }
+  /** Dwell click: the pointer held within `still` px for ms → true once; it needs to move away before the next. */
+  function dwellWatch({ still = 14, ms = 1100, away = 40 } = {}) {
+    let anchor = null, t0 = 0, armed = true;
+    return {
+      reset() { anchor = null; armed = true; },
+      progress(t) { return anchor && armed ? Math.min(1, (t - t0) / ms) : 0; },
+      push(pt, t, wait = ms) {
+        ms = wait;
+        if (!anchor || Math.hypot(pt[0] - anchor[0], pt[1] - anchor[1]) > (armed ? still : away)) { anchor = pt.slice(); t0 = t; armed = true; return false; }
+        if (armed && t - t0 >= ms) { armed = false; return true; }
+        return false;
+      },
+    };
+  }
+
+  // ---------------------------------------------------------------- practice: a minute to learn the gestures
+  const PRACTICE = [
+    { id: 'show', say: 'Hold a hand up in front of the camera', ok: (i) => i.seen, ms: 600 },
+    { id: 'pinch', say: 'Pinch your thumb and first finger together', ok: (i) => i.pinch, ms: 350 },
+    { id: 'open', say: 'Now open your hand wide', ok: (i) => i.open, ms: 400 },
+    { id: 'fist', say: 'Make a fist', ok: (i) => i.fist, ms: 400 },
+    { id: 'dots', say: 'Move over each dot and pinch it', ok: (i) => i.dots >= 3, ms: 0 },
+    { id: 'palm', say: 'Hold your open palm still', ok: (i) => i.open && i.still, ms: 900 },
+  ];
+  /** The practice's next state from what the hand does now: { step, since, done }. */
+  function practiceStep(st, input, t) {
+    const s = st ?? { step: 0, since: null, done: false };
+    if (s.done) return s;
+    const p = PRACTICE[s.step];
+    if (!p.ok(input)) return { ...s, since: null };
+    const since = s.since ?? t;
+    if (t - since < p.ms) return { ...s, since };
+    const step = s.step + 1;
+    return step >= PRACTICE.length ? { step: s.step, since: null, done: true } : { step, since: null, done: false };
+  }
+
+  // ---------------------------------------------------------------- the big curved keyboard and swipe paths
+  /** The keyboard, big and curved (bigger keys, rows bent along the arm's arc) or as before. */
+  function keyboardFor(w, h, shift = false, big = false) {
+    if (!big) return keyboard(w, h, shift);
+    const kw = Math.min(104, (w * 0.94) / 10), kh = Math.min(84, h * 0.105), gap = 8;
+    const top = h - (kh + gap) * 5 - 70, out = [];
+    const bend = (x, kwid) => { const u = (x + kwid / 2 - w / 2) / (w / 2); return u * u * kh * 0.7; };
+    KEY_ROWS.forEach((row, r) => {
+      const rw = row.length * (kw + gap) - gap, x0 = (w - rw) / 2;
+      row.forEach((c, i) => { const ch = shift ? c.toUpperCase() : c, x = x0 + i * (kw + gap); out.push({ label: ch, key: ch, x, y: top + r * (kh + gap) + bend(x, kw), w: kw, h: kh }); });
+    });
+    const units = KEY_SPECIAL.reduce((n, k) => n + k[2], 0), rw = units * kw + (KEY_SPECIAL.length - 1) * gap;
+    let x = (w - rw) / 2;
+    for (const [label, key, u] of KEY_SPECIAL) { out.push({ label, key, x, y: top + 4 * (kh + gap) + bend(x, u * kw), w: u * kw, h: kh }); x += u * kw + gap; }
+    return out;
+  }
+  /** A path resampled to n evenly spaced points. */
+  function resample(pts, n = 32) {
+    if (!pts.length) return [];
+    if (pts.length === 1) return Array.from({ length: n }, () => pts[0].slice());
+    const L = pathLen(pts), step = L / (n - 1), out = [pts[0].slice()];
+    if (!L) return Array.from({ length: n }, () => pts[0].slice());
+    let acc = 0;
+    for (let i = 1; i < pts.length && out.length < n; i++) {
+      let a = pts[i - 1]; const b = pts[i]; let d = dist(a, b);
+      while (acc + d >= step && out.length < n) {
+        const t = (step - acc) / d, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        out.push(q); a = q; d = dist(a, b); acc = 0;
+      }
+      acc += d;
+    }
+    while (out.length < n) out.push(pts[pts.length - 1].slice());
+    return out;
+  }
+  /** Swipe typing: the words whose key path best matches the hand's path over the keyboard, best first (up to n).
+   *  words: in order of how common they are. Each must start near where the path starts and end near where it ends. */
+  function swipeWords(path, keys, words, n = 3) {
+    if (!path || path.length < 2 || !keys?.length) return [];
+    const at = new Map(keys.filter((k) => k.key.length === 1).map((k) => [k.key.toLowerCase(), [k.x + k.w / 2, k.y + k.h / 2]]));
+    const kw = keys[0].w, near = kw * 1.6, first = path[0], last = path[path.length - 1];
+    // A hand wobbles: points closer than a quarter key to the last one kept are dropped, so a wobble doesn't add length.
+    const thin = [first];
+    for (const p of path) if (dist(p, thin[thin.length - 1]) > kw * 0.25) thin.push(p);
+    if (thin[thin.length - 1] !== last) thin.push(last);
+    const P = resample(thin, 32);
+    const scored = [];
+    words.forEach((word, rank) => {
+      if (word.length < 2) return;
+      const cs = [...word].map((c) => at.get(c));
+      if (cs.some((c) => !c)) return;
+      if (dist(cs[0], first) > near || dist(cs[cs.length - 1], last) > near) return;
+      const ideal = cs.filter((c, i) => i === 0 || c !== cs[i - 1]);
+      const Q = resample(ideal, 32);
+      let d = 0; for (let i = 0; i < 32; i++) d += dist(P[i], Q[i]);
+      // Where it starts and ends counts most (people aim at the first and last letters).
+      const ends = (dist(cs[0], first) + dist(cs[cs.length - 1], last)) / kw;
+      scored.push({ word, score: d / 32 / kw + ends * 0.6 + rank * 0.0009 });
+    });
+    return scored.sort((a, b) => a.score - b.score).slice(0, n).map((s) => s.word);
+  }
+  /** Word suggestions for what's being typed: common words starting with the prefix (not the prefix itself). */
+  function completions(prefix, words, n = 3) {
+    const p = String(prefix ?? '').toLowerCase();
+    if (!p) return words.slice(0, n);
+    const out = [];
+    for (const w of words) { if (w.length > p.length && w.startsWith(p)) { out.push(w); if (out.length >= n) break; } }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- fingerspelling (a basic, static part of the alphabet)
+  /** The letter a hand shows, or null: A B C D F I L O U V W Y (the ones a camera can tell apart without motion). */
+  function fingerLetter(lm) {
+    const up = fingersUp(lm), size = handSize(lm), n = up.filter(Boolean).length;
+    const near = (a, b, k) => d2(lm[a], lm[b]) < size * k;
+    const thumbOut = d2(lm[4], lm[9]) > size * 0.95 && d2(lm[4], lm[5]) > size * 0.6;
+    const [i, m, r, p] = up;
+    if (n === 4) return near(4, 9, 0.75) || near(4, 13, 0.75) ? 'B' : null;
+    if (i && m && r && !p) return 'W';
+    if (!i && m && r && p && near(4, 8, 0.4)) return 'F';
+    if (i && m && !r && !p) return near(8, 12, 0.32) ? 'U' : 'V';
+    if (i && !m && !r && !p) return thumbOut ? 'L' : near(4, 12, 0.5) ? 'D' : null;
+    if (!i && !m && !r && p) return thumbOut ? 'Y' : 'I';
+    if (n === 0) {
+      if (near(4, 8, 0.38) && near(4, 12, 0.5)) return 'O';
+      const tipsOut = TIPS.every((t) => d2(lm[t], lm[0]) > size * 1.05);
+      if (tipsOut && d2(lm[4], lm[8]) > size * 0.45 && d2(lm[4], lm[8]) < size * 1.3) return 'C';
+      if (lm[4].y < lm[5].y && near(4, 6, 0.6) && !thumbOut) return 'A';
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- air piano and air drums: hits from fingertips
+  /** Which fingers (index, middle, ring, pinky) are pressing down: a tip well below the others' (a tap on a key), held
+   *  until it comes back up (prev: last frame's answer). */
+  function fingerPresses(lm, prev = [false, false, false, false]) {
+    const size = handSize(lm);
+    return TIPS.map((t, k) => {
+      const others = TIPS.filter((_, j) => j !== k).map((j) => lm[j].y);
+      const drop = (lm[t].y - others.reduce((a, b) => a + b, 0) / others.length) / size;
+      return prev[k] ? drop > 0.12 : drop > 0.24;
+    });
+  }
+  /** A strike: a fast downward move that stops (a drumstick hitting). push(t ms, y px) → strength 0..1 once, else 0;
+   *  it rearms after the hand comes back up. */
+  function strikeWatch({ fast = 900, rearm = 25 } = {}) {
+    let hist = [], armed = true, low = null;
+    return {
+      push(t, y) {
+        hist.push([t, y]); hist = hist.filter((p) => t - p[0] <= 100);
+        if (hist.length < 3) return 0;
+        const [t0, y0] = hist[0], [t1, y1] = hist[hist.length - 2];
+        const v = ((y1 - y0) / Math.max(1, t1 - t0)) * 1000, vNow = ((y - y1) / Math.max(1, t - t1)) * 1000;
+        if (!armed) { low = Math.max(low ?? y, y); if (low - y > rearm) { armed = true; low = null; } return 0; }
+        if (v > fast && vNow < v * 0.3) { armed = false; low = y; hist = []; return clamp(v / (fast * 3), 0.25, 1); }
+        return 0;
+      },
+    };
+  }
+  /** Piano keys over the lower part of the screen: two octaves from C4, white keys then black ones (on top). */
+  function pianoKeys(w, h, octaves = 2) {
+    const whites = 7 * octaves, kw = Math.min(110, (w * 0.92) / whites), x0 = (w - kw * whites) / 2, kh = Math.min(320, h * 0.34), y = h - kh - 70;
+    const out = [], names = ['C', 'D', 'E', 'F', 'G', 'A', 'B'], semis = [0, 2, 4, 5, 7, 9, 11];
+    for (let i = 0; i < whites; i++) {
+      const o = Math.floor(i / 7), k = i % 7;
+      out.push({ note: 60 + o * 12 + semis[k], name: `${names[k]}${4 + o}`, x: x0 + i * kw, y, w: kw, h: kh, black: false });
+    }
+    for (let i = 0; i < whites; i++) {
+      const o = Math.floor(i / 7), k = i % 7;
+      if (k === 2 || k === 6) continue;
+      out.push({ note: 60 + o * 12 + semis[k] + 1, name: `${names[k]}#${4 + o}`, x: x0 + (i + 1) * kw - kw * 0.3, y, w: kw * 0.6, h: kh * 0.6, black: true });
+    }
+    return out;
+  }
+  /** The key a point is over, black keys first (they sit on top). */
+  const pianoKeyAt = (keys, x, y) => keys.filter((k) => k.black).find((k) => x >= k.x && x <= k.x + k.w && y >= k.y && y <= k.y + k.h)
+    ?? keys.find((k) => !k.black && x >= k.x && x <= k.x + k.w && y >= k.y - k.h * 0.6 && y <= k.y + k.h) ?? null;
+  /** The drum kit's pads on a screen of w×h. */
+  function drumPads(w, h) {
+    const r = Math.min(w, h) * 0.11;
+    return [
+      { id: 'hihat', label: 'Hi-hat', cx: w * 0.2, cy: h * 0.42, r },
+      { id: 'snare', label: 'Snare', cx: w * 0.38, cy: h * 0.62, r: r * 1.1 },
+      { id: 'tom', label: 'Tom', cx: w * 0.62, cy: h * 0.62, r: r * 1.1 },
+      { id: 'crash', label: 'Crash', cx: w * 0.8, cy: h * 0.42, r },
+      { id: 'kick', label: 'Kick', cx: w * 0.5, cy: h * 0.86, r: r * 1.2 },
+    ];
+  }
+  const padAt = (pads, x, y) => pads.find((p) => Math.hypot(x - p.cx, y - p.cy) <= p.r * 1.15) ?? null;
+
+  // ---------------------------------------------------------------- drawing: erasing, filling, physics
+  /** Whether a shape's line passes within r px of (x, y). */
+  function nearShape(s, x, y, r) {
+    if (s.solid) return Math.hypot(x - s.at[0], y - s.at[1]) <= s.size * 0.6 + r;
+    const pts = s.pts ?? [];
+    if (pts.length === 1) return Math.hypot(x - pts[0][0], y - pts[0][1]) <= r;
+    for (let i = 1; i < pts.length; i++) if (segDist([x, y], pts[i - 1], pts[i]) <= r) return true;
+    return closed(s) && pts.length > 2 && segDist([x, y], pts[pts.length - 1], pts[0]) <= r;
+  }
+  /** Inside a closed outline (even–odd rule). */
+  function inside(pts, x, y) {
+    let c = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  }
+  /** A shape that can be filled: a closed one, or a freehand loop whose ends nearly meet. */
+  const fillable = (s) => !s.solid && s.type !== 'text' && (s.pts?.length ?? 0) > 2 && (closed(s) || dist(s.pts[0], s.pts[s.pts.length - 1]) < Math.max(30, pathLen(s.pts) * 0.2));
+  /** One step of falling solids: gravity, the floor and walls, bouncing, and resting on each other (as balls).
+   *  bodies: [{ at:[x,y], size, v:[vx,vy], held? }] changed in place. */
+  function physicsStep(bodies, dt, { w, h, g = 2200, bounce = 0.35, floor = 40 } = {}) {
+    const s = Math.min(0.05, dt / 1000);
+    for (const b of bodies) {
+      if (b.held) continue;
+      b.v ??= [0, 0];
+      b.v[1] += g * s;
+      b.at = [b.at[0] + b.v[0] * s, b.at[1] + b.v[1] * s];
+      const r = b.size * 0.5, bottom = h - floor;
+      if (b.at[1] + r > bottom) { b.at[1] = bottom - r; b.v[1] = Math.abs(b.v[1]) > 60 ? -b.v[1] * bounce : 0; b.v[0] *= 0.9; }
+      if (b.at[0] - r < 0) { b.at[0] = r; b.v[0] = Math.abs(b.v[0]) * bounce; }
+      if (b.at[0] + r > w) { b.at[0] = w - r; b.v[0] = -Math.abs(b.v[0]) * bounce; }
+    }
+    for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i], b = bodies[j], dx = b.at[0] - a.at[0], dy = b.at[1] - a.at[1], d = Math.hypot(dx, dy) || 1e-3, min = (a.size + b.size) * 0.5;
+      if (d >= min) continue;
+      const push = (min - d) / 2, nx = dx / d, ny = dy / d;
+      if (!a.held) a.at = [a.at[0] - nx * push * (b.held ? 2 : 1), a.at[1] - ny * push * (b.held ? 2 : 1)];
+      if (!b.held) b.at = [b.at[0] + nx * push * (a.held ? 2 : 1), b.at[1] + ny * push * (a.held ? 2 : 1)];
+      for (const [x, k] of [[a, -1], [b, 1]]) if (!x.held && x.v) { const vn = x.v[0] * nx + x.v[1] * ny; if (vn * k < 0) { x.v[0] -= vn * nx * (1 + bounce); x.v[1] -= vn * ny * (1 + bounce); } }
+    }
+    return bodies;
+  }
+  /** Where a solid let go near another lands: on top of it, centred, when it's over it and close. */
+  function snapOnto(sh, others) {
+    for (const o of others) {
+      if (o === sh) continue;
+      const dx = Math.abs(sh.at[0] - o.at[0]), gap = o.at[1] - sh.at[1], stackAt = (o.size + sh.size) * 0.45;
+      if (dx < Math.max(sh.size, o.size) * 0.5 && gap > 0 && gap < stackAt * 1.6) return [o.at[0], o.at[1] - stackAt];
+    }
+    return null;
+  }
+
   R.airGesture = {
+    steadyPoint, reachBox, reachFor, toScreenBox, SMOOTHING, HOLDS, sideOf, pinchThresholds, resting, nearest, distanceHint, lightHint, nearPinch, trackpad, magnet, dwellWatch,
+    PRACTICE, practiceStep, keyboardFor, resample, swipeWords, completions, fingerLetter,
+    fingerPresses, strikeWatch, pianoKeys, pianoKeyAt, drumPads, padAt, nearShape, inside, fillable, physicsStep, snapOnto,
     onlookerWatch,
     presenceWatch, mainFace, faceCount, shapeOf, dialWatch, keyboard, keyAt,
     PINCH_ON, PINCH_OFF, handSize, pinchRatio, fingersUp, pose, tipPoint, palm, toScreen, oneEuro, waveWatch, swipeWatch, holdWatch,

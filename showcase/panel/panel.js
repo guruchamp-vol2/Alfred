@@ -1127,10 +1127,46 @@
     telegram: 'In Telegram, message @BotFather, send /newbot, then paste the token it gives you.',
   };
   // Hand tracking (sidecar air.mjs): the setting, Start/Stop, and which mode. The air mouse is Windows only for now.
-  const AIR_NAME = { draw: 'air drawing', mouse: 'air mouse', '3d': '3D', gestures: 'gesture shortcuts', keys: 'air keyboard' };
+  const AIR_NAME = { draw: 'air drawing', mouse: 'air mouse', '3d': '3D', gestures: 'gesture shortcuts', keys: 'air keyboard', write: 'air writing', spell: 'fingerspelling', piano: 'air piano', drums: 'air drums', practice: 'practice', test: 'gesture tester', calibrate: 'fitting your reach', pinchlearn: 'learning your pinch' };
+  // How hand tracking feels (sidecar air.mjs airFeel): fitted to them, with a way to practise and to see what it sees.
+  function airFeelRows(a) {
+    const f = a.feel ?? {};
+    return [
+      el('p', { className: 'sub', textContent: 'Hand feel' }),
+      el('div', { className: 'setting' },
+        el('span', {}, 'Fit it to you', el('small', { className: 'wrap', textContent: `${f.box ? 'Reach fitted' : 'Reach not fitted yet'} · ${f.pinch ? 'pinch learnt' : 'pinch not learnt yet'}. Fitting makes small, comfy moves cover the whole screen.` })),
+        [link('Fit my reach', () => act('aircalibrate'), { k: 'aircalibrate', aria: 'Fit the pointer to your reach (8 seconds)' }),
+          link('Learn my pinch', () => act('airpinch'), { k: 'airpinch', aria: 'Learn your pinch (6 seconds)' })]),
+      el('div', { className: 'setting' },
+        el('span', {}, 'Learn and check', el('small', { className: 'wrap', textContent: 'A one-minute practice, or a live view of exactly what the camera reads from your hands.' })),
+        [link('Practice', () => act('airpractice'), { k: 'airpractice', aria: 'Start the one-minute practice' }),
+          link('Gesture tester', () => act('airtester'), { k: 'airtester', aria: 'Open the gesture tester' })]),
+      picks('Pointer', [['absolute', 'Follows hand'], ['trackpad', 'Trackpad']], f.pointer, (x) => act(`airfeel_pointer_${x}`), 'airfeel_pointer',
+        { absolute: 'The pointer is where your hand is.', trackpad: 'Moves by how far you move, like a laptop trackpad. A fist lifts your hand without moving it.' }),
+      picks('Speed', [['0.6', 'Slow'], ['1', 'Normal'], ['1.6', 'Fast'], ['2.2', 'Very fast']], String(f.speed), (x) => act(`airfeel_speed_${x}`), 'airfeel_speed',
+        { '0.6': 'Big moves, very precise.', '1': 'Balanced.', '1.6': 'Small moves cross the screen.', '2.2': 'Tiny moves cross the screen.' }),
+      picks('Smoothing', [['quick', 'Quick'], ['normal', 'Normal'], ['smooth', 'Extra smooth']], f.smooth, (x) => act(`airfeel_smooth_${x}`), 'airfeel_smooth',
+        { quick: 'Follows fast, a little shaky.', normal: 'Balanced.', smooth: 'Steady, a little behind.' }),
+      picks('Hold time', [['fast', 'Fast'], ['normal', 'Normal'], ['careful', 'Careful']], f.hold, (x) => act(`airfeel_hold_${x}`), 'airfeel_hold',
+        { fast: 'Gestures fire quickly.', normal: 'Balanced.', careful: 'Hold longer, fewer accidents.' }),
+      picks('Which hand', [['any', 'Either'], ['right', 'Right'], ['left', 'Left']], f.hand, (x) => act(`airfeel_hand_${x}`), 'airfeel_hand',
+        { any: 'Either hand works.', right: 'Only your right hand (the left helps with two-hand gestures).', left: 'Only your left hand (the right helps with two-hand gestures).' }),
+      a.mouseOk ? picks('Air keyboard', [['normal', 'Normal'], ['big', 'Big and curved']], f.keyboard, (x) => act(`airfeel_keyboard_${x}`), 'airfeel_keyboard',
+        { normal: 'The usual size.', big: 'Bigger keys, bent along your arm\'s natural arc.' }) : null,
+      toggle('Rest zone', 'Drop your hand low and everything pauses.', f.rest !== false, () => act('airfeeltoggle_rest'), 'airfeeltoggle_rest'),
+      toggle('Only the nearest hands', 'Ignore hands far behind you (other people).', f.nearest !== false, () => act('airfeeltoggle_nearest'), 'airfeeltoggle_nearest'),
+      toggle('Click sounds', 'A soft sound for pinches, clicks and switching mode.', f.sounds !== false, () => act('airfeeltoggle_sounds'), 'airfeeltoggle_sounds'),
+      toggle('Magnetic targets', 'The pointer is drawn into Jarvis\'s buttons and keys when it\'s close.', f.magnet !== false, () => act('airfeeltoggle_magnet'), 'airfeeltoggle_magnet'),
+      a.mouseOk ? toggle('Dwell click', 'Air mouse: hold the pointer still for a second to click, no pinch needed.', !!f.dwell, () => act('airfeeltoggle_dwell'), 'airfeeltoggle_dwell') : null,
+      toggle('Wake with a palm', 'Hold up an open palm for a second to start hand tracking. Keeps the camera on (its light too), watching only for that.', !!f.wake, () => act('airfeeltoggle_wake'), 'airfeeltoggle_wake'),
+      el('div', { className: 'setting' },
+        el('span', {}, 'Start over', el('small', { className: 'wrap', textContent: 'Forget your reach and pinch and put every hand setting back.' })),
+        link('Reset', () => act('airfeelreset'), { k: 'airfeelreset', aria: 'Reset every hand feel setting' })),
+    ];
+  }
   const GESTURE_LABEL = { swipe_left: 'Swipe left', swipe_right: 'Swipe right', palm: 'Open palm', peace: 'Peace ✌', point_up: 'Point up ☝', rock: 'Rock 🤘', thumbs_up: 'Thumbs up', thumbs_down: 'Thumbs down' };
   function airRows(a) {
-    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D'], ...(a.mouseOk ? [['gestures', 'Gestures'], ['keys', 'Keys']] : [])];
+    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D'], ...(a.mouseOk ? [['gestures', 'Gestures'], ['keys', 'Keys'], ['write', 'Write'], ['spell', 'Spell']] : []), ['piano', 'Piano'], ['drums', 'Drums']];
     const g = a.gestures ?? {}, set = Object.entries(g).filter(([, v]) => v && v !== 'none');
     return [
       toggle('Hand tracking', 'Draw, move shapes and build 3D shapes with your hands in the air. Seen on this computer only.', !!a.enabled, () => act('airhands'), 'airhands'),
@@ -1143,7 +1179,11 @@
         [link('Save', () => act('airsave'), { k: 'airsave', aria: 'Save the drawing as a picture' }),
           link('Open folder', () => act('airdrawings'), { k: 'airdrawings', aria: 'Open the Jarvis drawings folder' })]) : null,
       a.enabled ? picks('Hands mode', modes, a.on ? a.mode : null, (x) => act(`airmode_${x}`), 'airmode',
-        { draw: 'Pinch to draw, fist to move, wave to erase.', mouse: 'Your finger moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.', gestures: 'Palm stops me, swipe switches desktops, pinch and move for volume, fist and move to scroll.', keys: 'A keyboard on screen: point at a key and pinch to type.' }) : null,
+        { draw: 'Pinch to draw, fist to move, swipe for pages, pens on the right.', mouse: 'Your hand moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.', gestures: 'Palm stops me, swipe switches desktops, pinch and move for volume, fist and move to scroll.', keys: 'Tap keys, or glide across letters for a whole word.', write: 'Write words in the air and they are typed.', spell: 'Sign-language letters, typed.', piano: 'Tap a finger down over a key.', drums: 'Strike down at a drum.' }) : null,
+      a.enabled ? el('div', { className: 'setting' },
+        el('span', {}, 'Whiteboards and 3D', el('small', { className: 'wrap', textContent: 'Say "save my pages as a PDF" or "save my 3D shapes" (Documents › Jarvis whiteboards, Jarvis 3D).' })),
+        link('Open folder', () => act('airwhiteboards'), { k: 'airwhiteboards', aria: 'Open the Jarvis whiteboards folder' })) : null,
+      ...(a.enabled ? airFeelRows(a) : []),
       a.enabled && a.mouseOk ? el('div', { className: 'setting' },
         el('span', {}, 'Your gestures', el('small', { className: 'wrap', textContent: set.length ? set.map(([k, v]) => `${GESTURE_LABEL[k] ?? k}: ${String(v).replace(/_/g, ' ')}`).join(' · ') : 'None set. Ask me: "make the peace sign mute".' })),
         link('Reset', () => act('airgesturesreset'), { k: 'airgesturesreset', aria: 'Put the gestures back to the defaults' })) : null,

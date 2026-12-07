@@ -102,6 +102,30 @@ hand model (8 MB) once.
   makes the next letter a capital, ⌫ deletes and ↵ is Enter
 - **Sketch to diagram:** draw a rough sketch, then say "turn my sketch into a diagram". Jarvis looks at it and draws a
   neat version
+- **Pens and pages:** point at a pen on the right edge and hold: pen, highlighter, glow, rainbow, eraser, or fill
+  (pinch inside a closed shape). Swipe an open hand sideways for the next or last page; say "save my pages as a PDF"
+  (Documents › Jarvis whiteboards). "Turn my writing into text" swaps your handwriting for typed words
+- **3D extras:** let go of a shape over another and it stacks on top; hold a peace sign over one to copy it; say
+  "turn on physics" and shapes fall, pile up and can be thrown; "save my 3D shapes" writes a `.obj` model
+  (Documents › Jarvis 3D) that 3D Viewer, Blender or a 3D printer's slicer opens
+- **Keys, better** (Windows): glide across the letters for a whole word (swipe typing); suggestions above the keyboard
+  finish a word or swap a swiped one. Hand feel › Air keyboard › Big and curved for larger keys
+- **Write** (Windows): write words in the air in the box; pause and Jarvis reads them and types them
+- **Spell** (Windows): fingerspelling. Hold a sign-language letter still to type it (A B C D F I L O U V W Y for now;
+  letters that need motion, like J and Z, and ones that look alike to a camera aren't there yet). Thumbs up is a
+  space, thumbs down deletes
+- **Piano and Drums:** two octaves of keys (tap a finger down over one) or a five-piece kit (strike down at a drum)
+- **What's this?** point at something in front of the camera and ask; Jarvis sees where your finger points
+
+**Hand feel** (General page, under Hand tracking) fits it to you. **Fit my reach** (8 seconds: move your hand around
+the edges of where it's comfortable) makes small moves cover the whole screen, and **Learn my pinch** (6 seconds)
+makes pinches catch every time. **Practice** is a one-minute tutorial, and **Gesture tester** shows live what the
+camera reads from each hand. Also: Pointer (follows your hand, or **Trackpad**: moves by how far you move, a fist
+lifts), Speed, Smoothing, Hold time, Which hand, a **Rest zone** (drop your hand low to pause), Only the nearest hands
+(ignores people behind you), Click sounds, Magnetic targets (Jarvis's own buttons and keys, not other apps'), Dwell
+click (hold still to click) and **Wake with a palm** (hold up an open palm to start; keeps the camera on). Or just say
+it: "the pointer is too fast", "only use my right hand", "use it like a trackpad". Tips appear when you're too close,
+too far or it's too dark.
 
 While it runs you see a small camera picture in the bottom right corner (green when it sees your hand), a cheat sheet
 of the gestures in the top left, a label by your hand showing the gesture it sees, and a ring that fills while you hold
@@ -324,6 +348,7 @@ Risky things start off. Defaults:
   "camera":       false, // look_through_camera
   "cameraMemory": false, // where things were, as words
   "airHands":     false, // hand tracking (needs the camera)
+  "airFeel":      {},    // how hand tracking feels: reach, pinch, pointer, speed, holds, hand, wake with a palm
   "watch":        false, // watch while I work: away, posture, breaks (needs the camera)
   "phone":        false, // the phone link (Discord or Telegram)
   "phoneFull":    false, // full control from the phone, approved with a PIN (needs a PIN set)

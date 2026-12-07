@@ -626,7 +626,7 @@
     if (m.kind === 'speech') { Jarvis.voiceOut?.handle(m); return; } // plays on, even while it changes screens
     if (m.kind === 'volume') { Jarvis.voiceOut?.setVolume(m.v); if (Jarvis.sfx) Jarvis.sfx.volume = m.v; return; }
     if (m.kind === 'camera_snap') { snapCamera(m); return; } // never queued: the sidecar is waiting for it
-    if (m.kind === 'air' || m.kind === 'air_do') { Jarvis.air?.handle(m); return; } // hand tracking (air.js)
+    if (m.kind === 'air' || m.kind === 'air_do' || m.kind === 'air_gestures' || m.kind === 'air_feel') { Jarvis.air?.handle(m); return; } // hand tracking (air.js)
     if (m.kind === 'presence') { Jarvis.presence?.handle(m); return; } // watching while they work (presence.js)
     // The health check: how many cameras and mics this page can see (names aren't sent).
     if (m.kind === 'health_page') { (navigator.mediaDevices?.enumerateDevices?.() ?? Promise.resolve([])).then((ds) => send({ type: 'health_page', id: m.id, cams: ds.filter((d) => d.kind === 'videoinput').length, mics: ds.filter((d) => d.kind === 'audioinput').length })).catch(() => send({ type: 'health_page', id: m.id, cams: 0, mics: 0 })); return; }
