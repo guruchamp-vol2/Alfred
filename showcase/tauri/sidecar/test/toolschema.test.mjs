@@ -1,5 +1,6 @@
 // Tool schemas every provider accepts. Run: npm test
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { resolveToolSchema } from '@kenkaiiii/gg-ai';
 import { createTools, shellFor } from '../tools.mjs';
 import { LIMITS } from '../draw.mjs';
@@ -96,6 +97,13 @@ if (process.platform === 'darwin') {
   assert.match(actInApp, /unless asked to use its box \(then fill it and press return\)/);
   // Regression: a card's Delete only shows on hover, and clicking the card opened its page instead.
   assert.match(actInApp, /\{do:'hover', text, near\}[^.]*rests the pointer to show hidden controls/);
+}
+// Slow tasks: plans began with "wait 4" and padded every step with waits, though a click already settles.
+{
+  const src = fs.readFileSync(new URL('../tools.mjs', import.meta.url), 'utf8');
+  assert.match(src, /process\.platform === 'linux' \? '' : ", rarely needed: a click already waits for the page to settle"/, 'no waits advice where clicks settle (not Linux)');
+  assert.match(src, /process\.platform === 'win32' \? ", click_text keeps looking for its words for up to 3 s/, 'Windows: click_text waits for its words');
+  assert.match(src, /Don't start a plan with a wait or put one after every step/);
 }
 
 // Linux: apps are opened by name through their .desktop files.

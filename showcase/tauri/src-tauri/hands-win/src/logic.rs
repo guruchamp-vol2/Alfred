@@ -356,6 +356,16 @@ pub fn react_waits(dos: &[&str]) -> Vec<usize> {
     (1..dos.len()).filter(|&i| dos[i] == "wait" && reacts.contains(&dos[i - 1])).collect()
 }
 
+/// How long click_text keeps looking for its words while a page loads, so a plan needs no wait before it.
+pub const TEXT_PATIENCE_MS: u64 = 3000;
+
+/// When any other wait (first in a plan, after typing, after opening a tab) can end: it's nearly always for a page to
+/// load, so once at least a second has passed (or the whole wait, if shorter) and the page has held still for three
+/// looks in a row. `still`: looks in a row with nothing changed.
+pub fn wait_over(still: u32, elapsed_ms: u64, asked_ms: u64) -> bool {
+    elapsed_ms >= asked_ms.min(1000) && still >= 3
+}
+
 /// The control labels that showed up after a hover (a card's ⋯ menu): new ones only, each once, at most 8.
 pub fn revealed(before: &[String], after: &[String]) -> Vec<String> {
     let had: std::collections::HashSet<&str> = before.iter().map(|l| l.trim()).collect();
@@ -832,6 +842,10 @@ pub fn self_test() -> Vec<(&'static str, bool)> {
         ("a wait first or after typing runs in full", react_waits(&["wait", "type", "wait", "read_window"]).is_empty()),
         ("each wait after a click counts", react_waits(&["click_at", "wait", "click_at", "wait", "take_screenshot"]) == vec![1, 3]),
         ("a wait after a hover can end early", react_waits(&["hover", "wait"]) == vec![1]),
+        ("a page still loading keeps a wait going", !wait_over(1, 4000, 5000)),
+        ("a still page ends a 5 s wait after a second", wait_over(3, 1050, 5000) && !wait_over(3, 900, 5000)),
+        ("a short wait is never cut", !wait_over(3, 400, 500) && wait_over(3, 500, 500)),
+        ("click_text looks for a few seconds, not forever", (1000..=5000).contains(&TEXT_PATIENCE_MS)),
         ("a hover names the controls that appeared", revealed(&strs(&["Q3 report", "Home"]), &strs(&["Q3 report", "More options", "Home", "Share"])) == strs(&["More options", "Share"])),
         ("blank and repeated new labels are named once", revealed(&strs(&["Home"]), &strs(&["", "Share", " Share ", "Home"])) == strs(&["Share"])),
         ("at most 8 are named", revealed(&[], &(1..=12).map(|i| format!("Item {i}")).collect::<Vec<_>>()).len() == 8),

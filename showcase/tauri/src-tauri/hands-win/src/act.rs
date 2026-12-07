@@ -681,6 +681,15 @@ impl Ctx {
                             break;
                         }
                     }
+                    // Still not there: the page may be loading. Keep looking for a moment, so a plan needs no wait first.
+                    if hit.is_none() && !q.is_empty() {
+                        let until = Instant::now() + Duration::from_millis(TEXT_PATIENCE_MS);
+                        while hit.is_none() && Instant::now() < until {
+                            ms(300);
+                            tree = self.tree();
+                            hit = tree.find_text(self.w.r, &q, false, 8).into_iter().find(|m| click_match(m.1["match"].as_str().unwrap_or(""))).map(|m| (m.0, m.1["text"].as_str().unwrap_or("").to_string()));
+                        }
+                    }
                 }
                 let (Some((e, text)), false) = (hit, q.is_empty()) else {
                     return Err(format!("Step {n}: no visible text \"{q}\" in {}. Check the exact words with a screenshot or read_window.", self.w.app));
@@ -1021,7 +1030,21 @@ impl Ctx {
                             ms(150);
                         }
                     }
-                    None => sleep(end.saturating_duration_since(Instant::now())),
+                    // Any other wait (first, after typing or opening a tab) is for a page to load: it ends once the
+                    // page holds still (logic::wait_over) instead of always running its full time.
+                    None => {
+                        let (start, asked) = (Instant::now(), (secs * 1000.0) as u64);
+                        let (mut last, mut still) = (self.page_sig(), 0u32);
+                        while Instant::now() < end {
+                            ms(150);
+                            let now = self.page_sig();
+                            still = if now == last { still + 1 } else { 0 };
+                            last = now;
+                            if wait_over(still, start.elapsed().as_millis() as u64, asked) {
+                                break;
+                            }
+                        }
+                    }
                 }
                 self.done.push("waited".into());
             }
