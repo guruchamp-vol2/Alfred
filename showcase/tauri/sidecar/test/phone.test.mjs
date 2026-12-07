@@ -327,4 +327,24 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
   assert.deepEqual(keys, ['scroll_down', 'scroll_down']);
   assert.ok(!files.some((f) => f.caption?.includes('tok')), 'no token in anything sent');
 }
+
+// The command guide: "commands" sends everything, a few messages each under Discord's limit; full control adds its lines.
+{
+  const { guideMessages, GUIDE_VERSION } = await import('../commands.mjs');
+  const plain = guideMessages({ full: false }), withFull = guideMessages({ full: true });
+  assert.ok(plain.length >= 2 && plain.every((m) => m.length <= 1900), plain.map((m) => m.length).join(','));
+  assert.match(plain[0], /^🤵 ALFRED: EVERYTHING YOU CAN ASK/);
+  assert.ok(plain.join('\n').includes('live / live 120 / stop live'));
+  assert.ok(plain.join('\n').includes('Turn on Full control'));
+  assert.ok(withFull.join('\n').includes('tap: screen with a grid') && withFull.join('\n').includes('shutdown <PIN>'));
+  assert.ok(GUIDE_VERSION);
+  const sent = [];
+  const tr = { max: 1900, check: async () => ({}), open: () => ({ close() {} }), send: async (tok, chat, text) => { sent.push(text); } };
+  const phone = createPhone({ transports: { discord: tr }, app: () => 'discord', token: async () => 'tok', paired: () => ({ app: 'discord', chat: 'c', user: 'u' }), setPaired: async () => {}, start: async () => 'ag' });
+  await phone.handle({ chat: 'c', user: 'u', text: 'commands', private: true, bot: false, date: Date.now() });
+  assert.deepEqual(sent, plain, 'the whole guide, in order');
+  sent.length = 0;
+  await phone.handle({ chat: 'c', user: 'u', text: 'what can you do?', private: true, bot: false, date: Date.now() });
+  assert.equal(sent.length, plain.length);
+}
 console.log('phone tests: passed');

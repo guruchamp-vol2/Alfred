@@ -18,6 +18,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import fsp from 'node:fs/promises';
 import { SAFE, BLOCK, checkRead, checkWrite } from './safety.mjs';
+import { guideMessages } from './commands.mjs';
 
 /** A file name from the phone, made safe to save: no folders, no characters Windows refuses, not too long, the
  *  extension kept. */
@@ -433,7 +434,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     + 'battery · awake / awake off: keep the computer from sleeping · wake: how to wake it from sleep\n'
     + (full() ? 'sleep <PIN> · restart <PIN> · shutdown <PIN> · cancel: stop a restart or shutdown\n' : '')
     + 'alert battery 20 · alert charged 90 · alert download · alert closed <app> · alerts · alerts off\n'
-    + 'status: what\'s still going\nunpair: stop listening to this chat';
+    + 'status: what\'s still going · commands: the full list of everything you can ask\nunpair: stop listening to this chat';
   // Checks a PIN; too many wrong ones in a row turn full control off.
   async function pinOk(given, chat) {
     const stored = await pin();
@@ -683,6 +684,8 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
   async function fromOwner(text, chat, files = [], msgId = '') {
     if (!files.length) {
       if (command(text, 'start') || command(text, 'help')) return reply(chat, help());
+      // The whole guide: every phone command and the things to ask, a few messages long.
+      if (command(text, 'commands') || /^\/?(all commands|command list|commands list|what can you do\??)$/i.test(text)) { for (const m of guideMessages({ full: full() })) await reply(chat, m); return; }
       if (command(text, 'status')) return reply(chat, `${mine.size ? `Still going: ${mine.size}.` : 'Nothing from your phone is running.'}${approvals.length ? ` Waiting for your OK: ${approvals.map((x) => `#${x.n}`).join(', ')}.` : ''}`);
       if (command(text, 'unpair')) { await setPaired(null); onChange(); log('phone_unpaired', { via: 'phone' }); return reply(chat, 'Unpaired. Pair again from the Alfred panel (Phone page).'); }
       if (await approve(text, chat, msgId)) return;
@@ -812,6 +815,13 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     /** The step was answered at the computer (or the agent ended): no longer waiting here. */
     approvalGone(agentId) { const k = approvals.length; approvals = approvals.filter((x) => x.agent !== String(agentId)); if (k !== approvals.length) onChange(); },
     /** A line to the paired phone (alerts, "I'm up"). Returns whether it went. */
+    /** The full guide to the paired chat (after an update). Returns whether it went. */
+    async sendGuide() {
+      const pr = pairedNow();
+      if (!on || !pr) return false;
+      for (const m of guideMessages({ full: full() })) await reply(pr.chat, m);
+      return true;
+    },
     async notify(text) {
       const pr = pairedNow();
       if (!on || !pr) return false;

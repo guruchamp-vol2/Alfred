@@ -57,6 +57,7 @@ import { createDecks, homeworkLine } from './study.mjs';
 import { breakAfter, chart, createFocusStats } from './focusstats.mjs';
 import { LIST_ARGS, parseUpgrades, upgradeArgs } from './winget.mjs';
 import { findFiles, hitsText } from './findfiles.mjs';
+import { GUIDE_VERSION } from './commands.mjs';
 import { alarmText, createAlarms, createBirthdays, createHabits, createTimers, parseDuration, timersText } from './daily.mjs';
 import { LEAGUES, SPEED_URL, forecastUrl, gameText, gamesFor, geocodeUrl, leagueUrl, netAdvice, parseScoreboard, parseWlan, rainSoon, scoreNews } from './infokit.mjs';
 import { RECYCLE_PS, bigFiles, cleanupText, deletable, duplicates } from './diskclean.mjs';
@@ -1641,7 +1642,9 @@ const deskKit = {
 // Booting up: when Alfred starts (Open at Login starts it with the computer) and when the computer wakes, the phone hears.
 const hello = (text, wait) => { if (config.phone && config.phoneHello !== false) setTimeout(() => phone.notify(text).catch(() => {}), wait).unref?.(); };
 // "On" only after the computer itself started (not each time Alfred restarts, which would fill the chat).
-if (config.phone) setTimeout(() => phone.start().then((ok) => { if (ok && os.uptime() < 15 * 60) hello("💻 Your computer is on and I'm ready. Send help to see what I can do.", 5000); }).catch((e) => console.error('phone', e)), 3000).unref?.();
+if (config.phone) setTimeout(() => phone.start().then((ok) => {
+  // After an update that changes the guide: everything they can ask, sent to their phone once.
+  if (ok && config.guideSent !== GUIDE_VERSION) setTimeout(() => phone.sendGuide().then((sent) => { if (sent) { config.guideSent = GUIDE_VERSION; saveConfig(); logLine('phone_guide', {}); } }).catch(() => {}), 12_000); if (ok && os.uptime() < 15 * 60) hello("💻 Your computer is on and I'm ready. Send help to see what I can do.", 5000); }).catch((e) => console.error('phone', e)), 3000).unref?.();
 createWakeWatch({ onWake: (gap) => hello(`☀️ Your computer woke up (it slept ${Math.max(1, Math.round(gap / 60_000))} min).`, 20_000) });
 // Connections (mcp.mjs): apps and services through their MCP servers, added only by asking Alfred. Connected the
 // first time one is needed (or a moment after launch, when some are saved).
