@@ -69,14 +69,14 @@ export const AIR_HELP = {
 };
 
 // How it feels, fitted to them (the panel's Hand feel). box: their reach (calibrate); pinch: their pinch (learn_pinch).
-export const AIR_FEEL_DEFAULTS = { box: null, pointer: 'absolute', speed: 1, smooth: 'normal', hold: 'normal', hand: 'any', pinch: null, rest: true, nearest: true, sounds: true, magnet: true, dwell: false, wake: false, keyboard: 'normal' };
-export const FEEL_CHOICES = { pointer: ['absolute', 'trackpad'], speed: [0.6, 1, 1.6, 2.2], smooth: ['quick', 'normal', 'smooth'], hold: ['fast', 'normal', 'careful'], hand: ['any', 'right', 'left'], keyboard: ['normal', 'big'] };
+export const AIR_FEEL_DEFAULTS = { box: null, aim: 'tips', pointer: 'absolute', speed: 1, smooth: 'normal', hold: 'normal', hand: 'any', pinch: null, rest: true, nearest: true, sounds: true, magnet: true, dwell: false, wake: false, keyboard: 'normal' };
+export const FEEL_CHOICES = { aim: ['tips', 'knuckles'], pointer: ['absolute', 'trackpad'], speed: [0.6, 1, 1.6, 2.2], smooth: ['quick', 'normal', 'smooth'], hold: ['fast', 'normal', 'careful'], hand: ['any', 'right', 'left'], keyboard: ['normal', 'big'] };
 export const FEEL_SWITCHES = ['rest', 'nearest', 'sounds', 'magnet', 'dwell', 'wake'];
 const num = (v, a, b) => (Number.isFinite(Number(v)) ? Math.max(a, Math.min(b, Number(v))) : null);
 /** The saved feel, cleaned: unknown keys and bad values dropped, the rest from the defaults. */
 export function airFeel(saved) {
   const out = { ...AIR_FEEL_DEFAULTS }, s = saved && typeof saved === 'object' ? saved : {};
-  for (const k of ['pointer', 'smooth', 'hold', 'hand', 'keyboard']) if (FEEL_CHOICES[k].includes(s[k])) out[k] = s[k];
+  for (const k of ['aim', 'pointer', 'smooth', 'hold', 'hand', 'keyboard']) if (FEEL_CHOICES[k].includes(s[k])) out[k] = s[k];
   if (num(s.speed, 0.4, 3) != null) out.speed = num(s.speed, 0.4, 3);
   for (const k of FEEL_SWITCHES) if (typeof s[k] === 'boolean') out[k] = s[k];
   const b = s.box;
@@ -93,9 +93,9 @@ export function feelPatch(setting, value) {
   if (FEEL_SWITCHES.includes(k)) { const on = /^(on|yes|true|1)$/.test(v) ? true : /^(off|no|false|0)$/.test(v) ? false : null; return on == null ? { why: `${k}: on or off.` } : { patch: { [k]: on } }; }
   if (k === 'reach' || k === 'box') return v === 'reset' ? { patch: { box: null } } : { why: 'reach: reset (or use calibrate to fit it).' };
   if (k === 'pinch') return v === 'reset' ? { patch: { pinch: null } } : { why: 'pinch: reset (or use learn_pinch).' };
-  return { why: `Settings: pointer, speed, smooth, hold, hand, keyboard, ${FEEL_SWITCHES.join(', ')}, reach (reset), pinch (reset).` };
+  return { why: `Settings: aim, pointer, speed, smooth, hold, hand, keyboard, ${FEEL_SWITCHES.join(', ')}, reach (reset), pinch (reset).` };
 }
-export const FEEL_WORDS = { pointer: { absolute: 'follows your hand', trackpad: 'trackpad (moves by how far you move; a fist lifts)' }, smooth: { quick: 'quick', normal: 'normal', smooth: 'extra smooth' }, hold: { fast: 'fast holds', normal: 'normal holds', careful: 'careful (longer) holds' }, hand: { any: 'either hand', right: 'right hand only', left: 'left hand only' }, keyboard: { normal: 'normal keyboard', big: 'big curved keyboard' } };
+export const FEEL_WORDS = { aim: { tips: 'your fingertips (a pinch selects right between them)', knuckles: 'your knuckles (steadier, a little away from the fingertips)' }, pointer: { absolute: 'follows your hand', trackpad: 'trackpad (moves by how far you move; a fist lifts)' }, smooth: { quick: 'quick', normal: 'normal', smooth: 'extra smooth' }, hold: { fast: 'fast holds', normal: 'normal holds', careful: 'careful (longer) holds' }, hand: { any: 'either hand', right: 'right hand only', left: 'left hand only' }, keyboard: { normal: 'normal keyboard', big: 'big curved keyboard' } };
 const ON_SCREEN = 'On screen: a small camera picture (bottom right) shows whether the hand is in view, a cheat sheet top left lists the gestures, a label by the hand says which gesture it sees, and the bar along the top switches mode (point at one and hold still).';
 const STOP_HOW = 'To stop: hold up both open hands for a second, or ask.';
 

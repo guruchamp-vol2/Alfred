@@ -398,6 +398,14 @@
   /** A steady point to steer by: the index and middle knuckles. They move with the hand but not with the fingers, so
    *  the pointer stays put while a pinch closes (the fingertips were the old way, and a pinch pulled it aside). */
   const steadyPoint = (lm) => ({ x: (lm[5].x + lm[9].x) / 2, y: (lm[5].y + lm[9].y) / 2 });
+  /** Where the hand aims. tips (the default): the index fingertip while the hand is open, sliding smoothly to the point
+   *  between thumb and fingertip as they close, so a pinch selects (or draws) right at the fingertips, with no jump.
+   *  knuckles: the steady point above. */
+  function aimPoint(lm, aim = 'tips') {
+    if (aim === 'knuckles') return steadyPoint(lm);
+    const w = clamp(1 - pinchRatio(lm) / 0.8, 0, 1), m = tipPoint(lm);
+    return { x: lerp(lm[8].x, m.x, w), y: lerp(lm[8].y, m.y, w) };
+  }
   /** The comfortable reach from a sweep of the hand (camera points, x as seen: 0..1): the 4th to 96th percentile with
    *  a little room, at least a fifth of the picture each way. Returned in mirrored x (as on screen), like toScreen. */
   function reachBox(pts) {
@@ -720,7 +728,7 @@
   }
 
   R.airGesture = {
-    steadyPoint, reachBox, reachFor, toScreenBox, SMOOTHING, HOLDS, sideOf, pinchThresholds, resting, nearest, distanceHint, lightHint, nearPinch, trackpad, magnet, dwellWatch,
+    steadyPoint, aimPoint, reachBox, reachFor, toScreenBox, SMOOTHING, HOLDS, sideOf, pinchThresholds, resting, nearest, distanceHint, lightHint, nearPinch, trackpad, magnet, dwellWatch,
     PRACTICE, practiceStep, keyboardFor, resample, swipeWords, completions, fingerLetter,
     fingerPresses, strikeWatch, pianoKeys, pianoKeyAt, drumPads, padAt, nearShape, inside, fillable, physicsStep, snapOnto,
     onlookerWatch,

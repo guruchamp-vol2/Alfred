@@ -40,6 +40,14 @@ function hand({ up = [true, true, true, true], thumb = [0.35, 0.62], tips = {}, 
   // The steady point is the knuckles: a pinch (thumb to index tip) doesn't move it.
   const open = hand(), pinched = hand({ thumb: [0.44, 0.41] });
   assert.deepEqual(plain(G.steadyPoint(open)), plain(G.steadyPoint(pinched)));
+  // Aiming at the fingertips (the default): the index tip while open, and the point between thumb and finger once
+  // pinched, moving there smoothly (no jump as the pinch closes). Knuckles: the steady point.
+  const tip = G.aimPoint(open), pin = G.aimPoint(pinched), mid = G.tipPoint(pinched);
+  assert.deepEqual([tip.x, tip.y], [open[8].x, open[8].y], 'open: the index fingertip');
+  assert.ok(Math.hypot(pin.x - mid.x, pin.y - mid.y) < 0.01, 'pinched: between the fingertips');
+  const halfway = hand({ thumb: [0.4, 0.5] }), hw = G.aimPoint(halfway);
+  assert.ok(hw.y > halfway[8].y && hw.y < G.tipPoint(halfway).y, 'closing: on its way, not jumping');
+  assert.deepEqual(plain(G.aimPoint(open, 'knuckles')), plain(G.steadyPoint(open)));
   // Reach from a sweep: a small comfy box, mirrored like the screen, at least a fifth each way.
   const sweep = [];
   for (let i = 0; i < 60; i++) sweep.push({ x: 0.4 + (i % 10) * 0.02, y: 0.35 + Math.floor(i / 10) * 0.04 });
@@ -197,6 +205,8 @@ function hand({ up = [true, true, true, true], thumb = [0.35, 0.62], tips = {}, 
   assert.ok(['write', 'spell'].every((m) => TYPING_MODES.includes(m)) && !TYPING_MODES.includes('piano'));
   assert.deepEqual(airFeel(null), AIR_FEEL_DEFAULTS);
   const f = airFeel({ pointer: 'trackpad', speed: 9, smooth: 'wobbly', hand: 'left', wake: true, dwell: 'yes', box: { x0: 0.3, y0: 0.3, x1: 0.32, y1: 0.7 }, pinch: { on: 0.3, off: 0.2 }, evil: 1 });
+  assert.equal(f.aim, 'tips', 'fingertips by default'); assert.equal(airFeel({ aim: 'knuckles' }).aim, 'knuckles'); assert.equal(airFeel({ aim: 'elbow' }).aim, 'tips');
+  assert.deepEqual(feelPatch('aim', 'knuckles').patch, { aim: 'knuckles' });
   assert.equal(f.pointer, 'trackpad'); assert.equal(f.speed, 3, 'clamped'); assert.equal(f.smooth, 'normal'); assert.equal(f.hand, 'left');
   assert.equal(f.wake, true); assert.equal(f.dwell, false, 'only true or false'); assert.equal(f.box, null, 'too narrow'); assert.equal(f.pinch, null, 'off below on');
   assert.ok(!('evil' in f));

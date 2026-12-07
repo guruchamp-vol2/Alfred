@@ -1141,6 +1141,8 @@
         el('span', {}, 'Learn and check', el('small', { className: 'wrap', textContent: 'A one-minute practice, or a live view of exactly what the camera reads from your hands.' })),
         [link('Practice', () => act('airpractice'), { k: 'airpractice', aria: 'Start the one-minute practice' }),
           link('Gesture tester', () => act('airtester'), { k: 'airtester', aria: 'Open the gesture tester' })]),
+      picks('Pointer point', [['tips', 'Fingertips'], ['knuckles', 'Knuckles']], f.aim ?? 'tips', (x) => act(`airfeel_aim_${x}`), 'airfeel_aim',
+        { tips: 'The pointer is at your fingertip, and a pinch selects right between thumb and finger.', knuckles: 'Steadier, but a little away from your fingertips.' }),
       picks('Pointer', [['absolute', 'Follows hand'], ['trackpad', 'Trackpad']], f.pointer, (x) => act(`airfeel_pointer_${x}`), 'airfeel_pointer',
         { absolute: 'The pointer is where your hand is.', trackpad: 'Moves by how far you move, like a laptop trackpad. A fist lifts your hand without moving it.' }),
       picks('Speed', [['0.6', 'Slow'], ['1', 'Normal'], ['1.6', 'Fast'], ['2.2', 'Very fast']], String(f.speed), (x) => act(`airfeel_speed_${x}`), 'airfeel_speed',

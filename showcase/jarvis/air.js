@@ -37,7 +37,7 @@
   let gmap = { ...GESTURE_DEFAULTS };
   const SHAPE_ICONS = { pinch: '🤏 pinch', fist: '✊ fist', palm: '✋ open hand', peace: '✌️ peace', point_up: '☝️ point', rock: '🤘 rock', thumbs_up: '👍', thumbs_down: '👎' };
   // How it feels, fitted to them (the panel's "Hand feel"; saved by the sidecar).
-  const FEEL0 = { box: null, pointer: 'absolute', speed: 1, smooth: 'normal', hold: 'normal', hand: 'any', pinch: null, rest: true, nearest: true, sounds: true, magnet: true, dwell: false, wake: false, keyboard: 'normal' };
+  const FEEL0 = { box: null, aim: 'tips', pointer: 'absolute', speed: 1, smooth: 'normal', hold: 'normal', hand: 'any', pinch: null, rest: true, nearest: true, sounds: true, magnet: true, dwell: false, wake: false, keyboard: 'normal' };
   let feel = { ...FEEL0 }, standbyOk = false;
   const holdMs = (ms) => ms * (G.HOLDS[feel.hold] ?? 1);
   const sound = (name, arg) => { if (feel.sounds) R.sfx?.play?.(name, arg); };
@@ -324,7 +324,7 @@
       h.size = G.handSize(lm);
       h.wasPinch = !!h.pose.pinch;
       h.pose = G.pose(lm, h.pose, feel.pinch);
-      h.raw = G.toScreenBox(G.steadyPoint(lm), W, H, box);
+      h.raw = G.toScreenBox(G.aimPoint(lm, feel.aim), W, H, box);
       h.pt = h.filter.at(h.raw[0], h.raw[1], t);
       h.rest = !!feel.rest && G.resting(lm, feel.box) && !['calibrate', 'test', 'pinchlearn'].includes(s.mode);
       h.waved = h.wave.push(t, 1 - G.palm(lm).x, h.pose.open);
@@ -415,7 +415,7 @@
   const CALIB_MS = 8000, LEARN_MS = 3200;
   function calibrateStep(s, list, t) {
     const h = list[0], c = s.calib;
-    if (h) c.pts.push(G.steadyPoint(h.lm));
+    if (h) c.pts.push(G.aimPoint(h.lm, feel.aim)); // the same point it aims with, so the reach fits it
     if (t - c.t0 < CALIB_MS) return;
     const box = G.reachBox(c.pts);
     if (box) { feel.box = box; send({ type: 'air_feel', patch: { box } }); status('Fitted to your reach. Small moves now cross the whole screen.', 5); sound('done'); }
