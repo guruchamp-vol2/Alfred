@@ -452,6 +452,8 @@
   function onVoice(m) {
     // Windows: the pen trail while the talk keys are held (pen.js).
     if (m.type === 'ink') { Jarvis.pen?.(m); return; }
+    // The beat of the music playing (voice-win beat.rs): Jarvis dances.
+    if (m.type === 'beat') { for (const t of Jarvis.tiles ?? []) t.creature.dance?.(m.s); return; }
     const a = getAgent();
     if (!a) return;
     if ((m.type === 'state' && m.state !== 'listening') || m.type === 'final') hearing = false;
@@ -587,6 +589,21 @@
   // The phone (phone.mjs, with full control): a click where they named a cell, a key, and the screenshot with its
   // grid drawn on (Node can't draw on pictures; this page can). Positions are fractions of the screen, so this page,
   // which covers the screen, turns them into its own points for the shell's air_mouse.
+  // A picture (a data: URL or base64 PNG/JPEG) as a skin: its middle square, 48×48, as brightness with a little
+  // more contrast so the face in it reads through the dither.
+  async function skinFrom(data) {
+    const img = new Image();
+    img.src = String(data).startsWith('data:') ? data : `data:image/png;base64,${data}`;
+    await img.decode();
+    const N = 48, c = document.createElement('canvas'); c.width = N; c.height = N;
+    const g = c.getContext('2d', { willReadFrequently: true }), side = Math.min(img.naturalWidth, img.naturalHeight);
+    g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, N, N);
+    const d = g.getImageData(0, 0, N, N).data, l = new Float32Array(N * N);
+    let lo = 1, hi = 0;
+    for (let i = 0; i < N * N; i++) { const v = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255; l[i] = v; lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    for (let i = 0; i < l.length; i++) l[i] = Math.min(1, Math.max(0, (l[i] - lo) / Math.max(0.05, hi - lo)));
+    return { w: N, h: N, l };
+  }
   async function phoneRemote(m) {
     const done = (extra) => send({ type: 'remote_done', id: m.id, ...extra });
     try {
@@ -679,6 +696,10 @@
     if (m.kind === 'sound') { if (Jarvis.sfx) Jarvis.sfx.enabled = m.on; return; }
     if (m.kind === 'keep_replies') { Jarvis.keepReplies = !!m.on; return; }
     if (m.kind === 'size') { for (const t of Jarvis.tiles ?? []) t.creature.setForm?.(m.size); return; }
+    // Their own look (fun.mjs): a saved skin, or a picture to make one from (sent back to be kept).
+    if (m.kind === 'skin') { for (const t of Jarvis.tiles ?? []) t.creature.setSkin?.(m.skin ?? null); return; }
+    if (m.kind === 'skin_png') { skinFrom(m.data).then((sk) => { for (const t of Jarvis.tiles ?? []) t.creature.setSkin?.(sk); send({ type: 'skin_data', id: m.id, skin: sk && { w: sk.w, h: sk.h, l: Array.from(sk.l, (v) => Math.round(v * 100) / 100) } }); }, (e) => send({ type: 'skin_data', id: m.id, error: String(e?.message ?? e).slice(0, 120) })); return; }
+    if (m.kind === 'pet') { for (const t of Jarvis.tiles ?? []) t.creature.pet?.(m.mood); return; }
     if (m.kind === 'outfit') { for (const t of Jarvis.tiles ?? []) t.creature.setOutfit?.(m.outfit); return; } // avatar_outfit
     if (m.kind === 'ambient') { Jarvis.ambient?.handle(m); return; } // the idle clock (ambient.js)
     if (m.kind === 'look') {

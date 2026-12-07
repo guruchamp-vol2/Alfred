@@ -400,6 +400,7 @@
           : tile('✋', 'Set up hands', 'Turn on the camera and hand tracking', 'q-airsetup', setUp),
         hands ? tile('🥁', 'Air drums', 'Strike down at a drum to play', 'q-drums', () => act('airmode_drums')) : null,
         hands ? tile('🎹', 'Air piano', 'Tap a finger down over a key', 'q-piano', () => act('airmode_piano')) : null,
+        hands ? tile('🍉', 'Fruit slicer', 'Swipe through fruit with your finger', 'q-fruit', () => act('airmode_fruit')) : null,
         hands ? tile('🧭', 'Practice', 'A one-minute hand tutorial', 'q-practice', () => act('airpractice')) : null,
         tile('🌙', 'Recap my day', 'What you did today, what is open and due', 'q-recap', () => act('recapnow')),
         tile('📸', 'Screenshot', 'Saved in Pictures › Jarvis screenshots', 'q-shot', () => act('quickshot')),
@@ -801,7 +802,11 @@
     const head = el('div', { className: 'mhead' }, tabRow('Appearance', 'look-panel', tabs, t, (id) => { ui.tabs.appearance = id; }));
     const OUTFIT_LABEL = { none: 'None', crown: 'Crown', top_hat: 'Top hat', party_hat: 'Party hat', santa_hat: 'Santa hat', cap: 'Cap', glasses: 'Glasses', bow_tie: 'Bow tie', headphones: 'Headphones', halo: 'Halo' };
     const outfit = state.fun ? group('Outfit', 'Something to wear. Or ask me: “put on a crown”.', null,
-      picks('Outfit', (state.fun.outfits ?? ['none']).map((o) => [o, OUTFIT_LABEL[o] ?? o]), state.fun.outfit, (x) => act(`outfit_${x}`), 'outfit')) : null;
+      picks('Outfit', (state.fun.outfits ?? ['none']).map((o) => [o, OUTFIT_LABEL[o] ?? o]), state.fun.outfit, (x) => act(`outfit_${x}`), 'outfit'),
+      el('div', { className: 'setting' },
+        el('span', {}, 'Your own look', el('small', { className: 'wrap', textContent: state.fun.skin ? 'Using your picture. Or say “draw my face in the air and use it”.' : 'Pick a picture (a face works best) and I wear it. Or draw one in the air and ask me to use it.' })),
+        [link('Pick a picture', pickSkin, { k: 'skinpick', aria: 'Pick a picture for my look' }), state.fun.skin ? link('Back to usual', () => act('skinclear'), { k: 'skinclear' }) : null]),
+      state.fun.danceOk ? toggle('Dance to music', 'I bounce to the beat of whatever plays on your computer. I only hear the beat, nothing is recorded. Needs voice control on.', state.fun.dance, () => act('dance'), 'dance') : null) : null;
     return [head, tabPanel('look-panel', t, t === 'look'
       ? [group(null, 'Each look has its own name and voice.', null, lookTiles()), outfit]
       : group(null, 'How big I am on your screen.', null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS)))];
@@ -1119,6 +1124,9 @@
         toggle('Screen time', 'Which apps you use and for how long (names and minutes only). Ask “what was my screen time today?”', state.desk.screenTime, () => act('screentime'), 'screentime'),
         state.desk.screenTime ? el('div', { className: 'links' }, armed('Clear screen time', 'Confirm', 'screentimeclear', 'screentimeclear', 'Clear the screen time kept so far')) : null,
         toggle('Clipboard history', 'The last 50 things you copied, in memory only (never passwords or keys). Ask “what did I copy earlier?”', state.desk.clipHistory, () => act('cliphistory'), 'cliphistory'),
+        state.fun ? toggle('Pet mode', state.fun.petState ? `Food ${state.fun.petState.food}/100 · fun ${state.fun.petState.fun}/100 · ${state.fun.petState.mood}` : 'I get hungry and bored, and you feed me and play with me.', state.fun.pet, () => act('petmode'), 'petmode') : null,
+        state.fun?.pet ? el('div', { className: 'links' }, link('🍪 Feed me', () => act('petfeed'), { k: 'petfeed' }), link('🎲 Play with me', () => act('petplay'), { k: 'petplay' })) : null,
+        state.fun ? toggle('Daily fun fact', 'A fun fact or a joke the first time I start each day.', state.fun.dailyFact, () => act('dailyfact'), 'dailyfact') : null,
         state.fun ? toggle('Ambient mode', 'A quiet clock with the date and what’s next, after 5 minutes away from the keyboard.', state.fun.ambient, () => act('ambient'), 'ambient') : null,
         state.voiceKit ? el('div', { className: 'setting' }, el('span', {}, 'Meeting notes', el('small', { className: 'wrap', textContent: state.voiceKit.meeting?.on ? `Recording since ${new Date(state.voiceKit.meeting.started).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Stop, then ask me to sum it up.` : 'Writes out what the mic hears into a note, on this computer.' })),
           link(state.voiceKit.meeting?.on ? 'Stop' : 'Start', () => act('meeting'), { k: 'meeting', aria: state.voiceKit.meeting?.on ? 'Stop the meeting notes' : 'Start meeting notes' })) : null,
@@ -1134,6 +1142,19 @@
     const save = () => { if (!user.value.trim()) return user.focus(); if (!pass.value.trim()) return pass.focus(); send({ type: 'panel_mail', user: user.value.trim(), pass: pass.value }); pass.value = ''; closeKey(); };
     for (const i of [user, pass]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } });
     return el('div', { className: 'keyform', hidden: ui.key !== 'mail', 'data-anim': 'key-mail' }, el('span', { className: 'px field' }, user), el('span', { className: 'px field' }, pass), btn('Save', save, { k: 'save:mail' }));
+  }
+  // A picture for my look: read here, sent as a data address (the page turns it into the skin).
+  function pickSkin() {
+    const f = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif,image/bmp' });
+    f.addEventListener('change', () => {
+      const file = f.files?.[0];
+      if (!file) return;
+      if (file.size > 15 << 20) { note('That picture is over 15 MB.', true); return; }
+      const r = new FileReader();
+      r.onload = () => send({ type: 'panel_skin', data: String(r.result) });
+      r.readAsDataURL(file);
+    });
+    f.click();
   }
   function cityForm() {
     const input = el('input', { type: 'text', id: 'key-briefcity', autocomplete: 'off', placeholder: 'City', 'aria-label': 'Briefing city', maxLength: 60, value: state.desk?.briefCity ?? '' });
@@ -1241,7 +1262,7 @@
   }
   const GESTURE_LABEL = { swipe_left: 'Swipe left', swipe_right: 'Swipe right', palm: 'Open palm', peace: 'Peace ✌', point_up: 'Point up ☝', rock: 'Rock 🤘', thumbs_up: 'Thumbs up', thumbs_down: 'Thumbs down' };
   function airRows(a) {
-    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D'], ...(a.mouseOk ? [['gestures', 'Gestures'], ['keys', 'Keys'], ['write', 'Write'], ['spell', 'Spell']] : []), ['piano', 'Piano'], ['drums', 'Drums']];
+    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D'], ...(a.mouseOk ? [['gestures', 'Gestures'], ['keys', 'Keys'], ['write', 'Write'], ['spell', 'Spell']] : []), ['piano', 'Piano'], ['drums', 'Drums'], ['fruit', 'Fruit']];
     const g = a.gestures ?? {}, set = Object.entries(g).filter(([, v]) => v && v !== 'none');
     return [
       toggle('Hand tracking', 'Draw, move shapes and build 3D shapes with your hands in the air. Seen on this computer only.', !!a.enabled, () => act('airhands'), 'airhands'),
@@ -1254,7 +1275,7 @@
         [link('Save', () => act('airsave'), { k: 'airsave', aria: 'Save the drawing as a picture' }),
           link('Open folder', () => act('airdrawings'), { k: 'airdrawings', aria: 'Open the Jarvis drawings folder' })]) : null,
       a.enabled ? picks('Hands mode', modes, a.on ? a.mode : null, (x) => act(`airmode_${x}`), 'airmode',
-        { draw: 'Pinch to draw, fist to move, swipe for pages, pens on the right.', mouse: 'Your hand moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.', gestures: 'Palm stops me, swipe switches desktops, pinch and move for volume, fist and move to scroll.', keys: 'Tap keys, or glide across letters for a whole word.', write: 'Write words in the air and they are typed.', spell: 'Sign-language letters, typed.', piano: 'Tap a finger down over a key.', drums: 'Strike down at a drum.' }) : null,
+        { draw: 'Pinch to draw, fist to move, swipe for pages, pens on the right.', mouse: 'Your hand moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.', gestures: 'Palm stops me, swipe switches desktops, pinch and move for volume, fist and move to scroll.', keys: 'Tap keys, or glide across letters for a whole word.', write: 'Write words in the air and they are typed.', spell: 'Sign-language letters, typed.', piano: 'Tap a finger down over a key.', drums: 'Strike down at a drum.', fruit: 'A game: slice the fruit, miss the bombs.' }) : null,
       a.enabled ? el('div', { className: 'setting' },
         el('span', {}, 'Whiteboards and 3D', el('small', { className: 'wrap', textContent: 'Say "save my pages as a PDF" or "save my 3D shapes" (Documents › Jarvis whiteboards, Jarvis 3D).' })),
         link('Open folder', () => act('airwhiteboards'), { k: 'airwhiteboards', aria: 'Open the Jarvis whiteboards folder' })) : null,

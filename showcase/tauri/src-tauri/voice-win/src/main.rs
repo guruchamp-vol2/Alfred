@@ -22,6 +22,7 @@
 //                                                         a take (tests/wake_e2e.rs runs it on a spoken recording)
 
 mod audio;
+mod beat;
 mod ink;
 mod keys;
 mod onnx;
@@ -229,6 +230,8 @@ struct Voice {
     report_empty: bool,
     // The voice print of the take being read (print.rs): sent with its words, so the app can tell whose they were.
     print: Option<Vec<f32>>,
+    // Listening to the speakers for the beat while Jarvis dances (beat.rs); None when off.
+    beats: Option<audio::Source>,
     spoke: bool,
     /// Opened by the app, not by a key (auto-listen): only a sustained voice starts reading (VOICE_ONSET).
     needs_voice: bool,
@@ -288,6 +291,7 @@ impl Voice {
             prev_chord: false,
             report_empty: false,
             print: None,
+            beats: None,
             spoke: false,
             needs_voice: false,
             voice_run: 0.0,
@@ -882,6 +886,28 @@ impl Voice {
                     self.stop_wake(); // wake listening starts again on the new mic
                 }
                 Some("wake") => self.set_wake(msg.get("on").and_then(Value::as_bool) == Some(true)),
+                // Dancing to music: listen to the speakers for the beat (Windows), or stop.
+                Some("beats") => {
+                    if msg.get("on").and_then(Value::as_bool) == Some(true) {
+                        if self.beats.is_none() {
+                            let mut watch: Option<beat::BeatWatch> = None;
+                            match audio::open_loopback(move |data, rate| {
+                                let w = watch.get_or_insert_with(|| beat::BeatWatch::new(rate));
+                                for s in w.push(data) {
+                                    emit(json!({ "type": "beat", "s": (s * 100.0).round() / 100.0 }));
+                                }
+                            }) {
+                                Ok(src) => self.beats = Some(src),
+                                Err(e) => {
+                                    log(&format!("beats: {e}"));
+                                    emit(json!({ "type": "beats", "ok": false, "error": e }));
+                                }
+                            }
+                        }
+                    } else if self.beats.take().is_some() {
+                        log("stopped listening for the beat");
+                    }
+                }
                 // Mic boost in dB (0 to 24), from the panel; it applies at once, to the open mic too.
                 Some("gain") => {
                     let db = msg.get("db").and_then(Value::as_f64).unwrap_or(0.0);

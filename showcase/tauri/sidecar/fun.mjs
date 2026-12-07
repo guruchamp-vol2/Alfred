@@ -137,3 +137,79 @@ export async function readBackup(file, current, { fs = fsp } = {}) {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- a fun fact or joke a day
+// Said once a day, the first time Jarvis starts (no model call: it's instant and free). Picked by the date, so the
+// same day gives the same one and every day a different one, going round the list.
+export const FACTS = [
+  'Honey never spoils: pots thousands of years old from Egyptian tombs were still good to eat.',
+  'Octopuses have three hearts, and their blood is blue.',
+  'A day on Venus is longer than its year.',
+  'Bananas are berries, but strawberries aren\'t.',
+  'The Eiffel Tower grows about 15 cm taller in summer, as the iron expands in the heat.',
+  'Wombat poop is cube-shaped, so it doesn\'t roll away.',
+  'There are more possible chess games than atoms in the observable universe.',
+  'Sharks are older than trees: they\'ve been around for over 400 million years.',
+  'A group of flamingos is called a flamboyance.',
+  'Your brain uses about 20% of your body\'s energy, while being about 2% of its weight.',
+  'The first computer bug was a real moth, found in a Harvard computer in 1947.',
+  'Sea otters hold hands while they sleep, so they don\'t drift apart.',
+  'Lightning is about five times hotter than the surface of the Sun.',
+  'A teaspoon of a neutron star would weigh about a billion tonnes.',
+  'The dot over a lowercase i or j is called a tittle.',
+  'Cows have best friends, and get stressed when they\'re apart.',
+  'The shortest war in history, between Britain and Zanzibar in 1896, lasted under 40 minutes.',
+  'Butterflies taste with their feet.',
+  'An ostrich\'s eye is bigger than its brain.',
+  'The inventor of the Pringles can was buried in one.',
+  'Hot water can freeze faster than cold water in some conditions: it\'s called the Mpemba effect.',
+  'There\'s enough DNA in your body to stretch from the Sun to Pluto and back, many times over.',
+  'Koalas have fingerprints so like ours they could confuse a crime scene.',
+  'The word "robot" comes from the Czech "robota", meaning forced labour.',
+  'A jiffy is a real unit of time: in physics, it\'s how long light takes to travel one centimetre.',
+  'Joke: Why do programmers prefer dark mode? Because light attracts bugs.',
+  'Joke: I told my computer I needed a break, and it showed me a Kit Kat advert.',
+  'Joke: Why did the scarecrow win an award? He was outstanding in his field.',
+  'Joke: What do you call a fake noodle? An impasta.',
+  'Joke: Why don\'t skeletons fight each other? They don\'t have the guts.',
+  'Joke: I would tell you a UDP joke, but you might not get it.',
+  'Joke: Why was the maths book sad? It had too many problems.',
+  'Joke: What did the ocean say to the beach? Nothing, it just waved.',
+  'Joke: Why did the computer go to the doctor? It had a virus.',
+  'Joke: How does a penguin build its house? Igloos it together.',
+  'Joke: Why can\'t you trust atoms? They make up everything.',
+  'Joke: What\'s an AI\'s favourite snack? Microchips.',
+  'Joke: Why did the bicycle fall over? It was two tired.',
+  'Joke: What do you call a bear with no teeth? A gummy bear.',
+  'Joke: I asked the librarian for books about paranoia. She whispered, "They\'re right behind you."',
+];
+/** The fact for a day ("2026-12-07"): the same all day, a different one each day. */
+export function factOfDay(day, list = FACTS) {
+  let h = 0;
+  for (const c of String(day)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const n = Math.floor(Date.parse(`${day}T00:00:00Z`) / 864e5);
+  return list[(Number.isFinite(n) ? n : h) % list.length];
+}
+
+// ---------------------------------------------------------------- pet mode
+// Jarvis as a little pet: food and fun that run down while it's running (a full belly lasts most of a day), moods
+// when they get low (hungry, bored), and feeding and playing to fill them up. Kept in Data/pet.json.
+export const PET = { foodPerHour: 6, funPerHour: 9, low: 25, feed: 40, play: 35 };
+/** The pet after `hours` (food and fun run down), and its mood. */
+export function petAfter(p, hours) {
+  const food = Math.max(0, Math.min(100, p.food - PET.foodPerHour * hours)), fun = Math.max(0, Math.min(100, p.fun - PET.funPerHour * hours));
+  return { ...p, food: +food.toFixed(1), fun: +fun.toFixed(1), mood: food < PET.low ? 'hungry' : fun < PET.low ? 'bored' : food > 70 && fun > 70 ? 'happy' : 'ok' };
+}
+export const PET_FOODS = ['a cookie 🍪', 'pizza 🍕', 'an apple 🍎', 'a doughnut 🍩', 'some bytes 💾', 'a sandwich 🥪', 'sushi 🍣', 'ice cream 🍦'];
+export function createPet({ file, fs = fsp, now = () => Date.now() }) {
+  let p = null;
+  const load = async () => { if (!p) p = await fs.readFile(file, 'utf8').then(JSON.parse, () => ({ food: 80, fun: 80, at: now(), fed: 0, played: 0 })); return p; };
+  const save = async () => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(p)); };
+  return {
+    /** Time passes (only while Jarvis runs; at most 12 hours at once, so a weekend off isn't a starved pet). */
+    async tick() { await load(); const h = Math.min(12, Math.max(0, (now() - p.at) / 3600_000)); p = { ...petAfter(p, h), at: now() }; await save(); return { ...p }; },
+    async feed(food) { await this.tick(); p.food = Math.min(100, p.food + PET.feed); p.fed++; p.mood = petAfter(p, 0).mood; await save(); return { ...p, food_name: food || PET_FOODS[p.fed % PET_FOODS.length] }; },
+    async play() { await this.tick(); p.fun = Math.min(100, p.fun + PET.play); p.played++; p.mood = petAfter(p, 0).mood; await save(); return { ...p }; },
+    async state() { await load(); return { ...petAfter(p, Math.min(12, Math.max(0, (now() - p.at) / 3600_000))) }; },
+  };
+}

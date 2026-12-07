@@ -2248,6 +2248,9 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
                 // Live mode: the chord's tap opens or hangs up a Gemini Live call (macOS helper only).
                 let live = msg.get("live").and_then(Value::as_bool) == Some(true);
                 to_voice(app, &json!({ "cmd": "live_mode", "on": live }));
+                // Dancing to music: the helper listens to the speakers for the beat (Windows helper only).
+                let dance = msg.get("dance").and_then(Value::as_bool) == Some(true);
+                to_voice(app, &json!({ "cmd": "beats", "on": dance }));
             } else {
                 stop_voice(app);
             }

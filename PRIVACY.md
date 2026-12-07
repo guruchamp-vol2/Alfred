@@ -80,6 +80,8 @@ Each provider's own privacy policy applies to what is sent to it.
 - **See "this" (on by default; Abilities › Routines › Smarter):** when you say something like "what's wrong with this?" or
   "summarise this page", Jarvis takes a screenshot of the window in front and sends it with your request to the AI
   service, the same as when you ask it to look. It isn't saved. Turn it off and Jarvis only looks when asked.
+- **Dance to music (off by default, Windows):** the voice helper listens to your speakers' output and works out
+  only the beat (when the low notes get suddenly louder); the sound is never kept or sent anywhere.
 - **Calendar and email (off until you add them):** the calendar's private link and the email app password are kept
   with your other keys, never in a settings file. The calendar is downloaded from that link (at most every 10
   minutes) and read on your computer. Mail is read straight from your mail server (opened read-only; nothing is
@@ -138,6 +140,8 @@ and stays on your computer:
 | `Data/projects.json`     | project memory: each project's name, the words that show its window is open, and the notes you or Jarvis keep |
 | `Data/triggers.json`     | reminders waiting for a moment ("when I open Chrome"), until they go off           |
 | `Data/wordfixes.json`    | words the speech model mishears and what you meant                                 |
+| `Data/pet.json`          | pet mode: food and fun levels and how often it was fed and played with |
+| `Data/skin.json`         | your own look: 48×48 brightness numbers made from the picture you picked (the picture itself isn't kept) |
 | `Data/voices.json`       | voice prints of the voices you taught Jarvis: 38 numbers per sample about how the voice sounds, never the sound itself |
 | `Data/mcp.json`          | your connections; their keys and tokens are kept with your other keys, not here   |
 | `Data/models/`           | the speech model, on Linux (on Windows it's in `%LOCALAPPDATA%\Jarvis\models`)    |

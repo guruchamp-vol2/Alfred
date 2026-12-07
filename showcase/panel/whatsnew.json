@@ -4,6 +4,11 @@
       "version": "0.3.0",
       "date": "2026-12-06",
       "items": [
+        { "kind": "new", "title": "Pet mode", "text": "I get hungry and bored. Feed me and play with me to keep me happy." },
+        { "kind": "new", "title": "Your own look", "text": "Pick a picture, or draw a face in the air, and I wear it." },
+        { "kind": "new", "title": "I dance", "text": "Turn on Dance to music and I bounce to the beat of what you play. Windows." },
+        { "kind": "new", "title": "Fruit slicer", "text": "A hand tracking game: swipe through fruit, never the bombs." },
+        { "kind": "new", "title": "A fact a day", "text": "A fun fact or a joke the first time I start each day." },
         { "kind": "new", "title": "Your calendar", "text": "Link your calendar and ask what's on. A heads-up 10 minutes before meetings." },
         { "kind": "new", "title": "Your email", "text": "Read new mail and draft replies (saved in Drafts, never sent). Gmail and more." },
         { "kind": "new", "title": "Why so slow?", "text": "I check your computer and say what's slowing it down, and how to fix it." },

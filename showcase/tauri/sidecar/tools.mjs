@@ -343,7 +343,7 @@ export function oneYesNoAtATime(ask) {
 
 // Shown when a step needs the real mouse or keyboard (the hands helper waits for the user to let go first).
 export const BORROW_NOTE = 'Hands off the mouse and keyboard for a second. I need them.';
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null, voices = null, calendar = null, mail = null, doctor = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null, voices = null, calendar = null, mail = null, doctor = null, pet = null, look = null }) {
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -1237,6 +1237,18 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
         if (kind === 'message') return (await phone.notify(String(value ?? ''))) ? 'Sent to their phone.' : 'The phone link is off or not paired.';
         return phone.alert(kind, value);
       },
+    },
+    {
+      name: 'pet',
+      description: 'Pet mode: you as a little pet whose food and fun run down while you run (moods: hungry, bored, happy). action: on, off, status (food and fun out of 100, and the mood), feed (food: what they give you; say thank you in character), play (after a game or a chat about fun things; you perk up). When pet mode is on and you are hungry or bored, you sometimes say so; feeding and playing fix it.',
+      parameters: z.object({ action: z.enum(['on', 'off', 'status', 'feed', 'play']), food: z.string().max(40).optional() }),
+      execute: async ({ action, food }) => (pet ? pet.run(action, food) : 'Pet mode is not available here.'),
+    },
+    {
+      name: 'avatar_look',
+      description: 'Your own look, made from a picture: action from_drawing (their air drawing, from hand tracking: draw a face and it becomes your look), from_file (path: a picture on their computer), clear (back to your usual look), or dance (on: true/false: you bounce to the beat of whatever music plays on the computer; Windows, with voice control on).',
+      parameters: z.object({ action: z.enum(['from_drawing', 'from_file', 'clear', 'dance']), path: z.string().max(400).optional(), on: z.boolean().optional() }),
+      execute: async ({ action, path: p, on }) => (look ? look.run(action, p, on) : 'Changing your look is not available here.'),
     },
     {
       name: 'calendar',

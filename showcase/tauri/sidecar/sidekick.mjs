@@ -57,7 +57,7 @@ import { createMail, imapHost, mailText } from './mail.mjs';
 import { diagnose, doctorText, gather } from './doctor.mjs';
 import { RECAP_TIMES, createProjects, dayOf, difficulty, memoryDue, projectLine, recapData, recapDue, routineIdea, wantsScreen } from './smarts.mjs';
 import { savePages, saveScan } from './scan.mjs';
-import { OUTFITS, createDrawingGame, createQuiz, latestBackup, readBackup, saveBackup } from './fun.mjs';
+import { OUTFITS, createDrawingGame, createQuiz, createPet, factOfDay, latestBackup, readBackup, saveBackup } from './fun.mjs';
 import { WHISPER_MODES, cleanLanguage, createMeeting, createWordFixes, speakVolume, translateLine, whisperLine, whisperNow } from './voicekit.mjs';
 import { AWAY_ACTIONS, BREAK_MINUTES, GUARD_ACTIONS, createPresence, presenceSettings } from './presence.mjs';
 import { media } from './media.mjs';
@@ -823,6 +823,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
   camera: { on: () => !!config.camera, shot: (o) => camera.shot(o), memory: () => !!config.camera && !!config.cameraMemory, sightings, saveScan: (jpeg, w, h) => saveScan(jpeg, { dir: SCANS, home: HOME, w, h, readOnly: rawDirs() }) },
+  pet: { run: (a, f) => petKit.run(a, f) }, look: { run: (a, p, o) => lookKit.run(a, p, o) },
   calendar: { run: (a, q) => calendarKit.run(a, q) }, mail: { run: (x) => mailKit.run(x) }, doctor: () => doctorNow(), // looked up when used: they're made further down
   voices: { learn: (n, o) => voices.learn(n, o).then((r) => { panel(); return r; }), cancel: () => { const r = voices.cancel(); panel(); return r; }, people: () => voices.people(), forget: (n) => voices.forget(n).then((r) => { refreshVoices(); voices.owner().then((o) => { voiceOwner = o; }); return r; }), lock: (on) => { config.voiceLock = !!on; saveConfig(); menu(); }, ok: VOICE_OK, userName },
   planFirst: () => !!config.planFirst, projects: { current: () => projects.current(), list: () => projects.list(), ensure: (n, k) => projects.ensure(n, k), note: (n, t) => projects.note(n, t), forgetNote: (n, t) => projects.forgetNote(n, t), remove: (n) => projects.remove(n), switchTo: (n) => projects.switchTo(n) },
@@ -1003,6 +1004,76 @@ const projects = createProjects({ file: path.join(DATA_DIR, 'projects.json') });
 let projectNow = null, projectAuto = false;
 let memTurns = 0, lastMemAt = Date.now(), lastTurnAt = 0;
 let askedToday = { day: '', list: [] };
+// ---------- fun: pet mode, dancing, their own look, a fact a day (fun.mjs) ----------
+const pet = createPet({ file: path.join(DATA_DIR, 'pet.json') });
+const SKIN_FILE = path.join(DATA_DIR, 'skin.json');
+let petShown = { mood: null, at: 0 }, petState = null;
+const petKit = {
+  async run(action, food) {
+    if (action === 'on' || action === 'off') { config.petMode = action === 'on'; saveConfig(); menu(); if (config.petMode) petTick(true).catch(() => {}); return config.petMode ? 'Pet mode on: your food and fun run down while you run. They feed you or play with you to keep you happy.' : 'Pet mode off.'; }
+    if (!config.petMode) return 'Pet mode is off. Turn it on (action on) if they want a pet.';
+    if (action === 'feed') { const p = await pet.feed(food); petState = p; ui({ kind: 'pet', mood: 'fed' }); panel(); return `Fed ${p.food_name}: food ${Math.round(p.food)}/100, fun ${Math.round(p.fun)}/100.`; }
+    if (action === 'play') { const p = await pet.play(); petState = p; ui({ kind: 'pet', mood: 'played' }); panel(); return `Played: fun ${Math.round(p.fun)}/100, food ${Math.round(p.food)}/100.`; }
+    const p = await pet.state(); petState = p;
+    return `Food ${Math.round(p.food)}/100, fun ${Math.round(p.fun)}/100: ${p.mood}.`;
+  },
+};
+// Every few minutes: food and fun run down; when one gets low, the avatar shows it, and now and then says so.
+async function petTick(force = false) {
+  if (!config.petMode) return;
+  const p = await pet.tick(); petState = p;
+  if (p.mood !== 'hungry' && p.mood !== 'bored') { petShown.mood = p.mood; return; }
+  if (busy || (!force && p.mood === petShown.mood && Date.now() - petShown.at < 45 * 60_000)) return;
+  petShown = { mood: p.mood, at: Date.now() };
+  ui({ kind: 'pet', mood: p.mood });
+  say(p.mood === 'hungry' ? "I'm getting hungry... feed me something? 🍪" : "I'm bored! Play a game with me? 🎲", 'concerned');
+  panel();
+}
+setInterval(() => { petTick().catch(() => {}); }, 5 * 60_000).unref?.();
+// Their own look: a picture turned into a skin by the page (host.js skinFrom), kept in skin.json, sent at start.
+const skinWaits = new Map();
+let skinN = 0;
+function skinFromPicture(data) {
+  const id = `sk${++skinN}`;
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { skinWaits.delete(id); resolve({ error: 'the picture took too long' }); }, 8000);
+    skinWaits.set(id, (m) => { clearTimeout(t); skinWaits.delete(id); resolve(m); });
+    ui({ kind: 'skin_png', id, data });
+  });
+}
+async function setSkinFrom(data) {
+  const r = await skinFromPicture(data);
+  if (r.error || !r.skin) throw new Error(r.error || "that picture didn't work");
+  await fs.writeFile(SKIN_FILE, JSON.stringify(r.skin));
+  config.skin = true; saveConfig(); panel();
+}
+const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp' };
+const lookKit = {
+  async run(action, p, on) {
+    if (action === 'clear') { await fs.unlink(SKIN_FILE).catch(() => {}); config.skin = false; saveConfig(); ui({ kind: 'skin', skin: null }); panel(); return 'Back to my usual look.'; }
+    if (action === 'dance') { config.dance = on !== false; saveConfig(); voiceConfig(); menu(); return config.dance ? 'Dancing on: I bounce to the beat of music playing on the computer (Windows, with voice control on; I only hear the beat, nothing is recorded).' : 'Dancing off.'; }
+    if (action === 'from_drawing') {
+      if (!airOn()) return 'That needs hand tracking: draw a face in the air first (Camera & hands page).';
+      const got = await air.run({ action: 'look' });
+      const png = typeof got === 'object' ? got.content?.find((c) => c.type === 'image')?.data : null;
+      if (!png) return 'Nothing is drawn yet: draw a face in the air first.';
+      await setSkinFrom(png);
+      return 'Done: your drawing is my look now. Say "back to your usual look" to undo.';
+    }
+    if (action === 'from_file') {
+      const f = String(p ?? '').replace(/^~(?=$|\/|\\)/, HOME);
+      const v = checkRead(f, HOME);
+      if (v.level === 'block') return `I can't use that file: ${v.reason}`;
+      const type = IMAGE_TYPES[path.extname(f).toLowerCase()];
+      if (!type) return 'Give a picture: png, jpg, webp, gif or bmp.';
+      const data = await fs.readFile(f);
+      if (data.length > 15 << 20) return 'That picture is over 15 MB.';
+      await setSkinFrom(`data:${type};base64,${data.toString('base64')}`);
+      return 'Done: that picture is my look now.';
+    }
+    return 'Unknown action.';
+  },
+};
 // ---------- calendar (calendar.mjs), email (mail.mjs) and the PC doctor (doctor.mjs) ----------
 const CAL_SECRET = 'calendar-ics', MAIL_SECRET = 'mail-password';
 const cal = createCalendar({ link: () => secrets.get(CAL_SECRET) });
@@ -3077,7 +3148,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures), feel: { ...airFeel(config.airFeel), box: !!airFeel(config.airFeel).box, pinch: !!airFeel(config.airFeel).pinch } }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, outfit: config.outfit || 'none', outfits: OUTFITS }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, voices: VOICE_OK ? { people: [], ...voicesPanel, learning: voices.learning, lock: !!config.voiceLock, matchLang: config.matchLanguage !== false } : null, inbox: { calendar: !!config.calendarOn, mail: config.mailUser || '', meetingAlerts: config.meetingAlerts !== false }, smart: { recapAt: RECAP_TIMES.includes(config.recapAt) ? config.recapAt : 'off', recapTimes: RECAP_TIMES, planFirst: !!config.planFirst, byDifficulty: config.byDifficulty !== false, hybrid: !!config.hybrid, seeThis: config.seeThis !== false, routineTips: config.routineTips !== false }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures), feel: { ...airFeel(config.airFeel), box: !!airFeel(config.airFeel).box, pinch: !!airFeel(config.airFeel).pinch } }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, outfit: config.outfit || 'none', outfits: OUTFITS, pet: !!config.petMode, petState: config.petMode && petState ? { food: Math.round(petState.food), fun: Math.round(petState.fun), mood: petState.mood } : null, dance: !!config.dance, danceOk: process.platform === 'win32', dailyFact: config.dailyFact !== false, skin: !!config.skin }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, voices: VOICE_OK ? { people: [], ...voicesPanel, learning: voices.learning, lock: !!config.voiceLock, matchLang: config.matchLanguage !== false } : null, inbox: { calendar: !!config.calendarOn, mail: config.mailUser || '', meetingAlerts: config.meetingAlerts !== false }, smart: { recapAt: RECAP_TIMES.includes(config.recapAt) ? config.recapAt : 'off', recapTimes: RECAP_TIMES, planFirst: !!config.planFirst, byDifficulty: config.byDifficulty !== false, hybrid: !!config.hybrid, seeThis: config.seeThis !== false, routineTips: config.routineTips !== false }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -3095,7 +3166,7 @@ let langInfo = null; // what the voice helper settled on for it: { id, engine, o
 // speech model (in Live the helper has no takes; its wake word opens a call, live_wake).
 const liveTalk = () => MAC && voiceModeOf(config) === 'live';
 const voiceConfig = () => {
-  send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', wakeSensitivity: wakeSens(), gain: micBoost(), lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
+  send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', wakeSensitivity: wakeSens(), gain: micBoost(), lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', dance: !!config.dance, ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
   // The native listening pill beside the cursor stays hidden while the notch capsule is where I appear.
   send({ type: 'pill', on: notchMode() === 'off' });
 };
@@ -3532,6 +3603,18 @@ async function onMenu(id, via) {
     air.run({ action: { aircalibrate: 'calibrate', airpinch: 'learn_pinch', airpractice: 'practice', airtester: 'tester' }[id] });
   } else if (id === 'airfeelreset') {
     config.airFeel = airFeel({}); saveConfig(); air.feelChanged(); menu();
+  } else if (id === 'petmode') {
+    petKit.run(config.petMode ? 'off' : 'on').then(() => panel());
+  } else if (id === 'petfeed') {
+    if (config.petMode) petKit.run('feed').then((r) => panelNote(r));
+  } else if (id === 'petplay') {
+    if (config.petMode) petKit.run('play').then((r) => panelNote(r));
+  } else if (id === 'dance') {
+    lookKit.run('dance', null, !config.dance);
+  } else if (id === 'dailyfact') {
+    config.dailyFact = config.dailyFact === false; saveConfig(); menu();
+  } else if (id === 'skinclear') {
+    lookKit.run('clear');
   } else if (id === 'calendarunlink') {
     secrets.set(CAL_SECRET, '').then(() => { config.calendarOn = false; cal.forget(); saveConfig(); menu(); });
   } else if (id === 'mailunlink') {
@@ -3915,6 +3998,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if (m.type === 'panel_fishvoice' && typeof m.id === 'string') setFishVoice(m.id.slice(0, 300));
   else if (m.type === 'panel_phonekey' && typeof m.key === 'string') phoneKey(m.key.slice(0, 200));
+  else if (m.type === 'panel_skin' && typeof m.data === 'string' && /^data:image\/(png|jpeg|webp|gif|bmp);base64,/.test(m.data) && m.data.length < 21e6) {
+    setSkinFrom(m.data).then(() => panelNote('That picture is my look now.'), (e) => panelNote(`I couldn't use that picture: ${e.message}`, true));
+  }
   else if (m.type === 'panel_calendar' && typeof m.link === 'string') {
     const c = cleanCalendarLink(m.link.slice(0, 2000));
     if (c.why) panelNote(c.why, true);
@@ -3946,6 +4032,13 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     ui({ kind: 'keep_replies', on: !!config.keepReplies });
     ui({ kind: 'volume', v: speakVol() / 100 });
     air.feelChanged(); // how hand tracking feels, and whether it waits for a palm (wake gesture)
+    if (config.skin) fs.readFile(SKIN_FILE, 'utf8').then((t) => ui({ kind: 'skin', skin: JSON.parse(t) })).catch(() => {});
+    // A fun fact or joke, the first start of each day (once set up).
+    const today = new Date().toLocaleDateString('en-CA');
+    if (config.dailyFact !== false && config.onboarded && config.factDay !== today) {
+      config.factDay = today; saveConfig();
+      setTimeout(() => { if (!busy) say(factOfDay(today), 'happy'); }, 9000).unref?.();
+    }
     ui({ kind: 'outfit', outfit: config.outfit || 'none' });
     notchUi();
     ui({ kind: 'size', size: sizeNow() });
@@ -4013,6 +4106,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'air_shapes') air.onShapes(m);
   else if (m.type === 'air_feel') { air.onFeel(m); }
   else if (m.type === 'remote_done') remoteWaits.get(m.id)?.(m);
+  else if (m.type === 'skin_data') skinWaits.get(m.id)?.(m);
   else if (m.type === 'air_write') airWrite(m);
   else if (m.type === 'meeting_chunk') meeting.chunk(m).catch(() => {});
   else if (m.type === 'meeting_error') { meeting.stop().catch(() => {}); say(m.error === 'denied' ? "I can't record the meeting: the microphone isn't allowed for Jarvis." : `I couldn't start recording the meeting: ${m.error}`, 'concerned'); }

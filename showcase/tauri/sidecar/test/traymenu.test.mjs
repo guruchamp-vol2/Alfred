@@ -10,7 +10,7 @@ const idle = menuItems({ look: 'JARVIS', model: 'Claude Sonnet 4.6', snap: true,
 assert.deepEqual(ids(idle), ['status', '-', 'ask', 'snap', 'show', '-', 'quick', 'settings', 'panel', '-', 'diagnostics', 'quit'], 'grouped, and no Stop while idle');
 // Quick: hand tracking's actions when it's on (else a way to set it up), then the recap, a screenshot and a health check.
 const quick = (o) => menuItems({ look: 'JARVIS', ...o }).find((i) => i.id === 'quick').items.map((i) => (i.sep ? '-' : i.id));
-assert.deepEqual(quick({ air: { enabled: true, on: false } }), ['airstart', 'airmode_drums', 'airmode_piano', 'airmode_draw', 'airpractice', '-', 'recapnow', 'quickshot', 'healthcheck']);
+assert.deepEqual(quick({ air: { enabled: true, on: false } }), ['airstart', 'airmode_drums', 'airmode_piano', 'airmode_draw', 'airmode_fruit', 'airpractice', '-', 'recapnow', 'quickshot', 'healthcheck']);
 assert.equal(menuItems({ look: 'J', air: { enabled: true, on: true } }).find((i) => i.id === 'quick').items[0].label, 'Stop Hand Tracking');
 assert.deepEqual(quick({}), ['page_camera', '-', 'recapnow', 'quickshot', 'healthcheck'], 'hands off: set it up');
 // Settings: each page of the panel, opened straight there.

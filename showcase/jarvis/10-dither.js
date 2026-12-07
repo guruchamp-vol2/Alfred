@@ -57,6 +57,8 @@
       // An outfit drawn on top in the same pixels (avatar_outfit): a hat, glasses, a bow tie, headphones or a halo.
       const OUTFITS = ['none', 'crown', 'top_hat', 'party_hat', 'santa_hat', 'cap', 'glasses', 'bow_tie', 'headphones', 'halo'];
       let outfit = 'none';
+      // Their own look (fun.mjs skins): a picture's brightness, w×h, shaded into the body in the palette. null: the usual.
+      let skin = null;
       const jst = { spin: 0, dt: 0.016 };
       // Each hand springs to its pose in the body's own space (o: its offset from the body), so it moves with the body
       // however fast that goes, and only eases between poses. x, y: where that puts it now.
@@ -659,6 +661,19 @@
         setLook(l) { look = pickLook(l); jst.spin = 0; jst.tail = null; },
         get outfit() { return outfit; },
         setOutfit(o) { outfit = OUTFITS.includes(o) ? o : 'none'; },
+        /** Their own look: { w, h, l: brightness 0..1 per pixel } or null for the usual. */
+        setSkin(sk) { skin = sk && sk.w > 0 && sk.h > 0 && sk.l?.length === sk.w * sk.h ? { w: sk.w, h: sk.h, l: Float32Array.from(sk.l) } : null; },
+        get skin() { return skin; },
+        /** A beat of the music playing: a bounce, harder for a stronger beat, and a happy face while it plays. */
+        dance(s = 0.5) { if (form === 'cursor') return; sq.kick(3 + Math.min(1, s) * 9); face.set('happy', 0.6); },
+        /** Pet mode's moods (fun.mjs): hungry and bored ask for attention, fed and played-with are pleased. */
+        pet(mood) {
+          if (forced) return;
+          if (mood === 'hungry') startAct('upset', true);
+          else if (mood === 'bored') startAct('remind', true);
+          else if (mood === 'fed' || mood === 'played') { sq.kick(14); face.set('happy', 3); startAct(mood === 'fed' ? 'wave' : 'hype', true); }
+          else if (mood === 'happy') face.set('happy', 2);
+        },
         resize(env) {
           lastEnv = env;
           const S = Jarvis.unit(env);
@@ -866,6 +881,11 @@
                 const Nz = Math.sqrt(Math.max(0, 1 - Nx * Nx - Ny * Ny));
                 const lam = clamp(Nx * lx + Ny * ly + Nz * lz, 0, 1);
                 v = 0.38 + lam * 0.62 + Math.pow(lam, 24) * 0.6;
+                if (skin) {
+                  // Their picture across the body, still lit from the same side so it stays round.
+                  const sx = (x - bx) / (R * 2.05) + 0.5, sy = (y - by) / (R * 2.05) + 0.5;
+                  if (sx >= 0 && sx < 1 && sy >= 0 && sy < 1) v = v * 0.3 + skin.l[((sy * skin.h) | 0) * skin.w + ((sx * skin.w) | 0)] * 0.8;
+                }
               } else {
                 const shadow = shK * Math.exp(-((y - (shY + R * 1.15)) ** 2) / (R * R * 0.05) - ((x - shX) ** 2) / (R * R * 0.9 * (0.4 + 0.6 * shK)));
                 if (clear) {

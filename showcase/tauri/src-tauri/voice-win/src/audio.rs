@@ -330,6 +330,42 @@ pub fn open_mic(mut sink: Sink) -> Result<Source, MicError> {
     Ok(Source { _stream: Some(stream), stop: Arc::new(AtomicBool::new(false)) })
 }
 
+/// The speakers' own sound (Windows "loopback": an input stream on the output device), mixed to mono, for the beat
+/// (beat.rs). Each block goes to `feed` with the stream's rate; nothing is kept.
+#[cfg(windows)]
+pub fn open_loopback(mut feed: impl FnMut(&[f32], u32) + Send + 'static) -> Result<Source, String> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    let host = cpal::default_host();
+    let dev = host.default_output_device().ok_or("no speakers or headphones")?;
+    let supported = dev.default_output_config().map_err(|e| e.to_string())?;
+    if supported.sample_format() != cpal::SampleFormat::F32 {
+        return Err(format!("the speakers' format ({:?}) isn't one I can listen to", supported.sample_format()));
+    }
+    let (rate, ch) = (supported.sample_rate(), supported.channels().max(1) as usize);
+    let cfg: cpal::StreamConfig = supported.into();
+    let mut mono = Vec::new();
+    let stream = dev
+        .build_input_stream::<f32, _, _>(
+            cfg,
+            move |data: &[f32], _| {
+                mono.clear();
+                mono.extend(data.chunks(ch).map(|f| f.iter().sum::<f32>() / ch as f32));
+                feed(&mono, rate);
+            },
+            |e| log(&format!("loopback: {e}")),
+            None,
+        )
+        .map_err(|e| e.to_string())?;
+    stream.play().map_err(|e| e.to_string())?;
+    log("listening to the speakers for the beat");
+    Ok(Source { _stream: Some(stream), stop: Arc::new(AtomicBool::new(false)) })
+}
+
+#[cfg(not(windows))]
+pub fn open_loopback(_feed: impl FnMut(&[f32], u32) + Send + 'static) -> Result<Source, String> {
+    Err("dancing to music works on Windows only for now".into())
+}
+
 #[cfg(not(any(windows, target_os = "linux")))]
 pub fn open_mic(_sink: Sink) -> Result<Source, MicError> {
     Err(MicError::new("failed", "the microphone is only wired up on Windows and Linux (use --test-audio)"))

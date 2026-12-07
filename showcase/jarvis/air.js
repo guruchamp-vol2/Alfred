@@ -28,7 +28,7 @@
   };
   const VENDOR = new URL('jarvis/vendor/mediapipe/', document.baseURI).href;
   // The modes on the bar, and the ones that come and go (practice, the tester, calibrating, waiting for a palm).
-  const MODES = ['draw', 'mouse', '3d', 'gestures', 'keys', 'write', 'spell', 'piano', 'drums'];
+  const MODES = ['draw', 'mouse', '3d', 'gestures', 'keys', 'write', 'spell', 'piano', 'drums', 'fruit'];
   const PASSING = ['practice', 'test', 'calibrate', 'pinchlearn', 'standby'];
   // Custom gestures: a held shape or a swipe → an action. The sidecar sends the user's own; these are the defaults.
   const GESTURE_DEFAULTS = { swipe_left: 'desktop_left', swipe_right: 'desktop_right', palm: 'stop_or_pause', peace: 'none', point_up: 'none', rock: 'none', thumbs_up: 'none', thumbs_down: 'none' };
@@ -54,6 +54,7 @@
     spell: 'show a letter (A B C D F I L O U V W Y) and hold it · 👍 space · 👎 delete',
     piano: 'hold your hands over the keys and tap a finger down to play',
     drums: 'strike down at a drum, like holding sticks',
+    fruit: 'swipe your finger fast through the fruit · miss three and it\'s over · never touch a bomb',
   };
   // The cheat sheet's lines, one gesture each, for the mode on screen.
   const SHEET = {
@@ -66,6 +67,7 @@
     spell: ['hold a letter still', '👍 space · 👎 delete', 'A B C D F I L O U V W Y'],
     piano: ['hands over the keys', 'tap a finger down: a note', 'both hands play'],
     drums: ['strike down at a drum', 'harder: louder', 'both hands play'],
+    fruit: ['☝️ swipe fast through fruit', '💣 never slice a bomb', '3 misses and it\'s over', '🤏 pinch to play again'],
     practice: ['follow the steps'], test: ['what the camera sees'], calibrate: ['reach around'], pinchlearn: ['open, then pinch'],
   };
   // Pen colours and sizes by name (the hand_tracking tool's style action); teal is the house colour.
@@ -74,8 +76,8 @@
   const PENS = [['pen', '✏️', 'Pen'], ['highlighter', '🖍', 'Highlighter'], ['glow', '✨', 'Glow'], ['rainbow', '🌈', 'Rainbow'], ['eraser', '🧽', 'Eraser'], ['fill', '🪣', 'Fill']];
   const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
   let style = { color: ACC, width: 3, pen: 'pen' };
-  const NAMES = { draw: 'Air drawing', mouse: 'Air mouse', '3d': '3D', gestures: 'Gesture shortcuts', keys: 'Air keyboard', write: 'Air writing', spell: 'Fingerspelling', piano: 'Air piano', drums: 'Air drums', practice: 'Practice', test: 'Gesture tester', calibrate: 'Fitting your reach', pinchlearn: 'Learning your pinch', standby: 'Waiting for a palm' };
-  const BAR = [['draw', '✏️ Draw'], ['mouse', '🖱 Mouse'], ['3d', '🧊 3D'], ['gestures', '👋 Gestures'], ['keys', '⌨️ Keys'], ['write', '✍️ Write'], ['spell', '🤟 Spell'], ['piano', '🎹 Piano'], ['drums', '🥁 Drums']];
+  const NAMES = { draw: 'Air drawing', mouse: 'Air mouse', '3d': '3D', gestures: 'Gesture shortcuts', keys: 'Air keyboard', write: 'Air writing', spell: 'Fingerspelling', piano: 'Air piano', drums: 'Air drums', fruit: 'Fruit slicer', practice: 'Practice', test: 'Gesture tester', calibrate: 'Fitting your reach', pinchlearn: 'Learning your pinch', standby: 'Waiting for a palm' };
+  const BAR = [['draw', '✏️ Draw'], ['mouse', '🖱 Mouse'], ['3d', '🧊 3D'], ['gestures', '👋 Gestures'], ['keys', '⌨️ Keys'], ['write', '✍️ Write'], ['spell', '🤟 Spell'], ['piano', '🎹 Piano'], ['drums', '🥁 Drums'], ['fruit', '🍉 Fruit']];
   const DWELL_MS = 1200; // pointing at a mode on the bar this long picks it
   const CAMERA_ERRORS = { NotAllowedError: 'denied', SecurityError: 'denied', NotFoundError: 'none', OverconstrainedError: 'none', NotReadableError: 'busy', AbortError: 'busy' };
   const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
@@ -236,7 +238,7 @@
       pad: G.trackpad([innerWidth / 2, innerHeight / 2]), padFilter: G.oneEuro(G.SMOOTHING.normal), dwell: G.dwellWatch(),
       prac: null, dots: m === 'practice' ? practiceDots() : [], calib: m === 'calibrate' ? { t0: t, pts: [] } : null,
       pinchL: m === 'pinchlearn' ? { t0: t, open: [], closed: [] } : null, write: { strokes: [], last: 0, sent: 0 }, spell: { letter: null, shown: 0 },
-      lit: new Map(), ringAt: null, hintAt: 0, lightAt: 0, luma: null, barOver: null, penOver: null, after: base.after ?? null,
+      fruit: null, blades: [], lit: new Map(), ringAt: null, hintAt: 0, lightAt: 0, luma: null, barOver: null, penOver: null, after: base.after ?? null,
     });
   }
   function stop(why = 'asked') {
@@ -301,6 +303,7 @@
     if (S !== s) return;
     if (s.mode !== 'standby' && t - s.lastSeen > IDLE_MS) { stop('idle'); return; }
     if (physics) safely('physics', () => fall(t));
+    if (s.mode === 'fruit') safely('fruit', () => fruitTick(s, t));
     safely('paint', () => paint(t));
     s.raf = requestAnimationFrame(loop);
   }
@@ -362,6 +365,7 @@
     else if (s.mode === 'spell') spellStep(s, primary, t);
     else if (s.mode === 'piano') pianoStep(s, usable, t);
     else if (s.mode === 'drums') drumStep(s, usable, t);
+    else if (s.mode === 'fruit') fruitStep(s, usable, t);
     else shapeStep(s, usable, t);
   }
   function lost(s, h) {
@@ -839,6 +843,80 @@
     }
   }
 
+  // ---------------------------------------------------------------- fruit slicer
+  // Fruit is tossed up from the bottom; a fast swipe of an index fingertip through one slices it. Three missed and
+  // the round ends; a bomb ends it at once. A pinch starts the next round. The best score is kept in this page.
+  const FRUITS = ['🍉', '🍊', '🍎', '🍌', '🍍', '🥝', '🍓', '🍑', '🍋'];
+  const fruitBest = () => Number(localStorage.getItem('jarvis-fruit-best') ?? 0) || 0;
+  function fruitGame(t) { return { items: [], bits: [], score: 0, lives: 3, next: t + 800, over: false, combo: 0, last: t }; }
+  function fruitStep(s, list, t) {
+    const g = (s.fruit ??= fruitGame(t));
+    if (g.over) { if (list.some((h) => h.pose.pinch && !h.wasPinch)) { s.fruit = fruitGame(t); sound('expand'); } return; }
+    s.blades = [];
+    for (const h of list) {
+      const [x, y] = G.toScreenBox(h.lm[8], innerWidth, innerHeight, s.box);
+      h.blade = [...(h.blade ?? []).filter((p) => t - p[2] < 160), [x, y, t]];
+      s.blades.push(h.blade);
+      if (h.blade.length < 2) continue;
+      const a = h.blade[h.blade.length - 2], b = h.blade[h.blade.length - 1];
+      const speed = Math.hypot(b[0] - a[0], b[1] - a[1]) / Math.max(1, b[2] - a[2]) * 1000;
+      if (speed < 650) continue;
+      for (const f of g.items) {
+        if (f.cut) continue;
+        // The segment a→b passes through the fruit.
+        const vx = b[0] - a[0], vy = b[1] - a[1], L = vx * vx + vy * vy || 1, u = Math.max(0, Math.min(1, ((f.x - a[0]) * vx + (f.y - a[1]) * vy) / L));
+        if (Math.hypot(a[0] + u * vx - f.x, a[1] + u * vy - f.y) > f.r) continue;
+        f.cut = true;
+        if (f.bomb) { g.over = true; g.lives = 0; sound('error'); status(`💥 Bomb! Score ${g.score}. Pinch to play again.`, 5); endFruit(g); return; }
+        g.score++; g.combo = t - g.last < 400 ? g.combo + 1 : 1; g.last = t;
+        sound(g.combo > 2 ? 'hype' : 'pop');
+        const ang = Math.atan2(vy, vx) + Math.PI / 2;
+        for (const side of [-1, 1]) g.bits.push({ x: f.x, y: f.y, vx: f.vx + Math.cos(ang) * side * 160, vy: f.vy * 0.4 - 80, k: f.k, half: side, t0: t, spin: side * 4 });
+      }
+    }
+  }
+  function endFruit(g) { if (g.score > fruitBest()) { localStorage.setItem('jarvis-fruit-best', String(g.score)); g.record = true; } }
+  function fruitTick(s, t) {
+    const g = s.fruit;
+    if (!g) return;
+    const dt = Math.min(0.05, (t - (g.tick ?? t)) / 1000); g.tick = t;
+    const W = innerWidth, H = innerHeight, grav = H * 1.15;
+    if (!g.over && t >= g.next) {
+      const n = Math.random() < 0.25 ? 2 : 1;
+      for (let i = 0; i < n; i++) {
+        const bomb = g.score > 3 && Math.random() < 0.12;
+        g.items.push({ x: W * (0.18 + Math.random() * 0.64), y: H + 40, vx: (Math.random() - 0.5) * 260, vy: -H * (1.15 + Math.random() * 0.3), r: Math.max(30, Math.min(W, H) * 0.045), k: bomb ? '💣' : FRUITS[(Math.random() * FRUITS.length) | 0], bomb });
+      }
+      g.next = t + Math.max(450, 1300 - g.score * 25);
+    }
+    for (const f of [...g.items, ...g.bits]) { f.vy += grav * dt; f.x += f.vx * dt; f.y += f.vy * dt; }
+    for (const f of g.items) {
+      if (f.gone || f.y < H + 60 || f.vy < 0) continue;
+      f.gone = true;
+      if (!f.cut && !f.bomb && !g.over) { g.lives--; sound('bonk'); if (g.lives <= 0) { g.over = true; status(`Game over: ${g.score} sliced. Pinch to play again.`, 5); endFruit(g); } }
+    }
+    g.items = g.items.filter((f) => !f.gone && !f.cut);
+    g.bits = g.bits.filter((b) => b.y < H + 80 && t - b.t0 < 2500);
+  }
+  function drawFruit(s, t) {
+    const g = s.fruit;
+    if (!g) return;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const f of g.items) { ctx.font = `${f.r * 2}px system-ui, "Segoe UI Emoji", sans-serif`; ctx.fillText(f.k, f.x, f.y); }
+    for (const b of g.bits) {
+      // Each half: the fruit clipped to one side, turning as it falls.
+      ctx.save(); ctx.translate(b.x, b.y); ctx.rotate((t - b.t0) / 1000 * b.spin);
+      ctx.beginPath(); ctx.rect(b.half < 0 ? -60 : 0, -60, 60, 120); ctx.clip();
+      ctx.font = '60px system-ui, "Segoe UI Emoji", sans-serif'; ctx.globalAlpha = Math.max(0, 1 - (t - b.t0) / 2500); ctx.fillText(b.k, 0, 0);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    for (const bl of s.blades ?? []) if (bl.length > 1) { ctx.strokeStyle = 'rgba(230,255,250,0.9)'; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.shadowColor = ACC; ctx.shadowBlur = 14; line(bl.map((p) => [p[0], p[1]]), false); ctx.stroke(); ctx.shadowBlur = 0; }
+    text(`🍉 ${g.score}`, innerWidth / 2, 70, { size: 28, weight: 700, color: HOT, align: 'center' });
+    text(`${'❤️'.repeat(Math.max(0, g.lives))}${'🖤'.repeat(Math.max(0, 3 - g.lives))}   best ${Math.max(fruitBest(), g.score)}`, innerWidth / 2, 104, { size: 14, align: 'center' });
+    if (g.over) text(g.record ? `New best: ${g.score}! 🤏 pinch to play again` : '🤏 pinch to play again', innerWidth / 2, innerHeight / 2, { size: 24, weight: 700, color: HOT, align: 'center' });
+  }
+
   // ---------------------------------------------------------------- the air mouse
   function mouseState() { return { hand: null, pinchT: 0, at: null, dragging: false, down: false, rightT: 0, last: null, sent: null, hist: [], broken: false, lock: null }; }
   function mouse(button, pt) {
@@ -998,7 +1076,7 @@
       ctx.fillStyle = '#dcfff6'; ctx.textBaseline = 'middle'; ctx.fillText(shape, lx, ly - 37);
       ctx.textAlign = 'start';
     }
-    if (ignored || ['mouse', 'gestures', 'piano', 'drums', 'standby', 'test', 'spell'].includes(s.mode)) return; // the real pointer is the cursor; others need none
+    if (ignored || ['mouse', 'gestures', 'piano', 'drums', 'standby', 'test', 'spell', 'fruit'].includes(s.mode)) return; // the real pointer is the cursor; others need none
     const [x, y] = s.mode === 'keys' && s.kb.at ? s.kb.at : h.pt;
     const eraser = s.mode === 'draw' && style.pen === 'eraser';
     ctx.lineWidth = 2; ctx.strokeStyle = h.pose.pinch ? HOT : ACC; ctx.shadowColor = ACC; ctx.shadowBlur = 10;
@@ -1222,6 +1300,7 @@
     if (m === 'spell') drawSpell(S, t);
     if (m === 'piano') drawPiano(S, t);
     if (m === 'drums') drawDrums(S, t);
+    if (m === 'fruit') drawFruit(S, t);
     if (m === 'practice') drawPractice(S, t);
     if (m === 'calibrate') drawCalibrate(S, t);
     if (m === 'pinchlearn') drawPinchLearn(S, t);

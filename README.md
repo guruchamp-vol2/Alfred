@@ -264,6 +264,16 @@ everything stays on your computer.
 
 ## Fun and extras
 
+- **Pet mode** (Routines › Your desk): Jarvis gets hungry and bored as the hours go by, shows it, and says so now and
+  then. **Feed me** and **Play with me** (or just say "here's a cookie") cheer it up
+- **Your own look** (Appearance): pick a picture (a face works best) and Jarvis wears it, dithered in its colours, still
+  blinking and bouncing. Or draw a face in the air and say "use my drawing as your look"
+- **Dance to music** (Appearance, Windows, voice control on): Jarvis bounces to the beat of whatever plays on your
+  computer. It listens to the speakers for the beat only; nothing is recorded
+- **Daily fun fact:** a fact or a joke the first time Jarvis starts each day
+- **Fruit slicer** (a hand tracking mode, and a tile on Home): swipe your fingertip fast through the fruit; three
+  missed and it's over, and never slice a bomb
+
 - **Games:** "flip a coin", "roll two dice", "pick a number to 100", "pick pizza or sushi". The results come from real
   randomness, not the model. **Rock paper scissors:** say your move, or start hand tracking and show a fist, an open
   hand or a peace sign to the camera

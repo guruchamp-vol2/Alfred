@@ -23,6 +23,8 @@ export function describe(name, args = {}) {
       return t ? [`Looking for ${t}`, `Looked for ${t}`] : ['Looking through the camera', 'Looked through the camera'];
     }
     case 'camera_memory': { const t = String(args.thing ?? 'it').slice(0, 40); return args.seen_where ? [`Noting where ${t} is`, `Noted where ${t} is`] : [`Remembering where ${t} was`, `Remembered where ${t} was`]; }
+    case 'pet': return String(args.action) === 'feed' ? ['Having a snack', 'Had a snack'] : ['Checking on the pet', 'Checked on the pet'];
+    case 'avatar_look': return ['Changing my look', 'Changed my look'];
     case 'calendar': return ['Checking your calendar', 'Checked your calendar'];
     case 'email': return String(args.action) === 'draft' ? ['Writing a draft', 'Saved a draft'] : ['Checking your email', 'Checked your email'];
     case 'pc_doctor': return ['Checking your computer', 'Checked your computer'];

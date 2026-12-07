@@ -319,6 +319,11 @@ fn handle_voice(app: &AppHandle, msg: Value) {
         to_overlays(app, &ui);
         return;
     }
+    // The beat of the music playing (voice-win beat.rs): Jarvis dances to it in the overlay.
+    if msg.get("type").and_then(Value::as_str) == Some("beat") {
+        to_overlays(app, &ui);
+        return;
+    }
     // While the setup guide is open, talking is just the "try it" test: it never reaches the agent.
     if ONBOARDING.load(Ordering::Relaxed) {
         // Nothing answers here, so the listening pill goes as soon as the words are in.
