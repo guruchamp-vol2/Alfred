@@ -1213,7 +1213,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
         if (action === 'set') {
           if (!gesture || !does) return 'Say which gesture and what it should do.';
           air.gestures.set(gesture, does);
-          return `Done: ${GESTURE_WORDS[gesture]} now does ${does.replace(/_/g, ' ')} (in Gestures mode of hand tracking).${air.on?.() ? '' : ' Hand tracking is off: they turn it on on the General page.'}`;
+          return `Done: ${GESTURE_WORDS[gesture]} now does ${does.replace(/_/g, ' ')} (in Gestures mode of hand tracking).${air.on?.() ? '' : ' Hand tracking is off: they turn it on on the Camera & hands page.'}`;
         }
         return gestureText(air.gestures.get());
       },
@@ -1224,7 +1224,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       parameters: z.object({ path: z.string(), caption: z.string().max(500).optional() }), executionMode: 'sequential',
       execute: async ({ path: p, caption }) => {
         if (!allowActions()) throw new Error(actionsOff);
-        if (!phone?.sendFile) throw new Error('The phone link is not set up. Tell them to turn it on on the General page.');
+        if (!phone?.sendFile) throw new Error('The phone link is not set up. Tell them to turn it on on the Phone page.');
         return phone.sendFile(at(p), caption ?? '');
       },
     },
@@ -1233,7 +1233,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       description: 'Message their phone (over the paired phone link) once something happens on this computer: kind battery (below value %, default 20), charged (up to value %), download (the Downloads folder finishes downloading), app_closed (value: the app\'s name, like chrome). Or kind message: send value as a line to their phone now.',
       parameters: z.object({ kind: z.enum(['battery', 'charged', 'download', 'app_closed', 'message']), value: z.string().max(500).optional() }),
       execute: async ({ kind, value }) => {
-        if (!phone?.alert) throw new Error('The phone link is not set up. Tell them to turn it on on the General page.');
+        if (!phone?.alert) throw new Error('The phone link is not set up. Tell them to turn it on on the Phone page.');
         if (kind === 'message') return (await phone.notify(String(value ?? ''))) ? 'Sent to their phone.' : 'The phone link is off or not paired.';
         return phone.alert(kind, value);
       },
@@ -1345,7 +1345,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       parameters: z.object({ action: z.enum(['challenge', 'judge', 'guess']), seconds: z.number().int().optional() }),
       execute: async ({ action, seconds }) => {
         if (!kit?.drawGame) return 'Drawing games are not available here.';
-        if (!air?.on?.()) return 'Drawing games need hand tracking: tell them to turn on "Use the camera" and "Hand tracking" on the General page.';
+        if (!air?.on?.()) return 'Drawing games need hand tracking: tell them to turn on "Use the camera" and "Hand tracking" on the Camera & hands page.';
         if (action === 'challenge') {
           const c = kit.drawGame.challenge(seconds);
           await air.run({ action: 'clear' }).catch(() => {});

@@ -1,5 +1,5 @@
 // The camera: one photo of the desk or room in front of the screen, taken only when the user asks (the
-// look_through_camera tool) and only with "Use the camera" on (General page; off by default). The overlay page takes
+// look_through_camera tool) and only with "Use the camera" on (Camera & hands page; off by default). The overlay page takes
 // it (host.js, getUserMedia), so no helper or extra download is needed: the sidecar asks with a camera_snap ui
 // message and the page answers with a camera_frame message carrying a JPEG.
 //   ui({kind:'camera_snap', id, device?})  → page
@@ -9,7 +9,7 @@
 // (save_photo, through the same write checks as write_file); camera memory keeps words, never pictures.
 
 export const CAMERA_TIMEOUT = 20_000;
-export const CAMERA_OFF = 'The camera is switched off. Tell the user to turn on "Use the camera" on the General page of the Jarvis panel if they want you to look; it stays off until they do.';
+export const CAMERA_OFF = 'The camera is switched off. Tell the user to turn on "Use the camera" on the Camera & hands page of the Jarvis panel if they want you to look; it stays off until they do.';
 
 /** Plain words for a failed photo, by the page's error code. */
 export function cameraError(code, message = '') {
@@ -106,7 +106,7 @@ export function ago(ms) {
 // in ~/Jarvis/Data/sightings.json; turning the setting off forgets them all.
 export const SIGHT_KEEP_MS = 30 * 24 * 3600_000;
 export const SIGHT_MAX = 60;
-export const MEMORY_OFF = 'Camera memory is off, so nothing about where things were is kept. Tell the user they can turn on "Remember where things are" on the General page of the Jarvis panel (with the camera on); then look through the camera instead.';
+export const MEMORY_OFF = 'Camera memory is off, so nothing about where things were is kept. Tell the user they can turn on "Remember where things are" on the Camera & hands page of the Jarvis panel (with the camera on); then look through the camera instead.';
 const FILLER = new Set(['my', 'the', 'a', 'an', 'our', 'his', 'her', 'their', 'your', 'of', 'pair', 'set', 'some']);
 /** The words that name a thing, without "my", "the" and plurals: "My car keys" → ["car", "key"]. */
 export function thingWords(s) {

@@ -1,5 +1,5 @@
 // The phone link: message Jarvis from a phone, through a bot the user makes themselves (Discord or Telegram) and
-// pairs with one code. Off by default (General page, "Phone link").
+// pairs with one code. Off by default (Phone page, "Phone link").
 //
 // - The bot's token lives in the secret store (secrets.mjs, phoneSecret(app)), never in settings or logs.
 // - Pairing: the panel shows a 6-digit code for 10 minutes; the first private chat (a direct message) that sends it
@@ -387,7 +387,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
   // Checks a PIN; too many wrong ones in a row turn full control off.
   async function pinOk(given, chat) {
     const stored = await pin();
-    if (!stored) { await reply(chat, 'There\'s no PIN yet. Set one at the computer (General page, Phone link, Full control).'); return false; }
+    if (!stored) { await reply(chat, 'There\'s no PIN yet. Set one at the computer (Phone page, Full control).'); return false; }
     if (pinMatches(given, stored)) { pinFails = 0; return true; }
     pinFails++;
     log('phone_pin', { ok: false, fails: pinFails });
@@ -523,7 +523,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       if (pw) {
         const verb = /sleep/i.test(pw[1]) ? 'sleep' : /restart|reboot/i.test(pw[1]) ? 'restart' : 'shutdown';
         if (!c.power) return say("I can't do that on this computer.");
-        if (!full()) return say(`Turn on Full control at the computer (General page, Phone link) to ${verb === 'shutdown' ? 'shut down' : verb} from here.`);
+        if (!full()) return say(`Turn on Full control at the computer (Phone page) to ${verb === 'shutdown' ? 'shut down' : verb} from here.`);
         if (!pw[2]) return say(`Add your PIN: ${verb} 1234 (with your own PIN).`);
         await forget(chat, msgId);
         if (!(await pinOk(pw[2], chat))) return true;
@@ -554,7 +554,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     if (!files.length) {
       if (command(text, 'start') || command(text, 'help')) return reply(chat, help());
       if (command(text, 'status')) return reply(chat, `${mine.size ? `Still going: ${mine.size}.` : 'Nothing from your phone is running.'}${approvals.length ? ` Waiting for your OK: ${approvals.map((x) => `#${x.n}`).join(', ')}.` : ''}`);
-      if (command(text, 'unpair')) { await setPaired(null); onChange(); log('phone_unpaired', { via: 'phone' }); return reply(chat, 'Unpaired. Pair again from the Jarvis panel (General page).'); }
+      if (command(text, 'unpair')) { await setPaired(null); onChange(); log('phone_unpaired', { via: 'phone' }); return reply(chat, 'Unpaired. Pair again from the Jarvis panel (Phone page).'); }
       if (await approve(text, chat, msgId)) return;
       const cmd = PHONE_COMMANDS.find((c) => command(text, c));
       if (cmd) return control(cmd, chat);
@@ -615,8 +615,8 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       return fromOwner(text, m.chat, Array.isArray(m.files) ? m.files : [], String(m.id ?? ''));
     }
     const given = /^(?:\/?pair\s+)?(\d{6})$/i.exec(text)?.[1];
-    if (!given) return reply(m.chat, 'Hi! To pair, send the 6-digit code from the Jarvis panel (General page, Phone link).');
-    if (!code || now() > code.until) return reply(m.chat, "There's no pairing code right now. Get one in the Jarvis panel (General page, Phone link).");
+    if (!given) return reply(m.chat, 'Hi! To pair, send the 6-digit code from the Jarvis panel (Phone page).');
+    if (!code || now() > code.until) return reply(m.chat, "There's no pairing code right now. Get one in the Jarvis panel (Phone page).");
     if (!crypto.timingSafeEqual(Buffer.from(given), Buffer.from(code.value))) {
       code.tries++;
       if (code.tries >= PAIR_TRIES) { code = null; onChange(); log('phone_pair', { ok: false, voided: true }); return reply(m.chat, 'Too many wrong codes. Get a new one in the Jarvis panel.'); }
@@ -654,7 +654,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     /** A file from the computer to the paired phone (the send_to_phone tool). Returns a line for the model. */
     async sendFile(p, caption = '') {
       const pr = pairedNow();
-      if (!on || !pr) throw new Error('The phone link is off or not paired. Tell them to set it up on the General page.');
+      if (!on || !pr) throw new Error('The phone link is off or not paired. Tell them to set it up on the Phone page of the Jarvis panel.');
       if (!controls.readFile) throw new Error("Files can't be sent from here.");
       const f = await controls.readFile(p);
       const max = Math.min(MAX_FILE, tr().fileMax ?? MAX_FILE);

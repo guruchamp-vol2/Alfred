@@ -1,7 +1,7 @@
 // Hand tracking: the user draws, moves shapes, steers the mouse or builds 3D shapes with their hands in the air.
 // The overlay page does the camera and the gestures (showcase/jarvis/air.js, Google's MediaPipe running on this
 // computer: no picture leaves it); this side starts and stops it and passes on what the model asks (the
-// hand_tracking tool). It needs "Use the camera" and "Hand tracking" on (General page; both off by default), and
+// hand_tracking tool). It needs "Use the camera" and "Hand tracking" on (Camera & hands page; both off by default), and
 // stops by itself after two minutes without a hand in view.
 //   ui({kind:'air', on, mode?, device?})            → page
 //   ui({kind:'air_do', action, shape?, id?})        → page
@@ -53,7 +53,7 @@ export const AIR_COLORS = ['teal', 'red', 'coral', 'orange', 'amber', 'yellow', 
 export const AIR_WIDTHS = ['thin', 'normal', 'thick', 'extra thick'];
 export const AIR_SOLIDS = ['cube', 'pyramid', 'sphere', 'cylinder', 'cone', 'torus'];
 export const AIR_NAMES = { draw: 'air drawing', mouse: 'the air mouse', '3d': '3D in the air', gestures: 'gesture shortcuts', keys: 'the air keyboard', write: 'air writing', spell: 'fingerspelling', piano: 'the air piano', drums: 'the air drums' };
-export const AIR_OFF = 'Hand tracking is off. Tell the user to turn on "Use the camera" and then "Hand tracking" on the General page of the Jarvis panel; it stays off until they do.';
+export const AIR_OFF = 'Hand tracking is off. Tell the user to turn on "Use the camera" and then "Hand tracking" on the Camera & hands page of the Jarvis panel; it stays off until they do.';
 export const AIR_MOUSE_ONLY_WINDOWS = 'The air mouse works on Windows only for now. Offer air drawing or 3D instead.';
 /** How to use each mode, for the model to pass on in a sentence or two. */
 export const AIR_HELP = {

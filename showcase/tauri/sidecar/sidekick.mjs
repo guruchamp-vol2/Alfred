@@ -153,7 +153,7 @@ const DEFAULT_KEYS = process.platform === 'win32'
 const DEFAULT_LOOK = 'jarvis';
 const DEFAULTS = {
   provider: null, model: null, sound: true, allowActions: false, skipAllow: false, voice: true,
-  camera: false, // look_through_camera may take a photo (camera.mjs); off until the user turns it on (General page)
+  camera: false, // look_through_camera may take a photo (camera.mjs); off until the user turns it on (Camera & hands page)
   outfit: 'none', // what the avatar wears (fun.mjs OUTFITS)
   ambient: false, // ambient mode: a quiet clock after 5 minutes away from the keyboard
   whisper: 'off', // whisper mode (voicekit.mjs): off, on, or night (10 pm to 7 am)
@@ -1147,8 +1147,8 @@ async function healthCheck() {
     { name: 'Phone link', run: () => {
       if (!config.phone) return { ok: null, detail: 'off' };
       const st = phone.state();
-      if (st.error) return { ok: false, detail: st.error, fix: 'Check the bot token (General page, Phone link).' };
-      if (!st.paired) return { ok: false, detail: 'not paired', fix: 'Get a code on the General page and send it to your bot.' };
+      if (st.error) return { ok: false, detail: st.error, fix: 'Check the bot token (Phone page).' };
+      if (!st.paired) return { ok: false, detail: 'not paired', fix: 'Get a code on the Phone page and send it to your bot.' };
       return { ok: true, detail: `paired with ${st.pairedName || 'your phone'}${phoneFull() ? ', full control on' : ''}` };
     } },
     { name: 'Internet', run: async () => { await dnsLookup('api.anthropic.com'); return { ok: true, detail: 'online' }; } },
@@ -2867,6 +2867,7 @@ function menu() {
   send({ type: 'menu', items: menuItems({
     look: lookName(), busy, loggingIn: loggingIn ? PROVIDER_LABELS[loggingIn] : null, model: getModel(config.model)?.name ?? null,
     snap: SNAP_OK, keys: HOTKEYS_OK ? keys() : null, update, diagnosing, mac: process.platform === 'darwin',
+    air: { enabled: airOn(), on: air.state().on },
   }) });
   panel();
 }
@@ -3429,6 +3430,13 @@ async function onMenu(id, via) {
     air.run({ action: { aircalibrate: 'calibrate', airpinch: 'learn_pinch', airpractice: 'practice', airtester: 'tester' }[id] });
   } else if (id === 'airfeelreset') {
     config.airFeel = airFeel({}); saveConfig(); air.feelChanged(); menu();
+  } else if (id.startsWith('page_') && /^[a-z]+$/.test(id.slice(5))) {
+    openPanel(id.slice(5)); // the tray's Settings submenu: the panel, on that page
+  } else if (id === 'recapnow') {
+    recapNow().then((data) => enqueue(`(System, not ${userName}: they asked for a recap of their day. In a few warm sentences, in character: what they got done, what's still open, what's due tomorrow. Facts:
+${data})`, { interrupt: true })).catch(() => {});
+  } else if (id === 'quickshot') {
+    gestureAction('screenshot').then((f) => panelNote(`Screenshot saved: ${f}`), (e) => say(`I couldn't take the screenshot: ${e.message}`, 'concerned'));
   } else if (id.startsWith('recap_') && RECAP_TIMES.includes(id.slice(6))) {
     config.recapAt = id.slice(6); saveConfig(); menu();
   } else if (['planfirst', 'bydifficulty', 'seethis', 'routinetips'].includes(id)) {

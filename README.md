@@ -56,9 +56,20 @@ cd showcase/tauri
 
 <p align="center"><img src="docs/art/jarvis-shows-you-how.gif" width="49%" alt="Jarvis rings the button to click"> <img src="docs/art/jarvis-explains.gif" width="49%" alt="Jarvis sketches an answer on screen"></p>
 
+## The panel and tray menu
+
+- **Search settings:** type in the box at the top of the panel's sidebar ("drums", "phone", "recap") and only the
+  matching settings show, from every page, each with **Open page**
+- **Quick actions** on Home: one click for hand tracking, air drums and piano, practice, a recap of your day, a
+  screenshot, a health check and your phone
+- **Camera & hands** and **Phone** have pages of their own; the less used hand settings are folded under
+  **More hand settings**
+- **Tray menu** (right-click Jarvis's icon): **Quick** (the same actions) and **Settings** (opens the panel straight on
+  a page), as well as Ask, Show and Open Panel
+
 ## Find lost things
 
-1. Turn on **Use the camera** on the panel's General page. Your computer asks for camera access once.
+1. Turn on **Use the camera** on the panel's **Camera & hands** page. Your computer asks for camera access once.
 2. Ask "where's my phone?" or "have you seen my keys?"
 3. Jarvis takes one photo, finds the thing, tells you where it is from your side of the desk and labels it on the photo
 4. If it can't see it, it says so instead of guessing
@@ -80,7 +91,7 @@ The same camera also answers:
 
 ### Hands in the air
 
-Turn on **Hand tracking** (General page, under Use the camera), then say "start hand tracking" or press **Start**.
+Turn on **Hand tracking** (**Camera & hands** page), then say "start hand tracking" or press **Start**.
 Your hand is tracked on your computer by Google's MediaPipe. No picture leaves it. The first start downloads the
 hand model (8 MB) once.
 
@@ -97,7 +108,7 @@ hand model (8 MB) once.
 - **Custom gestures:** ask "make the peace sign mute" or "rock sign takes a screenshot". Gestures: peace sign, pointing
   up, rock sign (index and pinky), open palm, thumbs up or down, swipe left or right. Actions: play or pause, next,
   previous, volume up or down, mute, change desktop, lock, screenshot (saved in Pictures › Jarvis screenshots), show
-  my list, stop talking. **Reset** on the General page puts them back
+  my list, stop talking. **Reset** on the Camera & hands page puts them back
 - **Keys** (Windows): a keyboard appears on screen. Point at a key and pinch to type it into the app in front. ⇧
   makes the next letter a capital, ⌫ deletes and ↵ is Enter
 - **Sketch to diagram:** draw a rough sketch, then say "turn my sketch into a diagram". Jarvis looks at it and draws a
@@ -117,7 +128,7 @@ hand model (8 MB) once.
 - **Piano and Drums:** two octaves of keys (tap a finger down over one) or a five-piece kit (strike down at a drum)
 - **What's this?** point at something in front of the camera and ask; Jarvis sees where your finger points
 
-**Hand feel** (General page, under Hand tracking) fits it to you. **Fit my reach** (8 seconds: move your hand around
+**Hand feel** (Camera & hands page, under Hand tracking; the less used ones are under **More hand settings**) fits it to you. **Fit my reach** (8 seconds: move your hand around
 the edges of where it's comfortable) makes small moves cover the whole screen, and **Learn my pinch** (6 seconds)
 makes pinches catch every time. **Practice** is a one-minute tutorial, and **Gesture tester** shows live what the
 camera reads from each hand. Also: Pointer (follows your hand, or **Trackpad**: moves by how far you move, a fist
@@ -137,13 +148,13 @@ red, coral, orange, amber, yellow, lime, green, sky, blue, lilac, purple, pink a
 Hold up both open hands for a second to stop. It also stops after two minutes with no hand in view. The camera
 light stays on while it runs.
 
-To keep a drawing, say "save my drawing" or press **Save** on the General page, even just after it stops. It's saved
+To keep a drawing, say "save my drawing" or press **Save** on the Camera & hands page, even just after it stops. It's saved
 as a picture in your Pictures folder, under **Jarvis drawings**. **Open folder** opens that folder. Say "save my
 drawing to my notes" to put it in your second brain's **Drawings** folder instead.
 
 ### Watch while I work
 
-Turn on **Watch while I work** (General page, under Use the camera). The camera looks for your face twice a second,
+Turn on **Watch while I work** (**Camera & hands** page). The camera looks for your face twice a second,
 on your computer, and no picture is kept or sent.
 
 - **Away:** after a minute without you, Jarvis pauses what's playing and plays it again when you're back. You can
@@ -248,7 +259,7 @@ everything stays on your computer.
 
 ## Phone link
 
-Message Jarvis from your phone through your own Discord or Telegram bot. Turn on **Phone link** on the panel's General
+Message Jarvis from your phone through your own Discord or Telegram bot. Turn on **Phone link** on the panel's **Phone**
 page and pick the app.
 
 **Discord**
@@ -292,7 +303,7 @@ Jarvis can't control the phone itself. Discord and Telegram bots can only send a
 
 **Full control from your phone (off by default)**
 
-On the General page, under Phone link, click **Set PIN** and pick 4 to 8 digits. Full control turns on:
+On the panel's **Phone** page, click **Set PIN** and pick 4 to 8 digits. Full control turns on:
 
 - Agents from your phone can see your screen and use your apps, not only files, commands and the web
 - When one needs a yes, your phone gets the question. Reply `yes 1234` (your PIN) to allow it, or `no`. On Telegram

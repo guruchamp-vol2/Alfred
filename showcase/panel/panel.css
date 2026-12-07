@@ -427,3 +427,26 @@ html, body { height: 100%; background: transparent; }
 .conn-trust .field.select { flex: none; }
 .conn-trust select { flex: none; padding: 5px 26px 5px 8px; font-size: var(--t-small); line-height: 1.25; background-position: right 9px center; }
 .conn-trust select:disabled { color: var(--ink-3); cursor: default; }
+
+/* ---- friendlier: search, icons in the sidebar, quick action tiles, folds ---- */
+.search { display: block; padding: 0 10px 8px; }
+.search input { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--t-small); color: var(--ink); background: rgba(6, 22, 24, 0.7);
+  border: 1px solid var(--line-hi); padding: 6px 8px; outline: none; }
+.search input:focus { border-color: var(--acc, #78ffe2); box-shadow: 0 0 0 1px var(--acc, #78ffe2) inset; }
+.navi .ico { display: inline-block; width: 1.5em; font-size: 12px; line-height: 1; filter: saturate(0.85); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.tile { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 70px; padding: 10px 6px;
+  font: inherit; font-size: var(--t-small); color: var(--ink); background: rgba(6, 22, 24, 0.6); border: 1px solid var(--line-hi); cursor: pointer;
+  transition: background 120ms, border-color 120ms, transform 80ms; }
+.tile:hover, .tile:focus-visible { background: rgba(120, 255, 226, 0.12); border-color: var(--acc, #78ffe2); outline: none; }
+.tile:active { transform: translateY(1px); }
+.tile .tico { font-size: 22px; line-height: 1; }
+.tile .tlbl { text-align: center; }
+.fold { display: block; margin: 6px 0 2px; font-size: var(--t-small); }
+.group + .group { margin-top: var(--group); }
+.group { padding-bottom: 4px; }
+.group .group { padding-left: 10px; border-left: 1px solid var(--line-hi); }
+.sgroup { margin-bottom: var(--group); }
+.sgroup[hidden], .sgroup [hidden] { display: none !important; }
+.shead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px dashed var(--line-hi);
+  font-size: var(--t-small); text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.8; }

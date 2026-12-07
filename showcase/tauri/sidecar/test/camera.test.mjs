@@ -67,7 +67,7 @@ const JPEG = Buffer.alloc(600, 7).toString('base64');
   const off = createTools(base).tools.find((t) => t.name === 'look_through_camera');
   assert.ok(off, 'look_through_camera is a tool');
   assert.equal(await off.execute({ find: 'keys' }), CAMERA_OFF);
-  assert.match(CAMERA_OFF, /Use the camera" on the General page/);
+  assert.match(CAMERA_OFF, /Use the camera" on the Camera & hands page/);
   let on = false;
   const tool = createTools({ ...base, camera: { on: () => on, shot: async () => ({ mediaType: 'image/jpeg', data: JPEG, w: 640, h: 480 }) } }).tools.find((t) => t.name === 'look_through_camera');
   assert.equal(await tool.execute({}), CAMERA_OFF, 'off until they turn it on');

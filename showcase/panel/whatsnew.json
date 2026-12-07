@@ -4,6 +4,10 @@
       "version": "0.3.0",
       "date": "2026-12-06",
       "items": [
+        { "kind": "improved", "title": "Search settings", "text": "Type in the box at the top of the sidebar to find any setting." },
+        { "kind": "improved", "title": "Quick actions", "text": "Big buttons on Home: hand tracking, drums, piano, recap, screenshot and more." },
+        { "kind": "improved", "title": "Tidier panel", "text": "Camera & hands and Phone have their own pages; extra hand settings are folded away." },
+        { "kind": "improved", "title": "Tray menu", "text": "Right-click the icon for Quick actions and any settings page." },
         { "kind": "new", "title": "Smarter models", "text": "Quick chat on a fast model, hard work on your best one, picked by how hard it is." },
         { "kind": "new", "title": "Checks its own work", "text": "After a big task I check it worked, and agents check their result before finishing." },
         { "kind": "new", "title": "Plan first", "text": "Turn it on and I show my plan for bigger tasks and wait for your go." },

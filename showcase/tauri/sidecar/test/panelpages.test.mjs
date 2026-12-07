@@ -10,8 +10,12 @@ const html = read('../../../panel/index.html'), js = read('../../../panel/panel.
 const navPages = [...html.matchAll(/data-page="([a-z]+)"/g)].map((x) => x[1]);
 const panes = [...html.matchAll(/id="pane-([a-z]+)"/g)].map((x) => x[1]);
 const PANES = js.match(/const PANES = \{([^}]+)\}/)[1].split(',').map((x) => x.trim().split(':')[0].trim()).filter(Boolean);
-assert.deepEqual(navPages, panes, 'a pane per sidebar button, in order');
-assert.deepEqual(PANES, navPages, 'a render function per page, in order');
+// Search results have a pane and a render function but no sidebar button (the search box opens them).
+assert.deepEqual(navPages, panes.filter((p) => p !== 'search'), 'a pane per sidebar button, in order');
+assert.deepEqual(PANES.filter((p) => p !== 'search'), navPages, 'a render function per page, in order');
+assert.ok(panes.includes('search') && PANES.includes('search') && /id="search" type="search"/.test(html), 'the search box and its results page');
+assert.ok(navPages.includes('camera') && navPages.includes('phone'), 'Camera & hands and Phone have their own pages');
+assert.match(js, /function quickActions()/, 'quick actions on Home');
 assert.ok(navPages.includes('secondbrain') && /function secondBrainPage\(\)/.test(js), 'the Second brain page');
 assert.match(html, />Second brain</);
 

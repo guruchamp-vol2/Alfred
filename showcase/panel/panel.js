@@ -121,6 +121,14 @@
   const group = (title, desc, n, ...kids) => el('div', { className: 'group' },
     el('div', { className: 'ghead' }, title ? el('h2', {}, title, n != null ? el('span', { className: 'n', textContent: String(n) }) : null) : null, desc ? el('p', { textContent: desc }) : null),
     ...kids);
+  // A fold: settings most people never need, behind one click. Open or shut is kept while the panel is open.
+  const openFolds = new Set();
+  const fold = (key, title, ...kids) => {
+    const open = openFolds.has(key) || !!ui.q; // searching opens every fold
+    return [el('button', { className: 'link fold', type: 'button', 'data-k': `fold-${key}`, 'aria-expanded': String(open),
+      on: { click: () => { if (openFolds.has(key)) openFolds.delete(key); else openFolds.add(key); render(`fold-${key}`); } } }, `${open ? '▾' : '▸'} ${title}`),
+      ...(open ? kids.flat() : [])];
+  };
   // A page's tabs (Memory, Model, Appearance, Listening): one part of the page at a time. tabs: [id, label]; pick(id) switches.
   const tabRow = (label, panel, tabs, on, pick) => el('div', { className: 'tabs', role: 'tablist', 'aria-label': label }, tabs.map(([id, text]) => el('button', {
     className: 'tab', type: 'button', role: 'tab', id: `tab-${id}`, 'aria-selected': String(on === id), 'aria-controls': panel, tabIndex: on === id ? 0 : -1, 'data-k': `tab-${id}`,
@@ -374,9 +382,29 @@
           state.snap ?? mac ? btn('Ask about an area', () => act('snap', true), { k: 'snap' }) : null,
           state.busy ? btn('Stop', () => act('stop'), { k: 'stop' }) : btn('New chat', () => act('new'), { k: 'new', disabled: !state.canNew, aria: 'Start a new conversation' }),
           mac ? null : btn(`Show ${state.name}`, () => act('show', true), { k: 'show' }))),
+      quickActions(),
       state.recentActivity === false ? null : recentList(),
       usageGroup(),
     ].flat();
+  }
+  // One click for the things people do most: big tiles, each saying what it does.
+  function quickActions() {
+    const a = state.air, hands = !!state.camera && !!a?.enabled;
+    const tile = (icon, label, hint, k, run) => el('button', { className: 'tile', type: 'button', 'data-k': k, 'data-tip': hint, 'aria-label': `${label}: ${hint}`, on: { click: run } },
+      el('span', { className: 'tico', 'aria-hidden': 'true', textContent: icon }), el('span', { className: 'tlbl', textContent: label }));
+    const setUp = () => show('camera', true);
+    return el('div', { className: 'group' },
+      el('div', { className: 'ghead' }, el('h2', {}, 'Quick actions')),
+      el('div', { className: 'tiles' },
+        hands ? tile(a.on ? '⏹️' : '✋', a.on ? 'Stop hands' : 'Hand tracking', a.on ? 'Turn hand tracking off' : 'Draw, point and click with your hands', 'q-air', () => act('airstart'))
+          : tile('✋', 'Set up hands', 'Turn on the camera and hand tracking', 'q-airsetup', setUp),
+        hands ? tile('🥁', 'Air drums', 'Strike down at a drum to play', 'q-drums', () => act('airmode_drums')) : null,
+        hands ? tile('🎹', 'Air piano', 'Tap a finger down over a key', 'q-piano', () => act('airmode_piano')) : null,
+        hands ? tile('🧭', 'Practice', 'A one-minute hand tutorial', 'q-practice', () => act('airpractice')) : null,
+        tile('🌙', 'Recap my day', 'What you did today, what is open and due', 'q-recap', () => act('recapnow')),
+        tile('📸', 'Screenshot', 'Saved in Pictures › Jarvis screenshots', 'q-shot', () => act('quickshot')),
+        tile('🩺', 'Health check', 'Check that every part of Jarvis works', 'q-health', () => act('healthcheck')),
+        tile('📱', 'Phone', state.phone?.paired ? 'Your phone is linked' : 'Control Jarvis from your phone', 'q-phone', () => show('phone', true))));
   }
   // Tokens used over time: today's input, output and cache hits, the last week as bars, and the 7- and 30-day
   // totals. From usage.jsonl in the data folder, which only ever holds counts and timings.
@@ -1153,6 +1181,7 @@
         { tips: 'The pointer is at your fingertip, and a pinch selects right between thumb and finger.', knuckles: 'Steadier, but a little away from your fingertips.' }),
       picks('Pointer', [['absolute', 'Follows hand'], ['trackpad', 'Trackpad']], f.pointer, (x) => act(`airfeel_pointer_${x}`), 'airfeel_pointer',
         { absolute: 'The pointer is where your hand is.', trackpad: 'Moves by how far you move, like a laptop trackpad. A fist lifts your hand without moving it.' }),
+      ...fold('handmore', 'More hand settings (speed, smoothing, holds, which hand…)',
       picks('Speed', [['0.6', 'Slow'], ['1', 'Normal'], ['1.6', 'Fast'], ['2.2', 'Very fast']], String(f.speed), (x) => act(`airfeel_speed_${x}`), 'airfeel_speed',
         { '0.6': 'Big moves, very precise.', '1': 'Balanced.', '1.6': 'Small moves cross the screen.', '2.2': 'Tiny moves cross the screen.' }),
       picks('Smoothing', [['quick', 'Quick'], ['normal', 'Normal'], ['smooth', 'Extra smooth']], f.smooth, (x) => act(`airfeel_smooth_${x}`), 'airfeel_smooth',
@@ -1171,7 +1200,7 @@
       toggle('Wake with a palm', 'Hold up an open palm for a second to start hand tracking. Keeps the camera on (its light too), watching only for that.', !!f.wake, () => act('airfeeltoggle_wake'), 'airfeeltoggle_wake'),
       el('div', { className: 'setting' },
         el('span', {}, 'Start over', el('small', { className: 'wrap', textContent: 'Forget your reach and pinch and put every hand setting back.' })),
-        link('Reset', () => act('airfeelreset'), { k: 'airfeelreset', aria: 'Reset every hand feel setting' })),
+        link('Reset', () => act('airfeelreset'), { k: 'airfeelreset', aria: 'Reset every hand feel setting' }))),
     ];
   }
   const GESTURE_LABEL = { swipe_left: 'Swipe left', swipe_right: 'Swipe right', palm: 'Open palm', peace: 'Peace ✌', point_up: 'Point up ☝', rock: 'Rock 🤘', thumbs_up: 'Thumbs up', thumbs_down: 'Thumbs down' };
@@ -1261,6 +1290,63 @@
   }
 
   // What I may do, and when I start.
+  // Camera & hands: the camera, finding things, hand tracking and its feel, and watching while they work.
+  function cameraPage() {
+    return [
+      group('Camera', 'Only used when you ask, or for the features you turn on below.', null,
+        toggle('Use the camera', 'Needed for finding things, hand tracking and Watch while I work.', !!state.camera, () => {
+          if (!state.camera) navigator.mediaDevices?.getUserMedia?.({ video: true, audio: false }).then((s) => s.getTracks().forEach((t) => t.stop()), () => {});
+          act('camera');
+        }, 'camera'),
+        state.camera ? toggle('Remember where things are', 'When I find something, I keep a line of words about where. No pictures, 30 days.', !!state.cameraMemory, () => act('cameramemory'), 'cameramemory') : null,
+        !state.camera ? el('p', { className: 'sub', textContent: 'Turn on the camera to see hand tracking and Watch while I work.' }) : null),
+      state.camera && state.air ? group('Hand tracking', 'Draw, click, type and play music with your hands in the air.', null, airRows(state.air)) : null,
+      state.camera && state.watch ? group('Watch while I work', 'Breaks, posture, and stepping away.', null, watchRows(state.watch)) : null,
+    ];
+  }
+  function phonePage() {
+    return state.phone ? [group('Phone', 'Message me from Discord or Telegram when you are away from the computer.', null, phoneRows(state.phone))]
+      : [group('Phone', null, null, el('p', { className: 'sub', textContent: 'The phone link isn’t available here.' }))];
+  }
+  // Search: every settings page at once, with only the rows that match what was typed.
+  const SEARCHED = [['camera', 'Camera & hands'], ['phone', 'Phone'], ['general', 'General'], ['abilities', 'Abilities'], ['model', 'Model'], ['appearance', 'Appearance'], ['speaking', 'Speaking'], ['listening', 'Listening'], ['shortcuts', 'Shortcuts'], ['secondbrain', 'Second brain']];
+  function searchPage() {
+    const out = [];
+    for (const [id, name] of SEARCHED) {
+      const page = PAGES.get(id);
+      if (typeof page !== 'function') continue;
+      let kids = [];
+      try { kids = page().flat(Infinity).filter(Boolean); } catch { continue; }
+      out.push(el('div', { className: 'sgroup', 'data-page': id },
+        el('div', { className: 'shead' }, el('span', { textContent: name }), link('Open page', () => { ui.q = ''; $('search').value = ''; show(id, true); }, { k: `open-${id}` })),
+        ...kids));
+    }
+    return out;
+  }
+  // Hide what doesn't match: rows by their words; a section heading that matches keeps its whole section.
+  function filterSearch(pane) {
+    const q = (ui.q ?? '').toLowerCase().trim(), words = q.split(/\s+/).filter(Boolean);
+    const hit = (n) => { const t = `${n.textContent} ${n.getAttribute('aria-label') ?? ''}`.toLowerCase(); return words.every((w) => t.includes(w)); };
+    let any = false;
+    for (const s of pane.querySelectorAll('.sgroup')) {
+      let shown = 0;
+      for (const g of s.querySelectorAll(':scope > .group, :scope .group')) {
+        const head = g.querySelector(':scope > .ghead');
+        const whole = head && hit(head);
+        let rows = 0;
+        for (const r of g.querySelectorAll(':scope > .setting, :scope > .picks, :scope > .links, :scope > p.sub, :scope > small, :scope > .fold')) {
+          const ok = whole || hit(r);
+          r.hidden = !ok; if (ok) rows++;
+        }
+        g.hidden = !whole && rows === 0;
+        if (!g.hidden) shown++;
+      }
+      s.hidden = shown === 0;
+      if (shown) any = true;
+    }
+    pane.querySelector('.snone')?.remove();
+    if (!any) pane.append(el('p', { className: 'sub snone', textContent: `Nothing matches “${ui.q}”. Try another word, like camera, voice, phone or hands.` }));
+  }
   function generalPage() {
     return [
       group('General', 'What I may do, and when I start.', null,
@@ -1272,14 +1358,6 @@
         toggle('Allow file edits and commands', 'Change files and run commands', state.actions, () => act('actions'), 'actions'),
         // Turning it on asks for camera access here, in a window that can be clicked (the overlay can't show the
         // prompt); the picture itself is taken by the overlay, only when they ask me to find something.
-        toggle('Use the camera', 'Find things on your desk when you ask. Only then.', !!state.camera, () => {
-          if (!state.camera) navigator.mediaDevices?.getUserMedia?.({ video: true, audio: false }).then((s) => s.getTracks().forEach((t) => t.stop()), () => {});
-          act('camera');
-        }, 'camera'),
-        state.camera ? toggle('Remember where things are', 'When I find something, I keep a line of words about where. No pictures, 30 days.', !!state.cameraMemory, () => act('cameramemory'), 'cameramemory') : null,
-        state.camera && state.air ? airRows(state.air) : null,
-        state.camera && state.watch ? watchRows(state.watch) : null,
-        state.phone ? phoneRows(state.phone) : null,
         state.actions ? toggle('Skip Allow prompts', 'Go ahead without asking first. Blocked steps stay blocked.', state.skipAllow, () => act('skipallow'), 'skipallow') : null,
         state.recentActivity != null ? toggle('Recent activity', 'Keep a list of what you asked and what I did on Home, until I quit.', state.recentActivity, () => act('recentactivity'), 'recentactivity') : null,
         state.learnSkills != null ? toggle('Learn skills', 'After a long task that worked, I keep the how-to for next time.', state.learnSkills, () => act('learnskills'), 'learnskills') : null,
@@ -1456,7 +1534,7 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage };
+  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, camera: cameraPage, phone: phonePage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage, search: searchPage };
   // Pages by tab name, in a Map so no name can reach an object's built-in methods.
   const PAGES = new Map(Object.entries(PANES));
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
@@ -1477,7 +1555,7 @@
     const found = PAGES.get(tab);
     const page = typeof found === 'function' ? found : home;
     const draw = () => { pane.replaceChildren(...page().flat().filter(Boolean));
-    pane.classList.toggle('paged', !!pane.querySelector('.pagebox')); keepGone(); };
+    pane.classList.toggle('paged', !!pane.querySelector('.pagebox')); keepGone(); if (tab === 'search') filterSearch(pane); };
     draw();
     // Lists show as many rows as fit: drawn once to measure, again if a different number fits.
     if (fit()) draw();
@@ -1510,7 +1588,7 @@
   }
 
   // ---------------------------------------------------------------- sidebar and keys
-  const TABS = Object.keys(PANES);
+  const TABS = Object.keys(PANES).filter((t) => t !== 'search');
   const navi = (t) => $(`nav-${t}`);
   function show(name, focus = false) {
     // Pages that became Abilities tabs (and Memory's old Skills tab) open that tab.
@@ -1520,16 +1598,29 @@
     if (!changed && !focus) return;
     tab = name;
     disarm(); ui.key = null; ui.rec = null;
-    for (const t of TABS) {
-      if (t === name) navi(t).setAttribute('aria-current', 'page'); else navi(t).removeAttribute('aria-current');
+    for (const t of [...TABS, 'search']) {
+      const b = navi(t);
+      if (b) { if (t === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
       $(`pane-${t}`).hidden = t !== name;
     }
+    if (name !== 'search' && ui.q) { ui.q = ''; const s = $('search'); if (s) s.value = ''; }
     $('pane-' + name).closest('.body').scrollTop = 0;
     render(null, changed);
     const t = navi(name);
+    if (!t) return; // search: the box keeps focus
     if (changed) { t.classList.remove('ping'); void t.offsetWidth; t.classList.add('ping'); }
     if (focus) t.focus();
   }
+  // The search box: typing shows matching settings from every page; clearing it goes back.
+  let beforeSearch = 'home';
+  $('search')?.addEventListener('input', (e) => {
+    const q = e.target.value.trim();
+    if (q && tab !== 'search') beforeSearch = tab;
+    ui.q = q;
+    if (q) { if (tab === 'search') render(); else show('search'); }
+    else show(beforeSearch);
+  });
+  $('search')?.addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.target.value = ''; ui.q = ''; show(beforeSearch); } });
   document.querySelector('.side').addEventListener('animationend', (e) => e.target.classList.remove('ping'));
   for (const t of TABS) navi(t).addEventListener('click', () => show(t));
   // Up and down walk the sidebar (Home and End jump to its ends); Tab goes on into the page.
