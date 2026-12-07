@@ -30,9 +30,9 @@ export async function saveDrawing(png, { dir, home, now = new Date(), fs = fsp, 
   throw new Error('There are too many drawings with that name already.');
 }
 
-export const AIR_MODES = ['draw', 'mouse', '3d', 'gestures', 'keys', 'write', 'spell', 'piano', 'drums', 'fruit'];
+export const AIR_MODES = ['draw', 'mouse', '3d', 'gestures', 'windows', 'keys', 'write', 'spell', 'piano', 'drums', 'fruit'];
 // Modes that type or press keys in other apps: the shell does that on Windows only for now.
-export const TYPING_MODES = ['mouse', 'gestures', 'keys', 'write', 'spell'];
+export const TYPING_MODES = ['mouse', 'gestures', 'windows', 'keys', 'write', 'spell'];
 export const AIR_ACTIONS = ['start', 'stop', 'tidy', 'clear', 'undo', 'make3d', 'add', 'describe', 'look', 'save', 'style', 'label',
   'fill', 'totext', 'type', 'page', 'save_pdf', 'save3d', 'physics', 'copy', 'point_look', 'practice', 'calibrate', 'learn_pinch', 'tester', 'feel'];
 export const AIR_PENS = ['pen', 'highlighter', 'glow', 'rainbow', 'eraser', 'fill'];
@@ -52,7 +52,7 @@ export const gestureText = (map) => GESTURES.map((g) => `${GESTURE_WORDS[g]}: ${
 export const AIR_COLORS = ['teal', 'red', 'coral', 'orange', 'amber', 'yellow', 'lime', 'green', 'sky', 'blue', 'lilac', 'purple', 'pink', 'white'];
 export const AIR_WIDTHS = ['thin', 'normal', 'thick', 'extra thick'];
 export const AIR_SOLIDS = ['cube', 'pyramid', 'sphere', 'cylinder', 'cone', 'torus'];
-export const AIR_NAMES = { draw: 'air drawing', mouse: 'the air mouse', '3d': '3D in the air', gestures: 'gesture shortcuts', keys: 'the air keyboard', write: 'air writing', spell: 'fingerspelling', piano: 'the air piano', drums: 'the air drums', fruit: 'the fruit slicer' };
+export const AIR_NAMES = { draw: 'air drawing', mouse: 'the air mouse', '3d': '3D in the air', gestures: 'gesture shortcuts', windows: 'window control', keys: 'the air keyboard', write: 'air writing', spell: 'fingerspelling', piano: 'the air piano', drums: 'the air drums', fruit: 'the fruit slicer' };
 export const AIR_OFF = 'Hand tracking is off. Tell the user to turn on "Use the camera" and then "Hand tracking" on the Camera & hands page of the Jarvis panel; it stays off until they do.';
 export const AIR_MOUSE_ONLY_WINDOWS = 'The air mouse works on Windows only for now. Offer air drawing or 3D instead.';
 /** How to use each mode, for the model to pass on in a sentence or two. */
@@ -66,6 +66,7 @@ export const AIR_HELP = {
   spell: 'Fingerspelling: show a sign-language letter and hold it still to type it (A B C D F I L O U V W Y for now). Thumbs up types a space, thumbs down deletes.',
   piano: 'Two octaves of piano keys appear at the bottom: hold your hands over them and tap a finger down to play a note. Both hands play.',
   drums: 'A drum kit appears (hi-hat, snare, tom, crash, kick): strike down at a drum with your hand, like holding sticks. Harder is louder.',
+  windows: 'Moving windows by hand (the window in front): make a fist and swing it left or right to snap the window to that half; swipe an open hand sideways to send it to the other monitor, up to maximise it, down to minimise it; hold a peace sign and move your hand to switch apps (drop the sign to pick); hold a pointing finger for every window at once.',
   fruit: 'A game: fruit is tossed up from the bottom of the screen; swipe a fingertip fast through it to slice it. Three missed and the round is over, and never slice a bomb. Pinch to play again.',
 };
 

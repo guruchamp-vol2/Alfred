@@ -28,7 +28,7 @@
   };
   const VENDOR = new URL('jarvis/vendor/mediapipe/', document.baseURI).href;
   // The modes on the bar, and the ones that come and go (practice, the tester, calibrating, waiting for a palm).
-  const MODES = ['draw', 'mouse', '3d', 'gestures', 'keys', 'write', 'spell', 'piano', 'drums', 'fruit'];
+  const MODES = ['draw', 'mouse', '3d', 'gestures', 'windows', 'keys', 'write', 'spell', 'piano', 'drums', 'fruit'];
   const PASSING = ['practice', 'test', 'calibrate', 'pinchlearn', 'standby'];
   // Custom gestures: a held shape or a swipe → an action. The sidecar sends the user's own; these are the defaults.
   const GESTURE_DEFAULTS = { swipe_left: 'desktop_left', swipe_right: 'desktop_right', palm: 'stop_or_pause', peace: 'none', point_up: 'none', rock: 'none', thumbs_up: 'none', thumbs_down: 'none' };
@@ -54,6 +54,7 @@
     spell: 'show a letter (A B C D F I L O U V W Y) and hold it · 👍 space · 👎 delete',
     piano: 'hold your hands over the keys and tap a finger down to play',
     drums: 'strike down at a drum, like holding sticks',
+    windows: 'fist and swing: snap the window · open-hand swipe: other monitor · swipe up or down: maximise or minimise · ✌️: switch apps',
     fruit: 'swipe your finger fast through the fruit · miss three and it\'s over · never touch a bomb',
   };
   // The cheat sheet's lines, one gesture each, for the mode on screen.
@@ -67,6 +68,7 @@
     spell: ['hold a letter still', '👍 space · 👎 delete', 'A B C D F I L O U V W Y'],
     piano: ['hands over the keys', 'tap a finger down: a note', 'both hands play'],
     drums: ['strike down at a drum', 'harder: louder', 'both hands play'],
+    windows: ['✊ swing left/right: snap', '✋ swipe left/right: other screen', '✋ swipe up/down: max / min', '✌️ hold, move: switch apps', '☝️ hold: all windows'],
     fruit: ['☝️ swipe fast through fruit', '💣 never slice a bomb', '3 misses and it\'s over', '🤏 pinch to play again'],
     practice: ['follow the steps'], test: ['what the camera sees'], calibrate: ['reach around'], pinchlearn: ['open, then pinch'],
   };
@@ -76,8 +78,8 @@
   const PENS = [['pen', '✏️', 'Pen'], ['highlighter', '🖍', 'Highlighter'], ['glow', '✨', 'Glow'], ['rainbow', '🌈', 'Rainbow'], ['eraser', '🧽', 'Eraser'], ['fill', '🪣', 'Fill']];
   const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
   let style = { color: ACC, width: 3, pen: 'pen' };
-  const NAMES = { draw: 'Air drawing', mouse: 'Air mouse', '3d': '3D', gestures: 'Gesture shortcuts', keys: 'Air keyboard', write: 'Air writing', spell: 'Fingerspelling', piano: 'Air piano', drums: 'Air drums', fruit: 'Fruit slicer', practice: 'Practice', test: 'Gesture tester', calibrate: 'Fitting your reach', pinchlearn: 'Learning your pinch', standby: 'Waiting for a palm' };
-  const BAR = [['draw', '✏️ Draw'], ['mouse', '🖱 Mouse'], ['3d', '🧊 3D'], ['gestures', '👋 Gestures'], ['keys', '⌨️ Keys'], ['write', '✍️ Write'], ['spell', '🤟 Spell'], ['piano', '🎹 Piano'], ['drums', '🥁 Drums'], ['fruit', '🍉 Fruit']];
+  const NAMES = { draw: 'Air drawing', mouse: 'Air mouse', '3d': '3D', gestures: 'Gesture shortcuts', keys: 'Air keyboard', write: 'Air writing', spell: 'Fingerspelling', piano: 'Air piano', drums: 'Air drums', fruit: 'Fruit slicer', windows: 'Window control', practice: 'Practice', test: 'Gesture tester', calibrate: 'Fitting your reach', pinchlearn: 'Learning your pinch', standby: 'Waiting for a palm' };
+  const BAR = [['draw', '✏️ Draw'], ['mouse', '🖱 Mouse'], ['3d', '🧊 3D'], ['gestures', '👋 Gestures'], ['windows', '🪟 Windows'], ['keys', '⌨️ Keys'], ['write', '✍️ Write'], ['spell', '🤟 Spell'], ['piano', '🎹 Piano'], ['drums', '🥁 Drums'], ['fruit', '🍉 Fruit']];
   const DWELL_MS = 1200; // pointing at a mode on the bar this long picks it
   const CAMERA_ERRORS = { NotAllowedError: 'denied', SecurityError: 'denied', NotFoundError: 'none', OverconstrainedError: 'none', NotReadableError: 'busy', AbortError: 'busy' };
   const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
@@ -249,6 +251,7 @@
     cancelAnimationFrame(s.raf);
     try { if (s.vfc) s.video.cancelVideoFrameCallback?.(s.vfc); } catch {}
     if (s.mouse.down) mouse('up', s.mouse.last);
+    letGoAlt(s);
     for (const t of s.stream.getTracks()) t.stop();
     try { s.lm.close(); } catch {}
     pages[page] = shapes;
@@ -263,6 +266,7 @@
   }
   function setMode(mode, after = null) {
     if (!S || S.mode === mode) return;
+    letGoAlt(S);
     if (S.mouse.down) mouse('up', S.mouse.last);
     if (S.stroke) endStroke();
     const was = S.mode;
@@ -289,6 +293,8 @@
     if (s.video.readyState < 2 || s.video.currentTime === s.lastFrame) return;
     // Waiting for a palm needs only a few looks a second.
     if (s.mode === 'standby' && t - s.lastDetect < 200) return;
+    // Battery saver: about 15 looks a second (still smooth enough to point with).
+    if (R.saver && t - s.lastDetect < 64) return;
     s.lastFrame = s.video.currentTime; s.lastDetect = t;
     s.frames.push(t); while (s.frames.length && t - s.frames[0] > 1000) s.frames.shift();
     let res = null;
@@ -366,6 +372,7 @@
     else if (s.mode === 'piano') pianoStep(s, usable, t);
     else if (s.mode === 'drums') drumStep(s, usable, t);
     else if (s.mode === 'fruit') fruitStep(s, usable, t);
+    else if (s.mode === 'windows') windowStep(s, primary, t);
     else shapeStep(s, usable, t);
   }
   function lost(s, h) {
@@ -641,7 +648,7 @@
     for (const [id] of BAR) if (held(`bar:${id}`, over?.id === id && id !== s.mode, t, holdMs(s.mode === 'mouse' ? DWELL_MS * 1.5 : DWELL_MS))) { modeOk(id) ? setMode(id) : status(`${NAMES[id]} works on Windows only for now.`, 3); return true; }
     return !!over;
   }
-  const typingModes = ['mouse', 'gestures', 'keys', 'write', 'spell'];
+  const typingModes = ['mouse', 'gestures', 'windows', 'keys', 'write', 'spell'];
   const modeOk = (id) => !typingModes.includes(id) || /Windows/i.test(navigator.userAgent);
   // The pen bar down the right edge while drawing: point at a pen and hold a moment.
   function penBoxes() {
@@ -841,6 +848,38 @@
       const pad = G.padAt(pads, x, y);
       if (pad) { R.airMusic?.drum(pad.id, v); s.lit.set(pad.id, t); }
     }
+  }
+
+  // ---------------------------------------------------------------- window control
+  // The window in front, by hand: Windows' own shortcuts (the shell's air_key), so it works with every app.
+  const winX = G.dialWatch({ step: 170 }), winTab = G.dialWatch({ step: 90 });
+  function letGoAlt(s) { if (s?.alt) { s.alt = false; key('alt_up'); } }
+  function windowStep(s, list, t) {
+    const h = list[0];
+    if (!h) { winX.reset(); if (s.alt) { letGoAlt(s); status('Picked', 1); } return; }
+    // ✌️ held: the app switcher, Alt held down; moving the hand steps through the apps; dropping the sign picks one.
+    if (h.pose.peace) {
+      if (!s.alt) { if (held('alt', true, t, holdMs(400))) { s.alt = true; key('alt_down'); key('tab'); winTab.reset(); winTab.push(h.pt[0]); sound('tick'); status('Switching apps: move your hand, drop ✌️ to pick', 3); } return; }
+      const n = winTab.push(h.pt[0]);
+      for (let i = 0; i < Math.abs(n); i++) key(n < 0 ? 'tab' : 'shift_tab'); // the hand moving right on screen: n < 0 (screen x grows as dial y would shrink)
+      if (n) sound('tick');
+      return;
+    }
+    held('alt', false, t, 0);
+    if (s.alt) { letGoAlt(s); sound('pop'); status('Picked', 1); return; }
+    // ✊ swung sideways: snap to that half.
+    const x = winX.push(h.pose.fist ? h.pt[0] : null);
+    if (x) { key(x < 0 ? 'snap_right' : 'snap_left'); sound('grab'); status(x < 0 ? 'Snapped right ▶' : '◀ Snapped left', 1.5); winX.reset(); return; }
+    // ✋ swiped: sideways to the other monitor, up or down to maximise or minimise.
+    if (h.swiped) { key(h.swiped > 0 ? 'monitor_right' : 'monitor_left'); sound('whoosh'); status(h.swiped > 0 ? 'To the screen on the right ▶' : '◀ To the screen on the left', 1.5); return; }
+    h.ys = [...(h.ys ?? []).filter((p) => t - p[0] < 400), [t, G.palm(h.lm).y]];
+    if (h.pose.open && t - (h.vAt ?? 0) > 1000 && h.ys.length > 2) {
+      const dy = h.ys[h.ys.length - 1][1] - h.ys[0][1];
+      if (Math.abs(dy) > 0.22) { h.vAt = t; h.ys = []; key(dy < 0 ? 'maximize' : 'minimize'); sound('whoosh'); status(dy < 0 ? 'Maximised ⬆' : 'Minimised ⬇', 1.5); return; }
+    }
+    // ☝️ held: every window at once (Task View).
+    s.ringAt = h.pt;
+    if (held('taskview', h.pose.point, t, holdMs(1000))) { key('task_view'); sound('expand'); status('All windows', 1.5); }
   }
 
   // ---------------------------------------------------------------- fruit slicer

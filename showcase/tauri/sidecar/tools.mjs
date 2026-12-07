@@ -13,6 +13,7 @@ import { ASK, BLOCK, checkDrawAction, checkFetch, checkOpen, checkRead, checkWri
 import { CAMERA_OFF, CAMERA_PURPOSES, MEMORY_OFF, ago, cameraNote } from './camera.mjs';
 import { TRIGGER_KINDS } from './habits.mjs';
 import { GAMES, OUTFITS, OUTFIT_WORDS, RPS, RPS_FROM_HAND, playGame } from './fun.mjs';
+import { upgradesText } from './winget.mjs';
 import { AIR_ACTIONS, AIR_COLORS, AIR_MODES, AIR_OFF, AIR_PENS, AIR_SOLIDS, AIR_WIDTHS, GESTURES, GESTURE_ACTIONS, GESTURE_WORDS, gestureText } from './air.mjs';
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson, wholeLines } from './draw.mjs';
 import { plain } from './intro.mjs';
@@ -343,7 +344,7 @@ export function oneYesNoAtATime(ask) {
 
 // Shown when a step needs the real mouse or keyboard (the hands helper waits for the user to let go first).
 export const BORROW_NOTE = 'Hands off the mouse and keyboard for a second. I need them.';
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null, voices = null, calendar = null, mail = null, doctor = null, pet = null, look = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null, voices = null, calendar = null, mail = null, doctor = null, pet = null, look = null, study = null, apps = null, dictation = null, focusStats = null }) {
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -1239,6 +1240,47 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       },
     },
     {
+      name: 'dictation',
+      description: 'Dictation anywhere (Windows): while it is on, what they say with the talk keys is typed into the app in front instead of coming to you, with spoken punctuation ("comma", "full stop", "new line") turned into marks. action on, off. They say "stop dictation" to end it.',
+      parameters: z.object({ action: z.enum(['on', 'off']) }),
+      execute: async ({ action }) => (dictation ? dictation(action === 'on') : 'Dictation is not available here.'),
+    },
+    {
+      name: 'homework_mode',
+      description: 'Homework mode: while on, you teach schoolwork step by step instead of handing over answers (see the live state). action on, off.',
+      parameters: z.object({ action: z.enum(['on', 'off']) }),
+      execute: async ({ action }) => (study ? study.homework(action === 'on') : 'Homework mode is not available here.'),
+    },
+    {
+      name: 'flashcards',
+      description: 'Flashcards with spaced repetition: action make (deck, cards: question and answer pairs you write from what they are studying: their notes, a file, a photo, the screen; short and one fact each), list (decks and how many are due), quiz (deck: the next card due; ask its question, wait for their answer, then call answer), answer (deck, id, right: whether they got it; it comes back sooner when wrong), delete (deck).',
+      parameters: z.object({ action: z.enum(['make', 'list', 'quiz', 'answer', 'delete']), deck: z.string().max(40).optional(), cards: z.array(z.object({ q: z.string().max(300), a: z.string().max(500) })).max(60).optional(), id: z.number().int().optional(), right: z.boolean().optional() }),
+      execute: async (args) => (study ? study.cards(args) : 'Flashcards are not available here.'),
+    },
+    {
+      name: 'focus_stats',
+      description: 'How much they have focused: today, this week (with a small chart), and their streak of days in a row, from the focus blocks they finished.',
+      parameters: z.object({}),
+      execute: async () => (focusStats ? focusStats() : 'Focus stats are not available here.'),
+    },
+    {
+      name: 'app_updates',
+      description: 'Updating their Windows apps with winget: action list (which apps have a newer version), update (ids: the ids from the list, or all: true). Updating asks them first, then installs each one quietly.',
+      parameters: z.object({ action: z.enum(['list', 'update']), ids: z.array(z.string().max(120)).max(30).optional(), all: z.boolean().optional() }),
+      execute: async ({ action, ids = [], all }, ctx) => {
+        if (!apps) return 'App updates are not available here (Windows only, with winget).';
+        const list = await apps.list();
+        if (action === 'list') return upgradesText(list);
+        if (!allowActions()) throw new Error(actionsOff);
+        const pick = all ? list : list.filter((a) => ids.includes(a.id));
+        if (!pick.length) return list.length ? 'None of those are in the update list. Call list first and use its ids.' : 'Everything is up to date.';
+        if (!(await confirm(`Update ${pick.length} app${pick.length === 1 ? '' : 's'}: ${pick.map((a) => a.name).slice(0, 6).join(', ')}${pick.length > 6 ? '…' : ''}?`, ctx))) return `${userName} said no, so nothing was updated.`;
+        const done = [], failed = [];
+        for (const a of pick) { const r = await apps.upgrade(a.id); (r.ok ? done : failed).push(r.ok ? a.name : `${a.name} (${r.error})`); }
+        return `${done.length ? `Updated: ${done.join(', ')}.` : ''}${failed.length ? ` Didn't update: ${failed.join('; ')}.` : ''}`.trim();
+      },
+    },
+    {
       name: 'pet',
       description: 'Pet mode: you as a little pet whose food and fun run down while you run (moods: hungry, bored, happy). action: on, off, status (food and fun out of 100, and the mood), feed (food: what they give you; say thank you in character), play (after a game or a chat about fun things; you perk up). When pet mode is on and you are hungry or bored, you sometimes say so; feeding and playing fix it.',
       parameters: z.object({ action: z.enum(['on', 'off', 'status', 'feed', 'play']), food: z.string().max(40).optional() }),
@@ -1824,9 +1866,9 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     }] : []),
     ...(focus ? [{
       name: 'start_focus',
-      description: `Start a focus block when ${userName} wants to focus ("focus for 45 minutes", "help me stay on task"). While it runs you check the front window every 20 seconds and get a note when they stay on a distraction from their list, so you can nudge them back. minutes: 5 to 240 (25 by default). task: what they're working on, if said. A new block replaces a running one.`,
-      parameters: z.object({ minutes: z.number().optional(), task: z.string().max(120).optional() }),
-      execute: async ({ minutes, task }) => focus.start(minutes, task),
+      description: `Start a focus block when ${userName} wants to focus ("focus for 45 minutes", "help me stay on task"). pomodoro: true for the pomodoro way (25 minutes, then a 5-minute break, 15 after every fourth; you say when the break is over and they start the next round). While it runs you check the front window every 20 seconds and get a note when they stay on a distraction from their list, so you can nudge them back. minutes: 5 to 240 (25 by default). task: what they're working on, if said. A new block replaces a running one.`,
+      parameters: z.object({ minutes: z.number().optional(), task: z.string().max(120).optional(), pomodoro: z.boolean().optional() }),
+      execute: async ({ minutes, task, pomodoro }) => focus.start(pomodoro ? 25 : minutes, task, !!pomodoro),
     }, {
       name: 'stop_focus',
       description: 'End the running focus block early, when they say they\'re done or want to stop.',

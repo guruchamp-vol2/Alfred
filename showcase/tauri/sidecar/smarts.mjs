@@ -151,3 +151,8 @@ export function agentQuiet({ quietMs, stuckMs, nudged = false }) {
 export const NUDGE = 'You have gone quiet for a while. If something is in the way, try a different approach now (a different tool, a simpler step, or check what actually happened with a screenshot or by reading the file). If you truly can\'t do it, call finish with what you did and what is in the way in needs_you.';
 /** The one check an agent makes before its first finish: does the result do every part of the brief? */
 export const SELF_CHECK = 'Before you finish, check your work once: re-read the brief and confirm that what you made or did covers every part of it (open or read the files you made, or take a screenshot to see the result). If something is missing or wrong, fix it first. Then call finish again.';
+
+// ---------------------------------------------------------------- battery saver
+export const SAVER_MODES = ['off', 'auto', 'always'];
+/** Saving power now: always, or on battery (not plugged in) when auto. */
+export const saverOn = (mode, bat) => mode === 'always' || (mode === 'auto' && !!bat && !bat.charging);

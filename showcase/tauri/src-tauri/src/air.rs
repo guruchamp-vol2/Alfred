@@ -70,6 +70,18 @@ pub enum Key {
     Mute,
     ScrollUp,
     ScrollDown,
+    // Windows themselves (hand tracking's Windows mode): Win+arrows, Win+Shift+arrows, and Alt+Tab in parts.
+    SnapLeft,
+    SnapRight,
+    Maximize,
+    Minimize,
+    MonitorLeft,
+    MonitorRight,
+    AltDown,
+    AltUp,
+    Tab,
+    ShiftTab,
+    TaskView,
 }
 
 pub fn parse_key(k: &str) -> Result<Key, String> {
@@ -86,6 +98,17 @@ pub fn parse_key(k: &str) -> Result<Key, String> {
         "mute" => Key::Mute,
         "scroll_up" => Key::ScrollUp,
         "scroll_down" => Key::ScrollDown,
+        "snap_left" => Key::SnapLeft,
+        "snap_right" => Key::SnapRight,
+        "maximize" => Key::Maximize,
+        "minimize" => Key::Minimize,
+        "monitor_left" => Key::MonitorLeft,
+        "monitor_right" => Key::MonitorRight,
+        "alt_down" => Key::AltDown,
+        "alt_up" => Key::AltUp,
+        "tab" => Key::Tab,
+        "shift_tab" => Key::ShiftTab,
+        "task_view" => Key::TaskView,
         other => return Err(format!("unknown key {other:?}")),
     })
 }
@@ -209,12 +232,15 @@ mod win {
     }
 
     pub fn press(key: Key) -> Result<(), String> {
+        // Arrows, the Windows key and media keys are "extended" keys; Alt, Shift and Tab aren't (an extended Alt is
+        // the right one, AltGr on some layouts).
+        let flag = |k: u8| if matches!(k, 0x25..=0x28 | 0x5B | 0xAD..=0xB3) { EXTENDED } else { 0 };
         let tap = |keys: &[u8]| {
             for &k in keys {
-                unsafe { keybd_event(k, 0, EXTENDED, 0) };
+                unsafe { keybd_event(k, 0, flag(k), 0) };
             }
             for &k in keys.iter().rev() {
-                unsafe { keybd_event(k, 0, EXTENDED | KEYUP, 0) };
+                unsafe { keybd_event(k, 0, flag(k) | KEYUP, 0) };
             }
         };
         match key {
@@ -236,6 +262,18 @@ mod win {
             // One notch of the wheel (120), where the pointer is.
             Key::ScrollUp => unsafe { mouse_event(WHEEL, 0, 0, 120, 0) },
             Key::ScrollDown => unsafe { mouse_event(WHEEL, 0, 0, (-120i32) as u32, 0) },
+            Key::SnapLeft => tap(&[0x5B, 0x25]),
+            Key::SnapRight => tap(&[0x5B, 0x27]),
+            Key::Maximize => tap(&[0x5B, 0x26]),
+            Key::Minimize => tap(&[0x5B, 0x28]),
+            Key::MonitorLeft => tap(&[0x5B, 0x10, 0x25]),
+            Key::MonitorRight => tap(&[0x5B, 0x10, 0x27]),
+            // Alt held while Tab steps through the windows; let go to pick (the app switcher).
+            Key::AltDown => unsafe { keybd_event(0x12, 0, 0, 0) },
+            Key::AltUp => unsafe { keybd_event(0x12, 0, KEYUP, 0) },
+            Key::Tab => tap(&[0x09]),
+            Key::ShiftTab => tap(&[0x10, 0x09]),
+            Key::TaskView => tap(&[0x5B, 0x09]),
         }
         Ok(())
     }
@@ -293,6 +331,11 @@ mod tests {
         assert_eq!(parse_key("lock"), Ok(Key::Lock));
         assert_eq!(parse_key("volume_up"), Ok(Key::VolumeUp));
         assert_eq!(parse_key("scroll_down"), Ok(Key::ScrollDown));
+        assert_eq!(parse_key("snap_left"), Ok(Key::SnapLeft));
+        assert_eq!(parse_key("monitor_right"), Ok(Key::MonitorRight));
+        assert_eq!(parse_key("alt_down"), Ok(Key::AltDown));
+        assert_eq!(parse_key("task_view"), Ok(Key::TaskView));
+        assert!(parse_key("alt_f4").is_err(), "closing windows isn't a key here");
         for bad in ["", "a", "alt+f4", "enter", "PLAYPAUSE", "volume"] {
             assert!(parse_key(bad).is_err(), "{bad}");
         }

@@ -604,6 +604,29 @@
     for (let i = 0; i < l.length; i++) l[i] = Math.min(1, Math.max(0, (l[i] - lo) / Math.max(0.05, hi - lo)));
     return { w: N, h: N, l };
   }
+  // Find my PC (phone.mjs): a loud two-tone alarm (its own audio, so it rings even with sounds off) and a big
+  // message across the screen, until the phone says stop or a minute passes.
+  let ring = null;
+  function ringScreen(m) {
+    if (ring) { clearInterval(ring.timer); ring.box.remove(); ring.ac.close().catch(() => {}); ring = null; }
+    if (!m.on) return;
+    const ac = new AudioContext(), g = ac.createGain(); g.gain.value = 0.9; g.connect(ac.destination);
+    const beep = () => {
+      const t = ac.currentTime;
+      for (const [f, at] of [[1046, 0], [1568, 0.22], [1046, 0.44], [1568, 0.66]]) {
+        const o = ac.createOscillator(), e = ac.createGain(); o.type = 'square'; o.frequency.value = f;
+        e.gain.setValueAtTime(0.0001, t + at); e.gain.linearRampToValueAtTime(0.6, t + at + 0.01); e.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.2);
+        o.connect(e); e.connect(g); o.start(t + at); o.stop(t + at + 0.21);
+      }
+    };
+    ac.resume().catch(() => {}); beep();
+    const box = document.createElement('div');
+    box.setAttribute('role', 'alert');
+    Object.assign(box.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '18px', background: 'rgba(3, 20, 22, 0.82)', color: '#e6fffa', font: '700 42px system-ui, sans-serif', textAlign: 'center', zIndex: '2147483000', pointerEvents: 'none', padding: '40px' });
+    box.append(Object.assign(document.createElement('div'), { textContent: '📱 Found me!' }), Object.assign(document.createElement('div'), { textContent: m.text || 'Someone is looking for this computer from their phone.', style: 'font-size:24px;font-weight:500;max-width:900px' }), Object.assign(document.createElement('div'), { textContent: 'Send stop from your phone, or pick Stop Ringing in the Jarvis tray menu.', style: 'font-size:15px;font-weight:400;opacity:.75' }));
+    document.body.appendChild(box);
+    ring = { ac, box, timer: setInterval(beep, 1200) };
+  }
   async function phoneRemote(m) {
     const done = (extra) => send({ type: 'remote_done', id: m.id, ...extra });
     try {
@@ -699,6 +722,8 @@
     // Their own look (fun.mjs): a saved skin, or a picture to make one from (sent back to be kept).
     if (m.kind === 'skin') { for (const t of Jarvis.tiles ?? []) t.creature.setSkin?.(m.skin ?? null); return; }
     if (m.kind === 'skin_png') { skinFrom(m.data).then((sk) => { for (const t of Jarvis.tiles ?? []) t.creature.setSkin?.(sk); send({ type: 'skin_data', id: m.id, skin: sk && { w: sk.w, h: sk.h, l: Array.from(sk.l, (v) => Math.round(v * 100) / 100) } }); }, (e) => send({ type: 'skin_data', id: m.id, error: String(e?.message ?? e).slice(0, 120) })); return; }
+    if (m.kind === 'ring') { ringScreen(m); return; } // find my PC, from the phone
+    if (m.kind === 'saver') { Jarvis.saver = !!m.on; return; } // battery saver: lighter animation and camera checks
     if (m.kind === 'pet') { for (const t of Jarvis.tiles ?? []) t.creature.pet?.(m.mood); return; }
     if (m.kind === 'outfit') { for (const t of Jarvis.tiles ?? []) t.creature.setOutfit?.(m.outfit); return; } // avatar_outfit
     if (m.kind === 'ambient') { Jarvis.ambient?.handle(m); return; } // the idle clock (ambient.js)

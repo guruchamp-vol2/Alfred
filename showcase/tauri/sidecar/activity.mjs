@@ -23,6 +23,11 @@ export function describe(name, args = {}) {
       return t ? [`Looking for ${t}`, `Looked for ${t}`] : ['Looking through the camera', 'Looked through the camera'];
     }
     case 'camera_memory': { const t = String(args.thing ?? 'it').slice(0, 40); return args.seen_where ? [`Noting where ${t} is`, `Noted where ${t} is`] : [`Remembering where ${t} was`, `Remembered where ${t} was`]; }
+    case 'dictation': return ['Switching dictation', 'Switched dictation'];
+    case 'homework_mode': return ['Switching homework mode', 'Switched homework mode'];
+    case 'flashcards': return String(args.action) === 'make' ? ['Making flashcards', 'Made flashcards'] : ['Getting a flashcard', 'Got a flashcard'];
+    case 'focus_stats': return ['Adding up your focus', 'Added up your focus'];
+    case 'app_updates': return String(args.action) === 'update' ? ['Updating your apps', 'Updated your apps'] : ['Checking for app updates', 'Checked for app updates'];
     case 'pet': return String(args.action) === 'feed' ? ['Having a snack', 'Had a snack'] : ['Checking on the pet', 'Checked on the pet'];
     case 'avatar_look': return ['Changing my look', 'Changed my look'];
     case 'calendar': return ['Checking your calendar', 'Checked your calendar'];

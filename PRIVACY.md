@@ -116,7 +116,8 @@ Each provider's own privacy policy applies to what is sent to it.
   waits for you at the computer. Remove the bot in the panel to delete the token. Files you send from the phone are
   saved in `Downloads/Jarvis inbox` and never opened or run. Files go from the computer to the phone only when you
   ask (`send <file>`, "send it to my phone", or with an agent's answer), only to the paired chat, and never files
-  with keys or passwords. `screenshot`, `live` (a picture every few seconds, for up to three minutes) and `tap` (a picture
+  with keys or passwords. `files <words>` sends the names, sizes and folders of matching files (from your usual folders, never secret or
+  system ones) to the chat, and a file only when you pick it. `screenshot`, `live` (a picture every few seconds, for up to three minutes) and `tap` (a picture
   with a grid) send pictures of your screen to the chat, through Discord's or Telegram's servers. Voice messages are written out on your computer by the speech model; the sound file stays in
   `Downloads/Jarvis inbox`. `clip` sends your clipboard's text to the chat only when you ask.
 - **Full control from the phone (off by default, needs a PIN):** agents from your phone may then see the screen and use
@@ -140,6 +141,8 @@ and stays on your computer:
 | `Data/projects.json`     | project memory: each project's name, the words that show its window is open, and the notes you or Jarvis keep |
 | `Data/triggers.json`     | reminders waiting for a moment ("when I open Chrome"), until they go off           |
 | `Data/wordfixes.json`    | words the speech model mishears and what you meant                                 |
+| `Data/flashcards.json`   | your flashcard decks and how well you know each card |
+| `Data/focus-stats.json`  | minutes focused per day (from focus blocks), kept 120 days |
 | `Data/pet.json`          | pet mode: food and fun levels and how often it was fed and played with |
 | `Data/skin.json`         | your own look: 48×48 brightness numbers made from the picture you picked (the picture itself isn't kept) |
 | `Data/voices.json`       | voice prints of the voices you taught Jarvis: 38 numbers per sample about how the voice sounds, never the sound itself |

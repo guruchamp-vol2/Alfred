@@ -5,7 +5,7 @@
 // keys: the hotkeys (null when the system can't register them); mac: show the ⌘, and ⌘Q key equivalents.
 // air: hand tracking's state ({ enabled, on }) for the Quick submenu; pages: the panel's pages for Settings.
 export const SETTINGS_PAGES = [['camera', 'Camera & Hands'], ['phone', 'Phone'], ['model', 'Model'], ['speaking', 'Speaking'], ['listening', 'Listening'], ['appearance', 'Appearance'], ['abilities', 'Abilities & Routines'], ['memory', 'Memory'], ['general', 'General']];
-export function menuItems({ look, busy = false, loggingIn = null, model = null, snap = false, keys = null, update = {}, diagnosing = false, mac = false, air = null }) {
+export function menuItems({ look, busy = false, loggingIn = null, model = null, snap = false, keys = null, update = {}, diagnosing = false, mac = false, air = null, dictating = null, ringing = false }) {
   const status = busy ? `${look} is working…` : loggingIn ? `Signing in to ${loggingIn}…` : model ? `${look} is ready · ${model}` : 'Not signed in';
   const v = update.available;
   const updateLabel = update.page ? `Get Jarvis ${v}…` : update.installing ? `Updating to ${v}…` : `Update to ${v} and Restart`;
@@ -16,6 +16,7 @@ export function menuItems({ look, busy = false, loggingIn = null, model = null, 
     ...(snap ? [{ id: 'snap', label: 'Ask About an Area…', ...(keys ? { accel: keys.snap } : {}) }] : []),
     { id: 'show', label: `Show ${look}`, ...(keys ? { accel: keys.summon } : {}) },
     ...(busy ? [{ id: 'stop', label: 'Stop' }] : []),
+    ...(ringing ? [{ id: 'ringstop', label: 'Stop Ringing (Found It)' }] : []),
     { sep: true },
     // The common things, one click away (each also on the panel's Home page as a tile).
     { id: 'quick', label: 'Quick', items: [
@@ -28,6 +29,7 @@ export function menuItems({ look, busy = false, loggingIn = null, model = null, 
         { id: 'airpractice', label: 'Hand Practice' },
         { sep: true },
       ] : [{ id: 'page_camera', label: 'Set Up Hand Tracking…' }, { sep: true }]),
+      ...(dictating != null ? [{ id: 'dictate', label: dictating ? 'Stop Dictation' : 'Start Dictation' }] : []),
       { id: 'recapnow', label: 'Recap My Day' },
       { id: 'quickshot', label: 'Take a Screenshot' },
       { id: 'healthcheck', label: 'Health Check' },

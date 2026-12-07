@@ -224,6 +224,24 @@ On the panel's **Abilities** page, under **Routines › Smarter**:
 - **Routine ideas** (needs Screen time): now and then, an idea from your habits, like opening your morning apps
   when you say "start my day"
 
+## Study, focus and typing
+
+- **Dictation anywhere** (Windows; a tile on Home and **Quick › Start Dictation** in the tray): while it's on,
+  whatever you say with the talk keys is typed into the app in front. Say "comma", "full stop", "question mark" or
+  "new line" for punctuation, and "stop dictation" to end it
+- **Homework mode** (Routines › Study and focus): Jarvis teaches step by step instead of handing over answers, from a
+  question, your screen or a photo of a worksheet
+- **Flashcards:** "make flashcards from my biology notes", then "quiz me on biology". Cards you know come back less
+  often, ones you miss come back tomorrow
+- **Pomodoro and focus stats:** "pomodoro on my essay" gives 25 minutes of focus, a 5-minute break (15 after every
+  fourth) and a nudge when the break's over. "How much did I focus this week?" shows your total, a small chart and
+  your streak
+- **Update my apps** (Windows): Jarvis checks which apps have updates with winget and installs them after you say yes
+- **Window control by hand** (hand tracking › Windows): swing a fist to snap the window left or right, swipe an open
+  hand sideways for the other monitor or up and down to maximise or minimise, hold ✌️ and move to switch apps, and
+  hold ☝️ for every window at once
+- **Battery saver** (General): lighter animation and slower camera checks while unplugged (or always)
+
 ## Calendar, email and a slow computer
 
 On **Abilities › Routines › Calendar and email**:
@@ -323,6 +341,8 @@ risky waits for your yes at the computer. Send `status` to see what's running an
 - At the computer, say "send the report to my phone"
 - `screenshot` sends your screen, `lock` locks the computer, and `pause`, `play`, `next` and `previous` control your
   music
+- `files essay last week` finds files by name in your usual folders; `send 2` sends one. `find my pc` makes the
+  computer ring loudly with a message on screen until you send `stop`
 - `live` (or `live 120`) shows your screen updating every few seconds for a minute, in one message; `stop live`
   ends it
 - With Full control: `tap` sends your screen with a grid (A1 to H6); reply `C4` to click there (`double C4`, `right C4`),

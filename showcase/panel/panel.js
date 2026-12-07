@@ -402,6 +402,8 @@
         hands ? tile('🎹', 'Air piano', 'Tap a finger down over a key', 'q-piano', () => act('airmode_piano')) : null,
         hands ? tile('🍉', 'Fruit slicer', 'Swipe through fruit with your finger', 'q-fruit', () => act('airmode_fruit')) : null,
         hands ? tile('🧭', 'Practice', 'A one-minute hand tutorial', 'q-practice', () => act('airpractice')) : null,
+        state.study?.dictateOk ? tile(state.study.dictating ? '⏹️' : '🎙️', state.study.dictating ? 'Stop dictating' : 'Dictate', 'Type into any app by talking (hold your talk keys)', 'q-dictate', () => act('dictate')) : null,
+        state.study?.ringing ? tile('🔕', 'Stop ringing', 'Your phone made the computer ring', 'q-ring', () => act('ringstop')) : null,
         tile('🌙', 'Recap my day', 'What you did today, what is open and due', 'q-recap', () => act('recapnow')),
         tile('📸', 'Screenshot', 'Saved in Pictures › Jarvis screenshots', 'q-shot', () => act('quickshot')),
         tile('🩺', 'Health check', 'Check that every part of Jarvis works', 'q-health', () => act('healthcheck')),
@@ -1099,6 +1101,14 @@
           el('span', {}, 'Briefing weather', el('small', { textContent: state.desk.briefCity ? `Weather for ${state.desk.briefCity}` : 'Type your city to hear the weather in the briefing.' })),
           link(ui.key === 'briefcity' ? 'Cancel' : state.desk.briefCity ? 'Change' : 'Set city', () => toggleKey('briefcity'), { k: 'addkey:briefcity', aria: 'Set the briefing city' })) : null,
         state.desk && state.brief?.on ? cityForm() : null),
+      state.study ? group('Study and focus', 'Learning, flashcards and staying on task.', null,
+        toggle('Homework mode', 'I teach step by step instead of giving answers away. Ask me to make flashcards from your notes, then “quiz me”.', state.study.homework, () => act('homework'), 'homework'),
+        el('div', { className: 'setting' },
+          el('span', {}, 'Focus stats', el('small', { className: 'wrap', textContent: 'Ask “how much did I focus this week?”, or start a pomodoro: “pomodoro on my essay”.' })),
+          link('Show', () => act('focusstats'), { k: 'focusstats' })),
+        state.study.appsOk ? el('div', { className: 'setting' },
+          el('span', {}, 'Update my apps', el('small', { className: 'wrap', textContent: 'I check which of your apps have updates (winget) and install them after you say yes.' })),
+          link('Check', () => act('appupdates'), { k: 'appupdates' })) : null) : null,
       state.inbox ? group('Calendar and email', 'Read your calendar and mail. I never send email: replies wait in your Drafts.', null,
         el('div', { className: 'setting' },
           el('span', {}, 'Calendar', el('small', { className: 'wrap', textContent: state.inbox.calendar ? 'Linked. Ask “what’s on today?” or “when is my next meeting?”' : 'Paste your calendar’s private iCal link. Google Calendar: Settings › your calendar › “Secret address in iCal format”. Outlook: Settings › Calendar › Shared calendars › Publish (ICS).' })),
@@ -1220,7 +1230,7 @@
     telegram: 'In Telegram, message @BotFather, send /newbot, then paste the token it gives you.',
   };
   // Hand tracking (sidecar air.mjs): the setting, Start/Stop, and which mode. The air mouse is Windows only for now.
-  const AIR_NAME = { draw: 'air drawing', mouse: 'air mouse', '3d': '3D', gestures: 'gesture shortcuts', keys: 'air keyboard', write: 'air writing', spell: 'fingerspelling', piano: 'air piano', drums: 'air drums', practice: 'practice', test: 'gesture tester', calibrate: 'fitting your reach', pinchlearn: 'learning your pinch' };
+  const AIR_NAME = { draw: 'air drawing', mouse: 'air mouse', '3d': '3D', gestures: 'gesture shortcuts', windows: 'window control', keys: 'air keyboard', write: 'air writing', spell: 'fingerspelling', piano: 'air piano', drums: 'air drums', practice: 'practice', test: 'gesture tester', calibrate: 'fitting your reach', pinchlearn: 'learning your pinch' };
   // How hand tracking feels (sidecar air.mjs airFeel): fitted to them, with a way to practise and to see what it sees.
   function airFeelRows(a) {
     const f = a.feel ?? {};
@@ -1262,7 +1272,7 @@
   }
   const GESTURE_LABEL = { swipe_left: 'Swipe left', swipe_right: 'Swipe right', palm: 'Open palm', peace: 'Peace ✌', point_up: 'Point up ☝', rock: 'Rock 🤘', thumbs_up: 'Thumbs up', thumbs_down: 'Thumbs down' };
   function airRows(a) {
-    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D'], ...(a.mouseOk ? [['gestures', 'Gestures'], ['keys', 'Keys'], ['write', 'Write'], ['spell', 'Spell']] : []), ['piano', 'Piano'], ['drums', 'Drums'], ['fruit', 'Fruit']];
+    const modes = [['draw', 'Draw'], ...(a.mouseOk ? [['mouse', 'Mouse']] : []), ['3d', '3D'], ...(a.mouseOk ? [['gestures', 'Gestures'], ['windows', 'Windows'], ['keys', 'Keys'], ['write', 'Write'], ['spell', 'Spell']] : []), ['piano', 'Piano'], ['drums', 'Drums'], ['fruit', 'Fruit']];
     const g = a.gestures ?? {}, set = Object.entries(g).filter(([, v]) => v && v !== 'none');
     return [
       toggle('Hand tracking', 'Draw, move shapes and build 3D shapes with your hands in the air. Seen on this computer only.', !!a.enabled, () => act('airhands'), 'airhands'),
@@ -1275,7 +1285,7 @@
         [link('Save', () => act('airsave'), { k: 'airsave', aria: 'Save the drawing as a picture' }),
           link('Open folder', () => act('airdrawings'), { k: 'airdrawings', aria: 'Open the Jarvis drawings folder' })]) : null,
       a.enabled ? picks('Hands mode', modes, a.on ? a.mode : null, (x) => act(`airmode_${x}`), 'airmode',
-        { draw: 'Pinch to draw, fist to move, swipe for pages, pens on the right.', mouse: 'Your hand moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.', gestures: 'Palm stops me, swipe switches desktops, pinch and move for volume, fist and move to scroll.', keys: 'Tap keys, or glide across letters for a whole word.', write: 'Write words in the air and they are typed.', spell: 'Sign-language letters, typed.', piano: 'Tap a finger down over a key.', drums: 'Strike down at a drum.', fruit: 'A game: slice the fruit, miss the bombs.' }) : null,
+        { draw: 'Pinch to draw, fist to move, swipe for pages, pens on the right.', mouse: 'Your hand moves the pointer. Pinch to click.', '3d': 'Draw a square, triangle or circle to build it.', gestures: 'Palm stops me, swipe switches desktops, pinch and move for volume, fist and move to scroll.', keys: 'Tap keys, or glide across letters for a whole word.', write: 'Write words in the air and they are typed.', spell: 'Sign-language letters, typed.', piano: 'Tap a finger down over a key.', drums: 'Strike down at a drum.', fruit: 'A game: slice the fruit, miss the bombs.', windows: 'Snap, maximise and move windows, and switch apps, by hand.' }) : null,
       a.enabled ? el('div', { className: 'setting' },
         el('span', {}, 'Whiteboards and 3D', el('small', { className: 'wrap', textContent: 'Say "save my pages as a PDF" or "save my 3D shapes" (Documents › Jarvis whiteboards, Jarvis 3D).' })),
         link('Open folder', () => act('airwhiteboards'), { k: 'airwhiteboards', aria: 'Open the Jarvis whiteboards folder' })) : null,
@@ -1408,7 +1418,10 @@
     return [
       group('General', 'What I may do, and when I start.', null,
         toggle('Sound effects', null, state.sound, () => act('sound'), 'sound'),
-        state.notch != null ? group('Where I appear', 'Beside your cursor, or from the top of the screen.', null,
+        state.study ? picks('Battery saver', [['off', 'Off'], ['auto', 'When unplugged'], ['always', 'Always']], state.study.saver, (x) => act(`saver_${x}`), 'saver',
+        { off: 'Full animation and camera checks.', auto: 'Lighter animation and slower camera checks while on battery.', always: 'Always lighter, to save power.' }) : null,
+      state.study?.saverOn ? el('small', { className: 'wrap', textContent: 'Battery saver is on now.' }) : null,
+      state.notch != null ? group('Where I appear', 'Beside your cursor, or from the top of the screen.', null,
           picks('Where I appear', [['off', 'Beside the cursor'], ['drop', 'Capsule'], ...(state.notchReal ? [['spread', 'Notch']] : [])], state.notch, (x) => act(`notch_${x}`), 'notch',
             { off: 'Everything beside your cursor, as usual.', spread: 'Everything in the notch, widening sideways.', drop: state.notchReal ? 'Everything in a capsule that drops from the notch.' : 'Everything in a capsule at the top of the screen.' })) : null,
         state.gameMode != null ? toggle('Game mode', 'In a fullscreen game, I move to a panel at the edge of the screen.', state.gameMode, () => act('gamemode'), 'gamemode') : null,

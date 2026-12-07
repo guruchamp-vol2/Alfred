@@ -52,10 +52,15 @@ import { createCamera, createSightings } from './camera.mjs';
 import { FEEL_SWITCHES, GESTURES, GESTURE_ACTIONS, GESTURE_DEFAULTS, TYPING_MODES, airFeel, createAir, feelPatch, gestureMap, saveDrawing } from './air.mjs';
 import { saveModel } from './air3d.mjs';
 import { createVoices, langOf } from './voiceprint.mjs';
+import { dictationChunk, stopsDictation } from './dictate.mjs';
+import { createDecks, homeworkLine } from './study.mjs';
+import { breakAfter, chart, createFocusStats } from './focusstats.mjs';
+import { LIST_ARGS, parseUpgrades, upgradeArgs } from './winget.mjs';
+import { findFiles, hitsText } from './findfiles.mjs';
 import { calendarText, cleanCalendarLink, createCalendar, dueSoon, meetingLink } from './calendar.mjs';
 import { createMail, imapHost, mailText } from './mail.mjs';
 import { diagnose, doctorText, gather } from './doctor.mjs';
-import { RECAP_TIMES, createProjects, dayOf, difficulty, memoryDue, projectLine, recapData, recapDue, routineIdea, wantsScreen } from './smarts.mjs';
+import { SAVER_MODES, saverOn, RECAP_TIMES, createProjects, dayOf, difficulty, memoryDue, projectLine, recapData, recapDue, routineIdea, wantsScreen } from './smarts.mjs';
 import { savePages, saveScan } from './scan.mjs';
 import { OUTFITS, createDrawingGame, createQuiz, createPet, factOfDay, latestBackup, readBackup, saveBackup } from './fun.mjs';
 import { WHISPER_MODES, cleanLanguage, createMeeting, createWordFixes, speakVolume, translateLine, whisperLine, whisperNow } from './voicekit.mjs';
@@ -92,7 +97,7 @@ import { createMcp, createMcpTools } from './mcp.mjs';
 import { createLiveBrain } from './livebrain.mjs';
 import { guardTools } from './loopguard.mjs';
 import { deleteSkill, listSkills, readSkill, saveSkill, setExtraSkillsDir, skillIndex } from './skills.mjs';
-import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, documentsDir, downloadsDir, picturesDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
+import { accountNames, brainLayout, brainName, checkForm, checkSecondBrain, createBrain, desktopBrainDir, desktopDir, documentsDir, downloadsDir, picturesDir, KEYS as BRAIN_KEYS, layoutFound, makeDesktopBrain, migrateBrain, resolveBrain, secondBrainBlock } from './secondbrain.mjs';
 import { getJob, jobBrief, jobsText, listJobs, markRun, nextJobDue, removeJob, takeDueJobs, updateJob } from './jobs.mjs';
 import { lookLine, lookSeen } from './looknote.mjs';
 import { leanTools } from './lean.mjs';
@@ -803,7 +808,9 @@ const watchOn = () => !!config.camera && !!config.watch;
 function micBoosts() { return [0, 6, 12, 18]; }
 function micBoost() { return micBoosts().includes(config.micBoost) ? config.micBoost : 0; }
 const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn } = createTools({
-  focus: HANDS_OK ? { start: (m, t) => startFocus(m, t), stop: () => stopFocus() } : null,
+  focus: HANDS_OK ? { start: (m, t, pomo) => startFocus(m, t, pomo), stop: () => stopFocus() } : null,
+  study: { homework: (on) => studyKit.homework(on), cards: (a) => studyKit.cards(a) }, apps: process.platform === 'win32' ? { list: () => appsKit.list(), upgrade: (id) => appsKit.upgrade(id) } : null,
+  dictation: (on) => setDictation(on), focusStats: () => focusStatsText(),
   firedReminders: () => firedReminders,
   allowActions: () => config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, ask, openUrl, userName,
   ui: (m) => { if (!liveCall.holdDraw(m)) ui(m); },
@@ -944,6 +951,8 @@ const phone = createPhone({
     power: (v) => power(v),
     alerts,
     transcribe: (p) => transcribeFile(p),
+    ring: (on, text) => ringPc(on, text), ringing: () => !!ringing,
+    findFiles: async (q) => { const r = await findFiles(q, { roots: FIND_ROOTS(), home: HOME }); logLine('phone_files_search', { hits: r.hits.length }); return { hits: r.hits, text: hitsText(r.hits, HOME) }; },
     // Full control's clicks, keys and typing (phone.mjs remote), done by the overlay page.
     tap: async (fx, fy, how) => { const r = await remoteAsk({ action: 'tap', fx, fy, how }); if (!r?.ok) throw new Error(r?.error || 'the click did not go through'); },
     key: async (k) => { const r = await remoteAsk({ action: 'key', key: k }); if (!r?.ok) throw new Error(r?.error || 'the key did not go through'); },
@@ -1004,6 +1013,59 @@ const projects = createProjects({ file: path.join(DATA_DIR, 'projects.json') });
 let projectNow = null, projectAuto = false;
 let memTurns = 0, lastMemAt = Date.now(), lastTurnAt = 0;
 let askedToday = { day: '', list: [] };
+// ---------- study, focus, dictation, app updates, finding the PC and its files, battery saver ----------
+const decks = createDecks({ file: path.join(DATA_DIR, 'flashcards.json') });
+const focusStats = createFocusStats({ file: path.join(DATA_DIR, 'focus-stats.json') });
+let dictating = false, pomodoro = null, breakTimer = null, ringing = null, saverNow = false;
+const studyKit = {
+  homework(on) { config.homework = !!on; saveConfig(); menu(); return on ? 'Homework mode on: I teach step by step instead of giving answers away.' : 'Homework mode off.'; },
+  async cards({ action, deck, cards, id, right }) {
+    if (action === 'list') { const l = await decks.list(); return l.length ? l.map((d) => `${d.name}: ${d.cards} cards, ${d.due} due now`).join('\n') : 'No flashcards yet. Make some from what they are studying (action make).'; }
+    if (action === 'make') { if (!cards?.length) return 'Give the cards: question and answer pairs.'; const r = await decks.add(deck, cards); panel(); return `Added ${r.added} card${r.added === 1 ? '' : 's'} to ${r.deck} (${r.total} in all). Offer to quiz them now.`; }
+    if (action === 'quiz') { const c = await decks.next(deck); if (!c) return `No deck called ${deck}.`; if (c.none) return `Nothing due in ${c.deck} right now: well done! The next card comes back ${new Date(c.soonest).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.`; return `Card #${c.id} from ${c.deck} (${c.left} due). Ask only the question, then wait for their answer and call answer with right true or false.\nQuestion: ${c.q}\nAnswer (keep it to yourself until they've had a go): ${c.a}`; }
+    if (action === 'answer') { const c = await decks.answer(deck, id, right); return right ? `Marked right: back in ${[0, 1, 2, 4, 8, 16, 32][c.box]} days. Next card? (quiz)` : 'Marked wrong: it comes back tomorrow. Explain it briefly, then the next card (quiz).'; }
+    if (action === 'delete') { const ok = await decks.remove(deck); panel(); return ok ? `Deleted ${deck}.` : `No deck called ${deck}.`; }
+    return 'Unknown action.';
+  },
+};
+function setDictation(on) {
+  if (on && process.platform !== 'win32') return 'Dictation works on Windows only for now.';
+  dictating = !!on; menu();
+  logLine('dictation', { on: dictating });
+  return on ? 'Dictation on: what they say with the talk keys is typed into the app in front. They say "stop dictation" to end it.' : 'Dictation off: talking comes to me again.';
+}
+async function focusStatsText() {
+  const s = await focusStats.summary();
+  return `Today: ${s.today} min (${s.blocksToday} block${s.blocksToday === 1 ? '' : 's'}). This week: ${s.week} min. Streak: ${s.streak} day${s.streak === 1 ? '' : 's'} in a row.\n${chart(s.days)}`;
+}
+const appsKit = process.platform === 'win32' ? {
+  // winget exits non-zero when some apps have updates, so the list is read from its output either way.
+  async list() { const r = await runProgram('winget', LIST_ARGS, { timeout: 90_000 }); return parseUpgrades(r.out ?? ''); },
+  async upgrade(id) {
+    const r = await runProgram('winget', upgradeArgs(id), { timeout: 15 * 60_000 });
+    const ok = r.ok || /Successfully installed/i.test(r.out ?? '');
+    logLine('app_update', { ok });
+    return ok ? { ok: true } : { ok: false, error: String(r.error || r.out || 'it failed').split('\n').filter(Boolean).pop()?.slice(0, 120) ?? 'it failed' };
+  },
+} : null;
+// Find my PC: loud, and a message on the screen, for a minute or until stopped.
+async function ringPc(on, text = '') {
+  clearTimeout(ringing); ringing = null;
+  if (on) {
+    for (let i = 0; i < 12; i++) press('volume_up').catch(() => {});
+    ui({ kind: 'ring', on: true, text: String(text).slice(0, 200) });
+    ringing = setTimeout(() => ringPc(false), 60_000);
+  } else ui({ kind: 'ring', on: false });
+  menu();
+}
+const FIND_ROOTS = () => [...new Set([desktopDir(HOME), documentsDir(HOME), downloadsDir(HOME), picturesDir(HOME), path.join(HOME, 'Videos'), path.join(HOME, 'Music'), process.env.OneDrive].filter(Boolean))];
+// Battery saver: lighter animation and slower camera checks, always or (auto) while unplugged.
+async function saverTick() {
+  const mode = SAVER_MODES.includes(config.batterySaver) ? config.batterySaver : 'auto';
+  const on = mode === 'off' ? false : saverOn(mode, mode === 'auto' ? await battery().catch(() => null) : null);
+  if (on !== saverNow) { saverNow = on; ui({ kind: 'saver', on }); logLine('battery_saver', { on }); panel(); }
+}
+setInterval(() => { saverTick().catch(() => {}); }, 60_000).unref?.();
 // ---------- fun: pet mode, dancing, their own look, a fact a day (fun.mjs) ----------
 const pet = createPet({ file: path.join(DATA_DIR, 'pet.json') });
 const SKIN_FILE = path.join(DATA_DIR, 'skin.json');
@@ -1509,7 +1571,7 @@ const livePrompt = (context = '', { live = false } = {}) => {
   if (!live) lastFactIds = facts.map((f) => f.id);
   const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = mcp.liveText();
   const turn = `Live state (current as of this moment):
-${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? DEFAULT_LOOK, nameOfLook, userName)}${inkLine()}${focusLine()}${kitLine()}${smartLine()}${voiceLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
+${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? DEFAULT_LOOK, nameOfLook, userName)}${inkLine()}${focusLine()}${kitLine()}${smartLine()}${voiceLine()}${config.homework ? homeworkLine(userName) : ''}${dictating ? '- Dictation is ON: their spoken words are being typed into the app in front, so this request was typed or came another way.\n' : ''}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
 ${live ? LIVE_VOICE_LINE() : VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
 - Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Jarvis app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
@@ -2831,7 +2893,9 @@ function focusLine() {
   const left = Math.max(0, Math.round((focusBlock.until - Date.now()) / 60_000));
   return `- Focus block running${focusBlock.task ? ` (on: ${focusBlock.task})` : ''}: ${left} min left, until ${new Date(focusBlock.until).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}; drifted ${focusBlock.drifts} time${focusBlock.drifts === 1 ? '' : 's'} so far. Help them stay on it.\n`;
 }
-function startFocus(minutes, task) {
+function startFocus(minutes, task, pomo = false) {
+  clearTimeout(breakTimer); breakTimer = null;
+  pomodoro = pomo ? { round: (pomodoro?.round ?? 0) + 1 } : null;
   focusBlock = startBlock(minutes, task);
   clearInterval(focusTimer);
   focusTimer = setInterval(() => focusTick().catch((e) => console.error('focus', e)), CHECK_MS);
@@ -2843,6 +2907,7 @@ function stopFocus(byPanel = false) {
   if (!focusBlock) return 'No focus block is running.';
   const b = focusBlock;
   focusBlock = null; clearInterval(focusTimer); focusTimer = null;
+  focusStats.add((Date.now() - b.startedAt) / 60_000, Date.now() >= b.until - 30_000).catch(() => {});
   logLine('focus', { stop: Math.round((Date.now() - b.startedAt) / 60_000), drifts: b.drifts });
   agentStale = true; menu();
   if (byPanel) say('Focus block ended. Nice work.', 'happy');
@@ -2857,7 +2922,13 @@ async function focusTick() {
   if (r.end) {
     const drifts = b.drifts;
     stopFocus();
-    if (!busy && !onboarding) enqueue(`(System, not ${userName}: their ${b.minutes}-minute focus block${b.task ? ` on ${b.task}` : ''} just ended, with ${drifts} drift${drifts === 1 ? '' : 's'}. Tell them in one or two sentences, in character, celebrating it. Start with the [happy] tag.)`);
+    if (pomodoro) {
+      // Pomodoro: a break, then a word that it's over (they say go for the next round).
+      const round = pomodoro.round, mins = breakAfter(round);
+      if (!busy && !onboarding) enqueue(`(System, not ${userName}: pomodoro round ${round} done${drifts ? ` (${drifts} drift${drifts === 1 ? '' : 's'})` : ''}. Tell them to take a ${mins}-minute break, in one short cheerful sentence. Start with the [happy] tag.)`);
+      breakTimer = setTimeout(() => { if (pomodoro && !focusBlock) enqueue(`(System, not ${userName}: their ${mins}-minute pomodoro break is over. Ask in one short sentence if they're ready for round ${round + 1}; if they say yes, call start_focus with pomodoro true${b.task ? ` and task "${b.task}"` : ''}. Start with the [remind] tag.)`); }, mins * 60_000);
+      breakTimer.unref?.();
+    } else if (!busy && !onboarding) enqueue(`(System, not ${userName}: their ${b.minutes}-minute focus block${b.task ? ` on ${b.task}` : ''} just ended, with ${drifts} drift${drifts === 1 ? '' : 's'}. Tell them in one or two sentences, in character, celebrating it. Start with the [happy] tag.)`);
     return;
   }
   // A nudge waits while a conversation is going on; the next look decides again.
@@ -3031,7 +3102,7 @@ function menu() {
   send({ type: 'menu', items: menuItems({
     look: lookName(), busy, loggingIn: loggingIn ? PROVIDER_LABELS[loggingIn] : null, model: getModel(config.model)?.name ?? null,
     snap: SNAP_OK, keys: HOTKEYS_OK ? keys() : null, update, diagnosing, mac: process.platform === 'darwin',
-    air: { enabled: airOn(), on: air.state().on },
+    air: { enabled: airOn(), on: air.state().on }, dictating: process.platform === 'win32' ? dictating : null, ringing: !!ringing,
   }) });
   panel();
 }
@@ -3148,7 +3219,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures), feel: { ...airFeel(config.airFeel), box: !!airFeel(config.airFeel).box, pinch: !!airFeel(config.airFeel).pinch } }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, outfit: config.outfit || 'none', outfits: OUTFITS, pet: !!config.petMode, petState: config.petMode && petState ? { food: Math.round(petState.food), fun: Math.round(petState.fun), mood: petState.mood } : null, dance: !!config.dance, danceOk: process.platform === 'win32', dailyFact: config.dailyFact !== false, skin: !!config.skin }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, voices: VOICE_OK ? { people: [], ...voicesPanel, learning: voices.learning, lock: !!config.voiceLock, matchLang: config.matchLanguage !== false } : null, inbox: { calendar: !!config.calendarOn, mail: config.mailUser || '', meetingAlerts: config.meetingAlerts !== false }, smart: { recapAt: RECAP_TIMES.includes(config.recapAt) ? config.recapAt : 'off', recapTimes: RECAP_TIMES, planFirst: !!config.planFirst, byDifficulty: config.byDifficulty !== false, hybrid: !!config.hybrid, seeThis: config.seeThis !== false, routineTips: config.routineTips !== false }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures), feel: { ...airFeel(config.airFeel), box: !!airFeel(config.airFeel).box, pinch: !!airFeel(config.airFeel).pinch } }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, outfit: config.outfit || 'none', outfits: OUTFITS, pet: !!config.petMode, petState: config.petMode && petState ? { food: Math.round(petState.food), fun: Math.round(petState.fun), mood: petState.mood } : null, dance: !!config.dance, danceOk: process.platform === 'win32', dailyFact: config.dailyFact !== false, skin: !!config.skin }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, voices: VOICE_OK ? { people: [], ...voicesPanel, learning: voices.learning, lock: !!config.voiceLock, matchLang: config.matchLanguage !== false } : null, study: { homework: !!config.homework, dictating, dictateOk: process.platform === 'win32', saver: SAVER_MODES.includes(config.batterySaver) ? config.batterySaver : 'auto', saverOn: saverNow, ringing: !!ringing, appsOk: process.platform === 'win32' }, inbox: { calendar: !!config.calendarOn, mail: config.mailUser || '', meetingAlerts: config.meetingAlerts !== false }, smart: { recapAt: RECAP_TIMES.includes(config.recapAt) ? config.recapAt : 'off', recapTimes: RECAP_TIMES, planFirst: !!config.planFirst, byDifficulty: config.byDifficulty !== false, hybrid: !!config.hybrid, seeThis: config.seeThis !== false, routineTips: config.routineTips !== false }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -3223,6 +3294,12 @@ function onVoice(m) {
     if (typeof m.ms === 'number') logLine('voice_final', { ms: m.ms, via: String(m.via ?? ''), chars: m.text.trim().length });
     live.heard = true; live.waiting = false;
     const said = wordFixes.apply(m.text.trim()); // words it keeps mishearing, fixed (misheard_words)
+    // Dictation: typed into the app in front, not a request ("stop dictation" ends it).
+    if (dictating) {
+      if (stopsDictation(said)) { setDictation(false); say('Dictation off.', 'happy'); }
+      else { const chunk = dictationChunk(said); if (chunk) ui({ kind: 'air_do', action: 'type', text: chunk }); }
+      return;
+    }
     if (!live.on && wantsLive(said)) startLive('asked');
     else if (live.on && saysGoodbye(said)) live.ending = true;
     // Whose voice (a print came with it): learnt while learning, else matched. Then the request goes on.
@@ -3603,6 +3680,18 @@ async function onMenu(id, via) {
     air.run({ action: { aircalibrate: 'calibrate', airpinch: 'learn_pinch', airpractice: 'practice', airtester: 'tester' }[id] });
   } else if (id === 'airfeelreset') {
     config.airFeel = airFeel({}); saveConfig(); air.feelChanged(); menu();
+  } else if (id === 'dictate') {
+    const r = setDictation(!dictating); say(r.replace(/: what they say.*$/, '.').replace(/They say.*$/, ''), 'happy');
+  } else if (id === 'homework') {
+    studyKit.homework(!config.homework);
+  } else if (id.startsWith('saver_') && SAVER_MODES.includes(id.slice(6))) {
+    config.batterySaver = id.slice(6); saveConfig(); menu(); saverTick().catch(() => {});
+  } else if (id === 'ringstop') {
+    ringPc(false);
+  } else if (id === 'appupdates') {
+    enqueue(`(System, not ${userName}: they pressed Update my apps. Call app_updates with action list, tell them in a sentence or two which apps can be updated, and offer to update them all.)`, { interrupt: true });
+  } else if (id === 'focusstats') {
+    focusStatsText().then((t) => panelNote(t.split('\n')[0]));
   } else if (id === 'petmode') {
     petKit.run(config.petMode ? 'off' : 'on').then(() => panel());
   } else if (id === 'petfeed') {
@@ -4032,6 +4121,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     ui({ kind: 'keep_replies', on: !!config.keepReplies });
     ui({ kind: 'volume', v: speakVol() / 100 });
     air.feelChanged(); // how hand tracking feels, and whether it waits for a palm (wake gesture)
+    ui({ kind: 'saver', on: saverNow }); saverTick().catch(() => {});
     if (config.skin) fs.readFile(SKIN_FILE, 'utf8').then((t) => ui({ kind: 'skin', skin: JSON.parse(t) })).catch(() => {});
     // A fun fact or joke, the first start of each day (once set up).
     const today = new Date().toLocaleDateString('en-CA');

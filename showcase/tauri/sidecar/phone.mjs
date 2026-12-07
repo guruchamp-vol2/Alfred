@@ -406,7 +406,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
   // message carries on in that agent's folder instead of starting cold.
   let talk = [], follow = null;
   // The live screen (one message, its picture replaced every few seconds) and the grid last sent for tapping.
-  let live = null, grid = null;
+  let live = null, grid = null, found = null; // found: the last file search's hits, for "send 2"
   const said = (who, text) => { talk = [...talk.filter((l) => now() - l.at < TALK_MS), { who, text: String(text), at: now() }].slice(-TALK_LINES); };
   const following = () => (follow && now() - follow.at < TALK_MS ? follow : null);
   const tr = () => transports[app()] ?? transports.discord;
@@ -429,6 +429,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     + (full() ? 'tap: your screen with a grid; then reply C4 to click there (double C4, right C4, zoom C4 for a closer grid) · type <text> · scroll up / scroll down\n' : '')
     + 'lock: lock the computer · pause, play, next, previous: your music\n'
     + 'clip: what\'s on your clipboard · copy: <text>: put text on it\n'
+    + 'files <words>: find a file by name (like files essay last week), then send 1 · find my pc: ring it loudly, stop when found\n'
     + 'battery · awake / awake off: keep the computer from sleeping · wake: how to wake it from sleep\n'
     + (full() ? 'sleep <PIN> · restart <PIN> · shutdown <PIN> · cancel: stop a restart or shutdown\n' : '')
     + 'alert battery 20 · alert charged 90 · alert download · alert closed <app> · alerts · alerts off\n'
@@ -546,6 +547,25 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
   async function stopLive(why = '') { if (!live) return false; clearInterval(live.timer); const l = live; live = null; if (why) await reply(l.chat, why).catch(() => {}); return true; }
   async function remote(text, chat) {
     const t = text.trim();
+    // Find my PC: a loud sound and a message on the screen until "stop" (or a minute).
+    const ring = /^\/?(?:find my (?:pc|computer|laptop)|ring|find pc|where(?:'s| is) my (?:pc|computer|laptop))(?:[:\s]+([^]{1,200}))?$/i.exec(t);
+    if (ring && controls.ring) { await controls.ring(true, ring[1] ?? ''); log('phone_control', { cmd: 'ring' }); await reply(chat, '🔊 Ringing your computer for a minute, with a message on the screen. Send stop when you find it.'); return true; }
+    if (/^\/?(stop|found it|stop ringing)$/i.test(t) && controls.ringing?.()) { await controls.ring(false); await reply(chat, '🔕 Stopped ringing.'); return true; }
+    // Files by name: "files essay last week", then "send 2".
+    const fq = /^\/?(?:files?|find files?|search files?|search for)\s+([^]{2,120})$/i.exec(t);
+    if (fq && controls.findFiles) {
+      const r = await controls.findFiles(fq[1]);
+      found = r.hits.length ? { hits: r.hits, at: now() } : null;
+      await reply(chat, r.hits.length ? `${r.text}\nSend the number to get it (like send 1).` : `Nothing on your computer is named like "${fq[1]}". Try fewer or other words.`);
+      return true;
+    }
+    const pickN = /^\/?(?:send|get)\s+(?:me\s+)?(?:number\s+|#)?(\d{1,2})$/i.exec(t);
+    if (pickN && found && now() - found.at < 15 * 60_000) {
+      const h = found.hits[Number(pickN[1]) - 1];
+      if (!h) { await reply(chat, `Pick 1 to ${found.hits.length}.`); return true; }
+      await sendWanted(chat, h.path);
+      return true;
+    }
     const lv = /^\/?live(?:\s+(\d{1,3}))?$/i.exec(t);
     if (lv) {
       if (!controls.screenshot || !tr().editFile) { await reply(chat, "A live screen doesn't work here: send screenshot instead."); return true; }

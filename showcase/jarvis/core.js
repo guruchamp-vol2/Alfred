@@ -652,6 +652,8 @@
       // closing bubbles) ticks, ten times a second, off the display clock. A host message wakes it at once.
       const gone = list.length > 0 && list.every((o) => o.c.gone && !o.c.mover.dragging);
       if (gone && blank && now - last < 100) { nap = setTimeout(() => { nap = 0; requestAnimationFrame(frame); }, 100 - (now - last)); return; }
+      // Battery saver (R.saver): 30 frames a second at most, a moving cursor included.
+      if (R.saver && !gone && now - last < 31) { requestAnimationFrame(frame); return; }
       // On a 120 Hz screen only a moving cursor being followed (or a drag) needs every frame; the rest runs at 60.
       const fast = list.some((o) => o.c.mover.dragging || (o.c.mover.drive && now - pointer.last < 150));
       skip = !gone && !skip && now - last < 12 && !fast;

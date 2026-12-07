@@ -43,6 +43,8 @@
       W = { stream, video: v, det, watch, timer: 0 };
       W.timer = setInterval(() => {
         if (!W || v.readyState < 2) return;
+        // Battery saver: a look every 1.5 s instead of every half second.
+        if (window.Jarvis?.saver && (W.n = (W.n ?? 0) + 1) % 3) return;
         let res = null;
         try { res = det.detectForVideo(v, performance.now()); } catch (e) { console.error('presence', e); return; }
         const face = G.mainFace(res?.detections, v.videoWidth, v.videoHeight);
