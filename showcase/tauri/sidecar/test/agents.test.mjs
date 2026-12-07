@@ -485,6 +485,12 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   assert.equal(items[0].asked, 'Build me a page for Woof Co. Keep "Woof & Co" in caps, blue, 3 sections', 'what it was first asked, not a later nudge');
   assert.ok(newsText(items, 'Ken').includes('Ken asked, in their words: “Build me a page for Woof Co. Keep "Woof & Co" in caps, blue, 3 sections”'));
   assert.ok(liveAgentsText(mgr.list(), { now: 2, userName: 'Ken' }).includes('asked: “Build me a page for Woof Co.'));
+  // A run from the phone brings its own words: a stray word the mic heard at the computer never wins over them.
+  said = 'Scroll up.';
+  const ph = await mgr.start({ type: 'researcher', title: 'Phone', brief: 'Send the VS Code message.', request: 'in vs code send claude a test message' });
+  assert.ok(children[3].sent[0].content.includes('“in vs code send claude a test message”'));
+  assert.ok(!children[3].sent[0].content.includes('Scroll up'), "the computer's last turn stays out");
+  assert.equal(mgr.get(ph.id).request, 'in vs code send claude a test message');
 }
 
 // Subagents: a specialist's role, type and model go into the launch; a continued run stays with it.

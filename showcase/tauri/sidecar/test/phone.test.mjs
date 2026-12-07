@@ -23,14 +23,14 @@ function fakeTransport() {
 function setup(opts = {}) {
   const tr = fakeTransport();
   let pairedNow = opts.paired ?? null, n = 0, app = opts.app ?? 'discord';
-  const started = [];
+  const started = [], startOpts = [];
   const phone = createPhone({
     transports: { discord: tr, telegram: tr }, app: () => app, token: async () => (opts.noToken ? null : 'tok'),
     paired: () => pairedNow, setPaired: async (p) => { pairedNow = p; },
-    start: async (text) => { if (opts.failStart) throw new Error('no model'); started.push(text); return `ag${++n}`; },
+    start: async (text, files, o = {}) => { if (opts.failStart || (opts.failContinue && o.continue)) throw new Error('no model'); started.push(text); startOpts.push(o); return `ag${++n}`; },
     code6: () => '123456', now: opts.now ?? (() => Date.now()),
   });
-  return { phone, tr, started, get paired() { return pairedNow; }, setApp: (a) => { app = a; } };
+  return { phone, tr, started, startOpts, get paired() { return pairedNow; }, setApp: (a) => { app = a; } };
 }
 const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
 
@@ -227,5 +227,51 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
   assert.match(panel, /picks\('Phone app'/);
   assert.match(panel, /type: 'panel_phonekey'/);
   assert.ok(SCREEN_TOOLS.includes('take_screenshot'), 'agents (and so the phone) never get the screen');
+}
+// A conversation, not one-offs: an agent's question is answered with "yes", which carries on in that agent; later
+// requests see the chat so far; the brief holds the phone message as the whole request.
+{
+  let t = 5_000_000;
+  const s = setup({ paired: { app: 'discord', chat: 'dm-42', user: '42', name: 'Dee' }, now: () => t });
+  await s.phone.handle(msg(OWNER, 'in vs code ask claude for 5 numbers', { date: t }));
+  assert.deepEqual(s.startOpts[0], { earlier: [], continue: null });
+  await s.phone.ended({ id: 'ag1', state: 'done', result: { outcome: 'Typed it.', needs_you: 'Want me to press Enter to send it?' } });
+  await s.phone.handle(msg(OWNER, 'yes', { date: t }));
+  assert.doesNotMatch(last(s.tr), /Nothing is waiting/, 'the answer to its question, not an approval');
+  assert.equal(s.started[1], 'yes');
+  assert.equal(s.startOpts[1].continue, 'ag1', 'carries on in the agent that asked');
+  assert.deepEqual(s.startOpts[1].earlier.map((l) => l.who), ['you', 'jarvis']);
+  assert.match(s.startOpts[1].earlier[1].text, /press Enter/);
+  // No question pending: a bare yes is still "nothing waiting".
+  await s.phone.ended({ id: 'ag2', state: 'done', result: { outcome: 'Sent. It replied 1 2 3 4 5.' } });
+  await s.phone.handle(msg(OWNER, 'yes', { date: t }));
+  assert.match(last(s.tr), /Nothing is waiting for your OK/);
+  // A question goes stale after half an hour.
+  await s.phone.handle(msg(OWNER, 'open notepad', { date: t }));
+  await s.phone.ended({ id: 'ag3', state: 'done', result: { outcome: 'Opened.', needs_you: 'Type something?' } });
+  t += 31 * 60_000;
+  await s.phone.handle(msg(OWNER, 'yes', { date: t }));
+  assert.match(last(s.tr), /Nothing is waiting/);
+  await s.phone.handle(msg(OWNER, 'what time is it', { date: t }));
+  assert.equal(s.startOpts.at(-1).continue, null);
+  assert.deepEqual(s.startOpts.at(-1).earlier, [], 'old chat is dropped');
+}
+// The agent to carry on is busy or gone: it starts fresh instead of failing.
+{
+  const s = setup({ paired: { app: 'discord', chat: 'dm-42', user: '42', name: 'Dee' }, failContinue: true });
+  await s.phone.handle(msg(OWNER, 'do a thing'));
+  await s.phone.ended({ id: 'ag1', state: 'done', result: { outcome: 'Half done.', needs_you: 'Finish it?' } });
+  await s.phone.handle(msg(OWNER, 'yes'));
+  assert.match(last(s.tr), /On it/);
+  assert.equal(s.startOpts.at(-1).continue, undefined);
+  assert.equal(s.startOpts.at(-1).earlier.length, 2);
+}
+// The brief: the phone message is the whole request, with the chat after it for context.
+{
+  const b = phoneBrief('yes', 'Dee', true, [{ who: 'you', text: 'type hi in notepad' }, { who: 'jarvis', text: 'Typed. Save it?' }]);
+  assert.match(b, /"""\nyes\n"""/);
+  assert.match(b, /Dee: type hi in notepad\nJarvis: Typed\. Save it\?/);
+  assert.match(b, /do exactly what it says/);
+  assert.doesNotMatch(phoneBrief('hi'), /Earlier in this phone chat/);
 }
 console.log('phone tests: passed');

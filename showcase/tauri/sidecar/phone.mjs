@@ -81,11 +81,20 @@ export const MAX_FILE = 25 << 20; // a file from the phone, and one sent to it (
 export const MAX_FILES = 5; // per message
 /** Commands from the phone that act on the computer directly (the whole message, optional leading /). */
 export const PHONE_COMMANDS = ['screenshot', 'lock', 'pause', 'play', 'next', 'previous'];
+/** How much of the phone chat a new request sees, and for how long an agent's question waits for its answer. */
+export const TALK_LINES = 6;
+export const TALK_MS = 30 * 60_000;
 export const TOKEN_GONE ='The bot token stopped working. Remove the bot and add its token again.';
 
 /** The agent's brief for a message from the phone. The message is theirs (the paired chat), so it is the request. */
-export function phoneBrief(text, userName = 'The user', full = false) {
-  return `${userName} sent this from their phone, away from the computer:\n"""\n${String(text).slice(0, MAX_TEXT)}\n"""\n`
+export function phoneBrief(text, userName = 'The user', full = false, earlier = []) {
+  const clip = (t) => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(); return s.length > 400 ? `${s.slice(0, 399)}…` : s; };
+  const before = earlier.length
+    ? `Earlier in this phone chat, oldest first (only to make sense of words like "yes", "that" or "it"; the message above is the request):\n${earlier.map((l) => `${l.who === 'you' ? userName : 'Jarvis'}: ${clip(l.text)}`).join('\n')}\n`
+    : '';
+  return `${userName} sent this from their phone, away from the computer:\n"""\n${String(text).slice(0, MAX_TEXT)}\n"""\n${before}`
+    + 'That message is the whole request: do exactly what it says, every part of it, and nothing else (not what is on the screen, not an older request). '
+    + 'When it asks you to tell them something (a reply, a result, what an app shows), put that in your answer word for word. '
     + 'Do it, then answer in a few short sentences they can read on a phone: plain text, no tables. '
     + (full
       ? 'You have full control of their computer: you can see the screen (take_screenshot, read_window) and use any app (open, act_in_app), as well as files, commands and the web. Look before each step and check it worked. '
@@ -348,6 +357,11 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
   const mine = new Map(); // agent id → chat id
   let sent = []; // times of the messages that started agents, for PER_HOUR
   let approvals = [], approvalN = 0, pinFails = 0; // steps waiting for a yes from the phone: { n, agent, question }
+  // The chat so far (a few lines, for "yes" and "that"), and the agent whose answer ended in a question: the next
+  // message carries on in that agent's folder instead of starting cold.
+  let talk = [], follow = null;
+  const said = (who, text) => { talk = [...talk.filter((l) => now() - l.at < TALK_MS), { who, text: String(text), at: now() }].slice(-TALK_LINES); };
+  const following = () => (follow && now() - follow.at < TALK_MS ? follow : null);
   const tr = () => transports[app()] ?? transports.discord;
   const pairedNow = () => { const p = paired(); return p && (p.app ?? 'telegram') === app() ? p : null; };
   const setError = (e) => { if (error !== e) { error = e; onChange(); } };
@@ -451,7 +465,10 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     const yes = /^\/?(?:yes|y|approve|allow|ok)(?:\s+#?(\d{1,2}))?(?:\s+(\d{4,8}))?$/i.exec(text);
     const no = /^\/?(?:no|n|deny|don't|dont)(?:\s+#?(\d{1,2}))?$/i.exec(text);
     if (!yes && !no) return false;
-    if (!approvals.length) { await reply(chat, 'Nothing is waiting for your OK.'); return true; }
+    if (!approvals.length) {
+      if (following()) return false; // the answer to the agent's question ("Want me to send it too?"): it carries on
+      await reply(chat, 'Nothing is waiting for your OK.'); return true;
+    }
     const n = Number((yes ?? no)[1] ?? 0), w = n ? approvals.find((x) => x.n === n) : approvals[0];
     if (!w) { await reply(chat, `There's no #${n}. Waiting: ${approvals.map((x) => `#${x.n}`).join(', ')}.`); return true; }
     if (no) {
@@ -571,8 +588,15 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     if (mine.size >= MAX_RUNNING) return reply(chat, `${MAX_RUNNING} are still going. Wait for one to finish (status).`);
     sent.push(now());
     let id;
-    try { id = await start(text.slice(0, MAX_TEXT), saved); }
-    catch (e) { return reply(chat, `I couldn't start that: ${String(e?.message ?? e).slice(0, 300)}`); }
+    const earlier = talk.filter((l) => now() - l.at < TALK_MS), cont = following()?.agent ?? null;
+    follow = null;
+    try { id = await start(text.slice(0, MAX_TEXT), saved, { earlier, continue: cont }); }
+    catch (e) {
+      // The agent it would carry on is busy or gone: start fresh, with the chat as context.
+      if (cont) { try { id = await start(text.slice(0, MAX_TEXT), saved, { earlier }); } catch {} }
+      if (id == null) return reply(chat, `I couldn't start that: ${String(e?.message ?? e).slice(0, 300)}`);
+    }
+    said('you', text);
     mine.set(String(id), chat);
     log('phone_message', { app: app(), agent: String(id), chars: text.length });
     return reply(chat, "On it. I'll message you here when it's done.");
@@ -669,7 +693,10 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       if (chat == null) return false;
       mine.delete(String(a.id));
       approvals = approvals.filter((x) => x.agent !== String(a.id));
-      await reply(chat, phoneAnswer(a));
+      const answerText = phoneAnswer(a);
+      said('jarvis', answerText);
+      follow = a.state === 'done' && a.result?.needs_you ? { agent: String(a.id), at: now() } : null;
+      await reply(chat, answerText);
       // What it made comes along (a few files, each small enough for the app), so they needn't be at the computer.
       const made = (a.state === 'done' ? a.result?.files ?? [] : []).filter((f) => f?.path && !f.dir).slice(0, 3);
       for (const f of made) {

@@ -232,7 +232,7 @@ function setup({ full = true, pinSet = true, transcribe, fileTypes } = {}) {
   assert.ok(full.includes('run_command') && !full.includes('draw') && !full.includes('remember_commitment'), 'the chat\'s own tools stay the chat\'s');
   assert.match(agentSystem('researcher', { dir: 'x' }), /can't see the screen/);
   assert.doesNotMatch(agentSystem('researcher', { dir: 'x', screen: true }), /can't see the screen/);
-  assert.match(agentSystem('researcher', { dir: 'x', screen: true }), /never submit, send, buy or delete without asking first/);
+  assert.match(agentSystem('researcher', { dir: 'x', screen: true }), /never submit, send, buy or delete unless the brief clearly asks for exactly that \(otherwise ask first\)/);
   assert.match(phoneBrief('x', 'Dee', true), /approve it there with their PIN/);
   assert.match(phoneBrief('x', 'Dee'), /can't see or use their screen/);
   const agents = read('../agents.mjs'), run = read('../agentrun.mjs'), side = read('../sidekick.mjs');

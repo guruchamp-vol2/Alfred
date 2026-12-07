@@ -233,7 +233,7 @@ export function agentSystem(type, { dir, userName = 'the user', deliverTo = null
     : `When you're done, call finish once: outcome is one plain sentence under 90 characters, files lists what they should open (paths from your folder, each with a few words on what it is), report (optional, under 1,200 characters) only for something they should know, place (optional) only if the result lives somewhere else (a folder, file or http(s) web address), and needs_you (under 70 characters) only if they must do something. Then stop: finish is all they see.`;
   return `You are a background agent working for ${userName} in Jarvis, a desktop app. You work alone: nobody reads your messages while you work${type === 'operator' || screen ? '' : ", and you can't see the screen"}. The brief is all you know about the request, so do what it says without asking questions.
 ${how}${screen && type !== 'operator' ? `
-You can also see and use ${userName}'s screen (take_screenshot, read_window, open, act_in_app) when the task needs an app: look before you act, check each step with take_screenshot, and never submit, send, buy or delete without asking first.` : ''}
+You can also see and use ${userName}'s screen (take_screenshot, read_window, open, act_in_app) when the task needs an app: look before you act, check each step with take_screenshot, and never submit, send, buy or delete unless the brief clearly asks for exactly that (otherwise ask first).` : ''}
 ${mode}
 Your folder is ${dir}. What you make for ${userName} goes in files/ (only finished things, with clear names); scratch work, downloads and installed libraries go in work/; anything they sent you is in inputs/. Save what you make with paths starting files/ (like files/poem.md), and save each thing once: no second copies. Relative paths and run_command start in your folder.${deliverTo ? ` When you finish, a copy of what you list is also put in ${deliverTo} for them; don't copy it there yourself.` : ''}
 Find pages with web_search and read them with web_fetch (offset continues a long page); never curl or wget.
@@ -301,7 +301,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const newId = () => { for (;;) { const id = `a${Math.random().toString(36).slice(2, 5)}`; if (!agents.has(id)) return id; } };
   const actionsOff = 'File edits and commands are switched off, and agents need them. Tell the user to turn on "Allow File Edits & Commands" if they want one.';
 
-  async function start({ type, title, brief, inputs = [], deliver_to: deliverTo, continue: cont, returns, model: modelName, subagent, scheduled = false, screen = false } = {}) {
+  async function start({ type, title, brief, inputs = [], deliver_to: deliverTo, continue: cont, returns, model: modelName, subagent, scheduled = false, screen = false, request = null } = {}) {
     await loaded;
     // A specialist from the crew: its type, its role in front of the brief, and the model picked for it.
     const inherited = !subagent && cont ? agents.get(String(cont))?.sub : null; // a continued run stays with its specialist (if still on the crew)
@@ -316,8 +316,9 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     if (returns != null && !RETURNS.includes(returns)) throw new Error(`returns must be one of ${RETURNS.join(', ')}.`);
     if (!String(brief ?? '').trim()) throw new Error('The brief is empty: say everything the agent needs, it sees none of this conversation.');
     const md = await config.model(sub ? { spec: sub.spec, slot: sub.slot } : modelName ? String(modelName) : undefined); // a model they named for it, else the usual
-    // What they said this turn, verbatim (sidekick.mjs); a scheduled run belongs to no turn.
-    const words = scheduled ? '' : String(config.userWords?.() ?? '').trim();
+    // What they said this turn, verbatim (sidekick.mjs); a scheduled run belongs to no turn. A run from the phone brings
+    // its own words (request): the computer's last turn is someone else's, maybe a stray word the mic heard.
+    const words = request != null ? String(request).trim() : scheduled ? '' : String(config.userWords?.() ?? '').trim();
     if ((type === 'operator' || screen) && running().some((x) => x.type === 'operator' || x.screen)) throw new Error(`An operator is already working on the screen, and two would fight over the mouse and keys. Tell ${userName}: wait for it, or stop it and ask again.`);
     const cap = md.provider === 'local' ? LIMITS.local : LIMITS.running, busy = running().length;
     if (busy >= cap) throw new Error(`${busy} agent${busy === 1 ? ' is' : 's are'} already working, and ${cap} at once is the most${md.provider === 'local' ? ' on a local model' : ''}. Tell ${userName}: they can stop one (or wait for one to finish) and ask again.`);

@@ -885,7 +885,9 @@ const phone = createPhone({
   token: (app) => secrets.get(phoneSecret(app)),
   paired: () => config.phoneChat ?? null,
   setPaired: async (p) => { config.phoneChat = p; saveConfig(); },
-  start: async (text, files = []) => (await agents.start({ type: 'researcher', returns: 'answer', title: `From your phone: ${String(text).replace(/\s+/g, ' ').slice(0, 40)}`, brief: phoneBrief(text, userName, phoneFull()), inputs: files, screen: phoneFull() })).id,
+  // The phone message is the request word for word (request), never the computer's last turn; the chat so far
+  // comes along for "yes" and "that", and an answer to an agent's question carries on in that agent (continue).
+  start: async (text, files = [], { earlier = [], continue: cont = null } = {}) => (await agents.start({ type: 'researcher', returns: 'answer', title: `From your phone: ${String(text).replace(/\s+/g, ' ').slice(0, 40)}`, brief: phoneBrief(text, userName, phoneFull(), earlier), request: text, inputs: files, screen: phoneFull(), ...(cont ? { continue: cont } : {}) })).id,
   full: phoneFull,
   pin: () => secrets.get(PIN_SECRET),
   onPinLock: () => { config.phoneFull = false; saveConfig(); panel(); say('Wrong PINs were sent from your phone three times, so I turned off full control.', 'concerned'); },
@@ -1094,7 +1096,8 @@ const deskKit = {
 };
 // Booting up: when Jarvis starts (Open at Login starts it with the computer) and when the computer wakes, the phone hears.
 const hello = (text, wait) => { if (config.phone && config.phoneHello !== false) setTimeout(() => phone.notify(text).catch(() => {}), wait).unref?.(); };
-if (config.phone) setTimeout(() => phone.start().then((ok) => { if (ok) hello("💻 Your computer is on and I'm ready. Send help to see what I can do.", 5000); }).catch((e) => console.error('phone', e)), 3000).unref?.();
+// "On" only after the computer itself started (not each time Jarvis restarts, which would fill the chat).
+if (config.phone) setTimeout(() => phone.start().then((ok) => { if (ok && os.uptime() < 15 * 60) hello("💻 Your computer is on and I'm ready. Send help to see what I can do.", 5000); }).catch((e) => console.error('phone', e)), 3000).unref?.();
 createWakeWatch({ onWake: (gap) => hello(`☀️ Your computer woke up (it slept ${Math.max(1, Math.round(gap / 60_000))} min).`, 20_000) });
 // Connections (mcp.mjs): apps and services through their MCP servers, added only by asking Jarvis. Connected the
 // first time one is needed (or a moment after launch, when some are saved).
