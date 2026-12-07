@@ -1457,12 +1457,18 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'avatar_outfit',
-      description: `Dress yourself up on screen: outfit ${OUTFITS.map((o) => `${o} (${OUTFIT_WORDS[o]})`).join(', ')}. For "put on a hat", "wear a crown", "take it off" (none).`,
-      parameters: z.object({ outfit: z.enum(OUTFITS) }),
-      execute: async ({ outfit }) => {
+      description: `Dress yourself up on screen, several things at once (one hat, plus glasses, a bow tie, headphones and a halo): action wear (outfit: put it on; a new hat replaces the old one), take_off (outfit; none takes everything off), set (outfits: exactly this list), or list (what you're wearing). Outfits: ${OUTFITS.filter((o) => o !== 'none').map((o) => `${o} (${OUTFIT_WORDS[o]})`).join(', ')}. "Put on a crown and glasses" is set or two wears; "take off the hat" is take_off.`,
+      parameters: z.object({ action: z.enum(['wear', 'take_off', 'set', 'list']).optional(), outfit: z.enum(OUTFITS).optional(), outfits: z.array(z.enum(OUTFITS)).max(9).optional() }),
+      execute: async ({ action, outfit, outfits }) => {
         if (!kit?.outfit) return 'Outfits are not available here.';
-        kit.outfit.set(outfit);
-        return outfit === 'none' ? 'Took it off.' : `You're now wearing ${OUTFIT_WORDS[outfit]}.`;
+        const words = (l) => kit.outfit.words?.(l) ?? l.join(', ');
+        // An older call with just outfit: "none" takes everything off, anything else is put on.
+        const a = action ?? (outfit === 'none' ? 'take_off' : outfit ? 'wear' : outfits ? 'set' : 'list');
+        if (a === 'list') { const l = kit.outfit.get(); return l.length ? `You're wearing ${words(l)}.` : "You're not wearing anything extra."; }
+        if (a === 'set') { const l = kit.outfit.set((outfits ?? []).filter((o) => o !== 'none')); return l.length ? `You're now wearing ${words(l)}.` : 'Took everything off.'; }
+        if (!outfit) return 'Say which outfit.';
+        const l = a === 'take_off' ? kit.outfit.takeOff(outfit) : kit.outfit.wear(outfit);
+        return l.length ? `You're now wearing ${words(l)}.` : 'Took everything off.';
       },
     },
     {

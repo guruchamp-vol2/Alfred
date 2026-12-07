@@ -56,7 +56,8 @@
       let look = pickLook(typeof location !== 'undefined' ? new URLSearchParams(location.search).get('look') : null);
       // An outfit drawn on top in the same pixels (avatar_outfit): a hat, glasses, a bow tie, headphones or a halo.
       const OUTFITS = ['none', 'crown', 'top_hat', 'party_hat', 'santa_hat', 'cap', 'glasses', 'bow_tie', 'headphones', 'halo'];
-      let outfit = 'none';
+      // Several at once (one per slot: the sidecar sends them cleaned and in drawing order, back to front).
+      let outfits = [];
       // Their own look (fun.mjs skins): a picture's brightness, w×h, shaded into the body in the palette. null: the usual.
       let skin = null;
       const jst = { spin: 0, dt: 0.016 };
@@ -124,7 +125,7 @@
       };
 
       // Outfits, in grid cells around the body: s is the body's radius in cells, top its top row.
-      const drawOutfit = (bx, by) => {
+      const drawOutfit = (bx, by, outfit) => {
         const s = R / P, cx = Math.round(bx / P), top = Math.round((by - R) / P), hi = L, lo = Math.max(1, L - 3);
         const row = (x0, x1, y, l) => { for (let x = Math.round(x0); x <= Math.round(x1); x++) put(x, Math.round(y), l); };
         const fill = (x0, y0, x1, y1, l) => { for (let y = Math.round(y0); y <= Math.round(y1); y++) row(x0, x1, y, l); };
@@ -659,8 +660,10 @@
         morph,
         get look() { return look; },
         setLook(l) { look = pickLook(l); jst.spin = 0; jst.tail = null; },
-        get outfit() { return outfit; },
-        setOutfit(o) { outfit = OUTFITS.includes(o) ? o : 'none'; },
+        get outfit() { return outfits[0] ?? 'none'; },
+        get outfits() { return outfits.slice(); },
+        setOutfit(o) { outfits = OUTFITS.includes(o) && o !== 'none' ? [o] : []; },
+        setOutfits(list) { outfits = (Array.isArray(list) ? list : []).filter((o) => OUTFITS.includes(o) && o !== 'none'); },
         /** Their own look: { w, h, l: brightness 0..1 per pixel } or null for the usual. */
         setSkin(sk) { skin = sk && sk.w > 0 && sk.h > 0 && sk.l?.length === sk.w * sk.h ? { w: sk.w, h: sk.h, l: Float32Array.from(sk.l) } : null; },
         get skin() { return skin; },
@@ -915,7 +918,7 @@
           }
           plug?.gridUnder?.(env);
           drawHands(bx, by);
-          if (outfit !== 'none' && form !== 'cursor') drawOutfit(bx, by);
+          if (form !== 'cursor') for (const o of outfits) drawOutfit(bx, by, o);
           mask = null;
           for (const q of parts) {
             const gx = Math.round(q.x / P), gy = Math.round(q.y / P);

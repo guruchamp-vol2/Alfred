@@ -88,6 +88,23 @@ export function createDrawingGame({ rnd = randomInt, now = () => Date.now() } = 
 
 // ---------------------------------------------------------------- outfits
 export const OUTFITS = ['none', 'crown', 'top_hat', 'party_hat', 'santa_hat', 'cap', 'glasses', 'bow_tie', 'headphones', 'halo'];
+// Several at once, one per slot: a new hat swaps out the old hat, but glasses, a bow tie, headphones and a halo all stay.
+export const OUTFIT_SLOTS = { crown: 'hat', top_hat: 'hat', party_hat: 'hat', santa_hat: 'hat', cap: 'hat', glasses: 'eyes', bow_tie: 'neck', headphones: 'ears', halo: 'halo' };
+/** The order they're drawn in, back to front (a hat over headphones). */
+export const OUTFIT_ORDER = ['halo', 'headphones', 'crown', 'top_hat', 'party_hat', 'santa_hat', 'cap', 'glasses', 'bow_tie'];
+/** A saved list (or the old single outfit) cleaned: known ones, one per slot, in drawing order. */
+export function outfitList(saved) {
+  const list = (Array.isArray(saved) ? saved : saved && saved !== 'none' ? [saved] : []).filter((o) => OUTFIT_SLOTS[o]);
+  const bySlot = new Map();
+  for (const o of list) bySlot.set(OUTFIT_SLOTS[o], o); // the last one asked for wins its slot
+  return OUTFIT_ORDER.filter((o) => [...bySlot.values()].includes(o));
+}
+/** Puts one on (replacing whatever was in its slot). */
+export const wear = (list, o) => outfitList([...outfitList(list).filter((x) => OUTFIT_SLOTS[x] !== OUTFIT_SLOTS[o]), o]);
+/** Takes one off ('none' or 'all': everything). */
+export const takeOff = (list, o) => (o === 'none' || o === 'all' ? [] : outfitList(list).filter((x) => x !== o));
+/** The list in words: "a crown, glasses and a bow tie". */
+export const outfitWords = (list) => { const w = outfitList(list).map((o) => OUTFIT_WORDS[o]); return w.length ? (w.length === 1 ? w[0] : `${w.slice(0, -1).join(', ')} and ${w.at(-1)}`) : 'nothing'; };
 export const OUTFIT_WORDS = { none: 'nothing', crown: 'a crown', top_hat: 'a top hat', party_hat: 'a party hat', santa_hat: 'a Santa hat', cap: 'a cap', glasses: 'glasses', bow_tie: 'a bow tie', headphones: 'headphones', halo: 'a halo' };
 
 // ---------------------------------------------------------------- settings backup
@@ -127,7 +144,7 @@ export async function latestBackup(dir, { fs = fsp } = {}) {
 /** Reads a backup: → the settings to apply over the current ones (only known keys, only same-type values). */
 export async function readBackup(file, current, { fs = fsp } = {}) {
   const data = JSON.parse(await fs.readFile(file, 'utf8'));
-  if (data?.jarvisBackup !== 1 || typeof data.settings !== 'object' || !data.settings) throw new Error("That isn't a Alfred settings backup.");
+  if (data?.jarvisBackup !== 1 || typeof data.settings !== 'object' || !data.settings) throw new Error("That isn't an Alfred settings backup.");
   const clean = backupOf(data.settings), out = {};
   for (const [k, v] of Object.entries(clean)) {
     if (!(k in current)) continue; // a setting this version doesn't know

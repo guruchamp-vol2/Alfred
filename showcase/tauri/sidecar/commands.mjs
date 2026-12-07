@@ -70,7 +70,7 @@ export const SECTIONS = [
   ['🎉 FUN', [
     '"play rock paper scissors" · "flip a coin" · "quiz me" · "let\'s play the drawing game"',
     'Fruit slicer, air piano and air drums (hand tracking)',
-    '"put on a top hat" (outfits) · "use my drawing as your look" · "dance to music"',
+    '"put on a top hat and glasses" (outfits, several at once) · "use my drawing as your look" · "dance to music"',
     '"pet mode on" · "here\'s a cookie" · "let\'s play"',
     '"let\'s practise Spanish, I\'m a beginner" · "tell me an interactive mystery"',
     'Typing trainer: the ⌨️ tile on Home · "show my receipts this month"',

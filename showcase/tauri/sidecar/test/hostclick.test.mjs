@@ -52,7 +52,7 @@ console.log('host click-through tests: passed');
   console.log('host hide-stops-voice tests: passed');
 }
 
-// Regression (#165): with the capsule on, the summon keys brought the capsule out while a Alfred left by the cursor
+// Regression (#165): with the capsule on, the summon keys brought the capsule out while an Alfred left by the cursor
 // stayed, so both showed. Turning the capsule on sends it away too.
 {
   let hidden = 0, hellos = 0;

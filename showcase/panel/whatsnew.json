@@ -4,6 +4,7 @@
       "version": "0.3.0",
       "date": "2026-12-06",
       "items": [
+        { "kind": "improved", "title": "Outfits, mixed", "text": "Wear a few at once: one hat plus glasses, a bow tie, headphones and a halo." },
         { "kind": "new", "title": "Live captions", "text": "Subtitles for anything playing on your computer, made right here. Windows." },
         { "kind": "new", "title": "Text from anything", "text": "Copy or translate the text in any picture, video or window on screen." },
         { "kind": "new", "title": "Read it to me", "text": "I read your clipboard, a window or a file aloud." },

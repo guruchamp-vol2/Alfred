@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  DRAW_WORDS, GAMES, OUTFITS, RPS, RPS_FROM_HAND, backupOf, createDrawingGame, createQuiz, latestBackup, playGame, readBackup, rpsResult, saveBackup,
+  DRAW_WORDS, GAMES, OUTFITS, OUTFIT_ORDER, OUTFIT_SLOTS, RPS, RPS_FROM_HAND, backupOf, outfitList, outfitWords, takeOff, wear, createDrawingGame, createQuiz, latestBackup, playGame, readBackup, rpsResult, saveBackup,
 } from '../fun.mjs';
 import { createTools } from '../tools.mjs';
 import { describe as activityOf } from '../activity.mjs';
@@ -68,8 +68,34 @@ const seq = (...xs) => { let i = 0; return () => xs[i++ % xs.length]; }; // a fi
   const list = JSON.parse(/const OUTFITS = (\[[^\]]+\])/.exec(page)[1].replace(/'/g, '"'));
   assert.deepEqual(list, OUTFITS);
   for (const o of OUTFITS.filter((x) => x !== 'none')) assert.ok(page.includes(`case '${o}':`), `the page draws ${o}`);
-  assert.match(page, /setOutfit\(o\) \{ outfit = OUTFITS\.includes\(o\) \? o : 'none'; \}/, 'unknown outfits are none');
-  assert.match(read('../../../jarvis/host.js'), /m\.kind === 'outfit'/);
+  assert.match(page, /setOutfits\(list\) \{ outfits = \(Array\.isArray\(list\) \? list : \[\]\)\.filter\(\(o\) => OUTFITS\.includes\(o\) && o !== 'none'\)/, 'unknown outfits are dropped');
+  assert.match(page, /for \(const o of outfits\) drawOutfit\(/, 'every outfit worn is drawn');
+  assert.match(read('../../../jarvis/host.js'), /Array\.isArray\(m\.outfits\)\) t\.creature\.setOutfits/);
+}
+
+// ---------------------------------------------------------------- outfits: several at once, one per slot
+{
+  assert.deepEqual(Object.keys(OUTFIT_SLOTS).sort(), OUTFITS.filter((o) => o !== 'none').sort(), 'every outfit has a slot');
+  assert.deepEqual([...OUTFIT_ORDER].sort(), Object.keys(OUTFIT_SLOTS).sort(), 'every outfit has a drawing place');
+  assert.deepEqual(outfitList('crown'), ['crown'], 'the old single setting still reads');
+  assert.deepEqual(outfitList('none'), []);
+  assert.deepEqual(outfitList(undefined), []);
+  assert.deepEqual(outfitList(['glasses', 'nope', 'crown']), ['crown', 'glasses'], 'unknown ones dropped, drawing order kept');
+  assert.deepEqual(outfitList(['crown', 'cap']), ['cap'], 'one hat: the last one asked for');
+  let l = wear([], 'crown');
+  l = wear(l, 'glasses');
+  l = wear(l, 'headphones');
+  assert.deepEqual(l, ['headphones', 'crown', 'glasses'], 'they stack, headphones under the hat');
+  l = wear(l, 'top_hat');
+  assert.deepEqual(l, ['headphones', 'top_hat', 'glasses'], 'a new hat swaps the old one');
+  assert.deepEqual(wear(l, 'glasses'), l, 'wearing it again changes nothing');
+  assert.deepEqual(takeOff(l, 'glasses'), ['headphones', 'top_hat']);
+  assert.deepEqual(takeOff(l, 'halo'), l, 'taking off what is not worn changes nothing');
+  assert.deepEqual(takeOff(l, 'none'), []);
+  assert.deepEqual(takeOff(l, 'all'), []);
+  assert.equal(outfitWords(['crown', 'glasses', 'bow_tie']), 'a crown, glasses and a bow tie');
+  assert.equal(outfitWords(['halo']), 'a halo');
+  assert.equal(outfitWords([]), 'nothing');
 }
 
 // ---------------------------------------------------------------- settings backups
@@ -96,7 +122,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-fun-'));
   fs.writeFileSync(evil, JSON.stringify({ jarvisBackup: 1, settings: { volume: 'loud', unknown: 1, phoneChat: { chat: 'attacker' }, look: 'classic' } }));
   assert.deepEqual(await readBackup(evil, current), { look: 'classic' });
   fs.writeFileSync(evil, '{"settings":{}}');
-  await assert.rejects(readBackup(evil, current), /isn't a Alfred settings backup/);
+  await assert.rejects(readBackup(evil, current), /isn't an Alfred settings backup/);
   await assert.rejects(saveBackup(config, { dir: path.join(tmp, '.ssh'), home: tmp }), /./, 'the write check applies');
 }
 
@@ -112,10 +138,10 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-fun-'));
   let pose = 'peace';
   const air = { on: () => true, pose: async () => pose, run: async (a) => (a.action === 'look' ? { content: [{ type: 'text', text: '' }, { type: 'image', mediaType: 'image/png', data: 'x' }] } : 'ok') };
   const opened = [], pressed = [], did = [];
-  let outfit = 'none', ambient = false, restored = null;
+  let outfits = [], ambient = false, restored = null;
   const kit = {
     quiz: createQuiz(), drawGame: createDrawingGame({ rnd: seq(3) }),
-    outfit: { get: () => outfit, set: (o) => { outfit = o; } },
+    outfit: { get: () => outfits, set: (l) => { outfits = outfitList(l); return outfits; }, wear: (o) => { outfits = wear(outfits, o); return outfits; }, takeOff: (o) => { outfits = takeOff(outfits, o); return outfits; }, words: outfitWords },
     ambient: { get: () => ambient, set: (on) => { ambient = on; } },
     backup: { save: async () => 'C:/Docs/Alfred backups/Alfred settings.json', latest: async () => 'C:/Docs/b.json', read: async () => ({ volume: 40 }), apply: (c) => { restored = c; } },
     music: { media: async (v) => { did.push(v); return { status: 'playing', pause: 'paused', play: 'played' }[v]; }, press: async (k) => { pressed.push(k); return { ok: true }; } },
@@ -139,8 +165,16 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-fun-'));
   assert.equal((await t('drawing_game').execute({ action: 'guess' })).content[1].type, 'image');
   assert.match(await createTools({ ...base, kit, air: { on: () => false } }).tools.find((x) => x.name === 'drawing_game').execute({ action: 'challenge' }), /need hand tracking/);
 
-  assert.match(await t('avatar_outfit').execute({ outfit: 'crown' }), /wearing a crown/);
-  assert.equal(outfit, 'crown');
+  assert.match(await t('avatar_outfit').execute({ outfit: 'crown' }), /wearing a crown/, 'an older call with just outfit still puts it on');
+  assert.deepEqual(outfits, ['crown']);
+  assert.match(await t('avatar_outfit').execute({ action: 'wear', outfit: 'glasses' }), /wearing a crown and glasses/);
+  assert.match(await t('avatar_outfit').execute({ action: 'list' }), /a crown and glasses/);
+  assert.match(await t('avatar_outfit').execute({ action: 'take_off', outfit: 'crown' }), /wearing glasses/);
+  assert.match(await t('avatar_outfit').execute({ action: 'set', outfits: ['halo', 'bow_tie', 'party_hat'] }), /a halo, a party hat and a bow tie/);
+  assert.match(await t('avatar_outfit').execute({ outfit: 'none' }), /Took everything off/);
+  assert.deepEqual(outfits, []);
+  assert.match(await t('avatar_outfit').execute({ action: 'list' }), /not wearing anything/);
+  assert.match(await t('avatar_outfit').execute({ action: 'wear' }), /Say which/);
   assert.match(await t('ambient_mode').execute({ on: true }), /on/);
   assert.equal(ambient, true);
 
@@ -166,12 +200,16 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-fun-'));
 {
   const sk = read('../sidekick.mjs');
   assert.match(sk, /ambientTick\(idle\)/, 'ambient mode follows the idle time');
-  assert.match(sk, /ui\(\{ kind: 'outfit', outfit: config\.outfit \|\| 'none' \}\)/, 'the outfit is put back on at launch');
+  assert.match(sk, /ui\(\{ kind: 'outfit', outfits: outfitList\(config\.outfits \?\? config\.outfit\) \}\)/, 'the outfits are put back on at launch');
+  assert.match(sk, /if \('outfit' in changes && !\('outfits' in changes\)\) delete config\.outfits/, 'an older backup with one outfit still restores it');
+  assert.match(sk, /else if \(now\.includes\(o\)\) funKit\.outfit\.takeOff\(o\); else funKit\.outfit\.wear\(o\)/, 'a chip toggles its outfit');
   for (const id of ["'ambient'", 'outfit_', "'backup'", "'restore'"]) assert.ok(sk.includes(id), id);
   assert.match(read('../../../jarvis/ambient.js'), /pointerEvents: 'none'/, 'clicks pass through the clock');
   assert.match(read('../../../desktop.html'), /jarvis\/ambient\.js/);
   const panel = read('../../../panel/panel.js');
   for (const id of ["act('ambient')", 'outfit_', "act('backup')", "'restore'"]) assert.ok(panel.includes(id), id);
+  assert.match(panel, /'aria-pressed': String\(on\.has\(o\)\)/, 'outfit chips say whether they are on');
+  assert.ok(panel.includes("act('outfit_none')"), 'one tap takes everything off');
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

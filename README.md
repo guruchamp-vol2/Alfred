@@ -322,8 +322,9 @@ everything stays on your computer.
 - **Quiz:** "quiz me on capitals" or "quiz me from my notes". Alfred asks, you answer, and it keeps the score
 - **Drawing game:** "give me something to draw" (Alfred picks a word and times you while you draw in the air, then
   scores it), or "guess what I'm drawing"
-- **Outfits:** "put on a crown". Crown, top hat, party hat, Santa hat, cap, glasses, bow tie, headphones or halo, or
-  pick one on the Appearance page
+- **Outfits:** "put on a crown and glasses". One hat (crown, top hat, party hat, Santa hat or cap) plus glasses, a
+  bow tie, headphones and a halo, all at once; "take off the hat" or "take it all off". Or tap them on
+  the Appearance page
 - **Music:** "play lofi on Spotify" opens Spotify's search and starts the top result. "Pause", "next song", "turn it
   up" work with whatever is playing (Spotify, a browser tab, Media Player). "Play it on YouTube" uses YouTube instead
 - **Ambient mode** (Routines): after five minutes away from the keyboard, a quiet clock with the date and your next

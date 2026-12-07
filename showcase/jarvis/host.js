@@ -199,7 +199,7 @@
   // One place per setting: in notch mode everything (state and replies) is in the capsule.
   const capR = notchOn;
   const N = () => Alfred.notch;
-  // With the capsule on, a Alfred still out by the cursor from before goes, so the two never show together (#165).
+  // With the capsule on, an Alfred still out by the cursor from before goes, so the two never show together (#165).
   const sendAlfredAway = () => { const a = getAgent(); if (a?.visible && !responding) a.hide(); };
   if (Alfred.notch) Alfred.notch._busy = () => responding;
   const toolWords = (anim) => {
@@ -727,7 +727,7 @@
     if (m.kind === 'captions' || m.kind === 'qr' || m.kind === 'timers' || m.kind === 'ambience') { Alfred.extras?.handle(m); return; } // extras.js // find my PC, from the phone
     if (m.kind === 'saver') { Alfred.saver = !!m.on; return; } // battery saver: lighter animation and camera checks
     if (m.kind === 'pet') { for (const t of Alfred.tiles ?? []) t.creature.pet?.(m.mood); return; }
-    if (m.kind === 'outfit') { for (const t of Alfred.tiles ?? []) t.creature.setOutfit?.(m.outfit); return; } // avatar_outfit
+    if (m.kind === 'outfit') { for (const t of Alfred.tiles ?? []) { if (Array.isArray(m.outfits)) t.creature.setOutfits?.(m.outfits); else t.creature.setOutfit?.(m.outfit); } return; } // avatar_outfit
     if (m.kind === 'ambient') { Alfred.ambient?.handle(m); return; } // the idle clock (ambient.js)
     if (m.kind === 'look') {
       for (const t of Alfred.tiles ?? []) t.creature.setLook?.(m.look);

@@ -805,9 +805,8 @@
   function appearancePage() {
     const tabs = [['look', 'Look'], ['size', 'Size']], t = pageTab('appearance', tabs);
     const head = el('div', { className: 'mhead' }, tabRow('Appearance', 'look-panel', tabs, t, (id) => { ui.tabs.appearance = id; }));
-    const OUTFIT_LABEL = { none: 'None', crown: 'Crown', top_hat: 'Top hat', party_hat: 'Party hat', santa_hat: 'Santa hat', cap: 'Cap', glasses: 'Glasses', bow_tie: 'Bow tie', headphones: 'Headphones', halo: 'Halo' };
-    const outfit = state.fun ? group('Outfit', 'Something to wear. Or ask me: “put on a crown”.', null,
-      picks('Outfit', (state.fun.outfits ?? ['none']).map((o) => [o, OUTFIT_LABEL[o] ?? o]), state.fun.outfit, (x) => act(`outfit_${x}`), 'outfit'),
+    const outfit = state.fun ? group('Outfits', 'Wear a few at once. Or ask me: “put on a crown and glasses”.', null,
+      outfitChips(state.fun),
       el('div', { className: 'setting' },
         el('span', {}, 'Your own look', el('small', { className: 'wrap', textContent: state.fun.skin ? 'Using your picture. Or say “draw my face in the air and use it”.' : 'Pick a picture (a face works best) and I wear it. Or draw one in the air and ask me to use it.' })),
         [link('Pick a picture', pickSkin, { k: 'skinpick', aria: 'Pick a picture for my look' }), state.fun.skin ? link('Back to usual', () => act('skinclear'), { k: 'skinclear' }) : null]),
@@ -1168,6 +1167,16 @@
       r.readAsDataURL(file);
     });
     f.click();
+  }
+  // Outfits: chips that each go on or off (one hat at a time; glasses, a bow tie, headphones and a halo go with anything).
+  function outfitChips(f) {
+    const on = new Set(f.wearing ?? []);
+    const LABEL = { crown: '👑 Crown', top_hat: '🎩 Top hat', party_hat: '🥳 Party hat', santa_hat: '🎅 Santa hat', cap: '🧢 Cap', glasses: '👓 Glasses', bow_tie: '🎀 Bow tie', headphones: '🎧 Headphones', halo: '😇 Halo' };
+    return el('div', { className: 'setting outfits' },
+      el('span', {}, 'Outfits', el('small', { className: 'wrap', textContent: on.size ? `Wearing: ${[...on].map((o) => LABEL[o]?.replace(/^\S+ /, '') ?? o).join(', ')}. Mix a hat with glasses, a bow tie, headphones and a halo.` : 'Pick as many as you like: one hat, plus glasses, a bow tie, headphones and a halo.' })),
+      el('div', { className: 'chips', role: 'group', 'aria-label': 'Outfits' },
+        ...(f.outfits ?? []).filter((o) => o !== 'none').map((o) => el('button', { className: `px chord${on.has(o) ? ' on' : ''}`, type: 'button', 'aria-pressed': String(on.has(o)), 'data-k': `outfit:${o}`, on: { click: () => act(`outfit_${o}`) } }, el('span', { className: 'px cap', textContent: LABEL[o] ?? o }))),
+        on.size ? el('button', { className: 'link', type: 'button', 'data-k': 'outfit:none', on: { click: () => act('outfit_none') } }, 'Take all off') : null));
   }
   function cityForm() {
     const input = el('input', { type: 'text', id: 'key-briefcity', autocomplete: 'off', placeholder: 'City', 'aria-label': 'Briefing city', maxLength: 60, value: state.desk?.briefCity ?? '' });
