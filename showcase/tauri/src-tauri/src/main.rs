@@ -2251,6 +2251,9 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
                 // Dancing to music: the helper listens to the speakers for the beat (Windows helper only).
                 let dance = msg.get("dance").and_then(Value::as_bool) == Some(true);
                 to_voice(app, &json!({ "cmd": "beats", "on": dance }));
+                // Live captions: the helper reads what the speakers play (Windows helper only).
+                let captions = msg.get("captions").and_then(Value::as_bool) == Some(true);
+                to_voice(app, &json!({ "cmd": "captions", "on": captions }));
             } else {
                 stop_voice(app);
             }

@@ -242,6 +242,30 @@ On the panel's **Abilities** page, under **Routines › Smarter**:
   hold ☝️ for every window at once
 - **Battery saver** (General): lighter animation and slower camera checks while unplugged (or always)
 
+## Everyday helpers
+
+Just ask; most also have a tile on Home.
+
+- **Live captions** (Windows, voice control on): subtitles for anything playing on your computer, worked out here
+- **Text on screen:** "copy the text from this picture" (drag a box around it), "read what's in this window",
+  "translate what's on my screen into English", using Windows' own text recognition
+- **Read it to me:** your clipboard, the window in front, or a text file, read aloud a part at a time
+- **Screen recorder:** "record my screen" and "stop recording" (Windows Game Bar; saved in Videos › Captures)
+- **Alarms** that ring loudly ("wake me at 7 on weekdays"; "snooze" or "stop"), **cooking timers** on screen,
+  several at once ("pasta 10 minutes, oven 25"), **habits** with reminders and streaks ("remind me to drink water 8
+  times a day"), a **sleep timer** that fades the music out, and **background sounds** (rain, ocean, café, fire,
+  white, pink or brown noise)
+- **Birthdays:** "Mum's birthday is 14 March", and you're told the day before and on the day
+- **Disk cleanup:** the biggest files and duplicate copies, moved to the Recycle Bin only after you pick them
+- **Wi-Fi doctor:** a speed test, the lag and the Wi-Fi signal, with fixes; **Bluetooth** on, off and "connect my
+  headphones"
+- **QR codes:** "show this link as a QR code" to open it on your phone; **passwords:** "make me a strong password"
+  (copied to your clipboard, never shown or kept)
+- **News** on topics you pick (in the morning briefing too), **live sports scores** for teams you follow, **rain
+  alerts** for your city, and **receipts:** show a receipt and Jarvis records what you spent
+- **Typing trainer** (a tile on Home), a **language buddy** ("let's practise Spanish, I'm a beginner") and
+  **story mode** ("tell me an interactive mystery")
+
 ## Calendar, email and a slow computer
 
 On **Abilities › Routines › Calendar and email**:

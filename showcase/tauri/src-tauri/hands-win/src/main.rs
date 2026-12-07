@@ -195,6 +195,23 @@ fn windows_main(cmd: &str, args: &[String]) -> ! {
                 Err(e) => fail(&e),
             }
         }
+        // All the text in a window or on the main display, line by line (copy it, translate it, read it out).
+        "ocr-text" => {
+            let Some(t) = arg(1) else { fail("usage: ocr-text <target>") };
+            let w = if t == "screen" { None } else { Some(resolve(t).unwrap_or_else(|| fail("No matching window is open."))) };
+            match ocr::ocr_text(w.as_ref()) {
+                Ok(lines) => out(json!({ "ok": true, "lines": lines })),
+                Err(e) => fail(&e),
+            }
+        }
+        // All the text in a picture file (an area they selected, a photo).
+        "ocr-file" => {
+            let Some(p) = arg(1) else { fail("usage: ocr-file <png>") };
+            match ocr::ocr_file(p) {
+                Ok(lines) => out(json!({ "ok": true, "lines": lines })),
+                Err(e) => fail(&e),
+            }
+        }
         // Looks through every window of the app ("app:X"), or every window on screen ("screen"), front to back.
         "find-text" => {
             let (Some(t), Some(q)) = (arg(1), arg(2)) else { fail("usage: find-text <target> <text>") };

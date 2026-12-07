@@ -73,6 +73,8 @@ struct Job {
     last: bool,
     /// A read of something said while listening for the wake phrase.
     wake: bool,
+    /// A few seconds of what the speakers played, for live captions (sent straight out as a caption).
+    caption: bool,
 }
 
 fn model_present(dir: &Path) -> bool {
@@ -118,8 +120,19 @@ fn spawn_engine(dir: PathBuf, tx: Sender<Ev>) -> (Sender<Job>, thread::JoinHandl
         };
         while let Ok(first) = jrx.recv() {
             // Only the newest live read matters; a closing read always runs.
-            let mut jobs = vec![first];
-            jobs.extend(jrx.try_iter());
+            let mut all = vec![first];
+            all.extend(jrx.try_iter());
+            // Live captions: the newest stretch of the speakers' sound, read and sent out as it is.
+            let (caps, mut jobs): (Vec<Job>, Vec<Job>) = all.into_iter().partition(|j| j.caption);
+            if let Some(c) = caps.into_iter().last() {
+                let text = transcribe(&mut asr, c.audio);
+                if !text.is_empty() {
+                    emit(json!({ "type": "caption", "text": text }));
+                }
+            }
+            if jobs.is_empty() {
+                continue;
+            }
             let job = match jobs.iter().rposition(|j| j.last) {
                 Some(i) => jobs.swap_remove(i),
                 None => jobs.pop().expect("at least one job"),
@@ -232,6 +245,8 @@ struct Voice {
     print: Option<Vec<f32>>,
     // Listening to the speakers for the beat while Jarvis dances (beat.rs); None when off.
     beats: Option<audio::Source>,
+    // Listening to the speakers for live captions; None when off.
+    captions: Option<audio::Source>,
     spoke: bool,
     /// Opened by the app, not by a key (auto-listen): only a sustained voice starts reading (VOICE_ONSET).
     needs_voice: bool,
@@ -292,6 +307,7 @@ impl Voice {
             report_empty: false,
             print: None,
             beats: None,
+            captions: None,
             spoke: false,
             needs_voice: false,
             voice_run: 0.0,
@@ -534,7 +550,7 @@ impl Voice {
         }
         self.read_at = now;
         self.read_len = audio.len();
-        self.reading = engine.send(Job { take: self.take, audio, last: false, wake: false }).is_ok();
+        self.reading = engine.send(Job { take: self.take, audio, last: false, wake: false, caption: false }).is_ok();
     }
 
     fn finish(&mut self) {
@@ -560,7 +576,7 @@ impl Voice {
         let audio = std::mem::take(&mut *self.buf.lock().unwrap());
         self.print = print::voice_print(&audio, RATE);
         match &self.engine {
-            Some(engine) if self.spoke && engine.send(Job { take: self.take, audio, last: true, wake: false }).is_ok() => self.final_until = Some(now + FINAL_TIMEOUT),
+            Some(engine) if self.spoke && engine.send(Job { take: self.take, audio, last: true, wake: false, caption: false }).is_ok() => self.final_until = Some(now + FINAL_TIMEOUT),
             _ => self.finalize(),
         }
     }
@@ -812,7 +828,7 @@ impl Voice {
                     buf[start.min(buf.len())..].to_vec()
                 };
                 if let Some(engine) = &self.engine {
-                    self.wake_reading = engine.send(Job { take: self.take, audio, last: false, wake: true }).is_ok();
+                    self.wake_reading = engine.send(Job { take: self.take, audio, last: false, wake: true, caption: false }).is_ok();
                 }
                 return;
             }
@@ -886,6 +902,36 @@ impl Voice {
                     self.stop_wake(); // wake listening starts again on the new mic
                 }
                 Some("wake") => self.set_wake(msg.get("on").and_then(Value::as_bool) == Some(true)),
+                // Live captions: the speakers' sound, read a few seconds at a time by the same speech model (Windows).
+                Some("captions") => {
+                    if msg.get("on").and_then(Value::as_bool) == Some(true) {
+                        if self.captions.is_none() {
+                            match self.engine.clone() {
+                                None => emit(json!({ "type": "captions", "ok": false, "error": "the speech model isn't loaded (turn on voice control)" })),
+                                Some(engine) => {
+                                    let mut rs: Option<audio::Resampler> = None;
+                                    let mut buf: Vec<f32> = Vec::new();
+                                    match audio::open_loopback(move |data, rate| {
+                                        rs.get_or_insert_with(|| audio::Resampler::new(rate)).push(data, &mut buf);
+                                        if buf.len() >= (RATE as f32 * 3.5) as usize {
+                                            let chunk = std::mem::take(&mut buf);
+                                            // Quiet: nothing to read, so nothing sent.
+                                            let rms = (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32).sqrt();
+                                            if rms > 0.004 {
+                                                let _ = engine.send(Job { take: 0, audio: chunk, last: false, wake: false, caption: true });
+                                            }
+                                        }
+                                    }) {
+                                        Ok(src) => { self.captions = Some(src); log("live captions on"); }
+                                        Err(e) => emit(json!({ "type": "captions", "ok": false, "error": e })),
+                                    }
+                                }
+                            }
+                        }
+                    } else if self.captions.take().is_some() {
+                        log("live captions off");
+                    }
+                }
                 // Dancing to music: listen to the speakers for the beat (Windows), or stop.
                 Some("beats") => {
                     if msg.get("on").and_then(Value::as_bool) == Some(true) {

@@ -452,3 +452,9 @@ html, body { height: 100%; background: transparent; }
 .sgroup[hidden], .sgroup [hidden] { display: none !important; }
 .shead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; padding-bottom: 4px; border-bottom: 1px dashed var(--line-hi);
   font-size: var(--t-small); text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.8; }
+
+/* ---- the typing trainer ---- */
+.typing-target { font: 500 18px/1.5 ui-monospace, monospace; letter-spacing: 0.02em; padding: 10px 0; word-break: break-word; }
+.typing-target .ok { color: var(--acc, #78ffe2); }
+.typing-target .bad { color: #ff8a8a; text-decoration: underline; }
+.typing-target .now { background: rgba(120, 255, 226, 0.25); }

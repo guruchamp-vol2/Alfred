@@ -8,7 +8,7 @@ import { CONFIG_PATH, DATA_DIR, JARVIS_DIR } from './datadir.mjs';
 import { Agent } from '@kenkaiiii/gg-agent';
 import { ClaudeCodeAgent, claudeCodeInstaller, closeSpare } from './claudecode.mjs';
 import { codexModels, probeCodex, resolveCodex } from './codex.mjs';
-import { SAFE, checkDrawAction, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, toolLog } from './safety.mjs';
+import { SAFE, checkDrawAction, checkFetch, checkLink, checkMcpCall, checkOpen, checkRead, checkWrite, isYes, toolLog } from './safety.mjs';
 import { agentsRoot, createAgents, holdAfterLaunch, newsDesk, wantsAgent } from './agents.mjs';
 import { agentEvents, stallWatch } from './agentstream.mjs';
 import { CATALOG_PROVIDERS, createCatalogs } from './catalogs.mjs';
@@ -57,6 +57,10 @@ import { createDecks, homeworkLine } from './study.mjs';
 import { breakAfter, chart, createFocusStats } from './focusstats.mjs';
 import { LIST_ARGS, parseUpgrades, upgradeArgs } from './winget.mjs';
 import { findFiles, hitsText } from './findfiles.mjs';
+import { alarmText, createAlarms, createBirthdays, createHabits, createTimers, parseDuration, timersText } from './daily.mjs';
+import { LEAGUES, SPEED_URL, forecastUrl, gameText, gamesFor, geocodeUrl, leagueUrl, netAdvice, parseScoreboard, parseWlan, rainSoon, scoreNews } from './infokit.mjs';
+import { RECYCLE_PS, bigFiles, cleanupText, deletable, duplicates } from './diskclean.mjs';
+import { createExpenses, expensesText } from './expenses.mjs';
 import { calendarText, cleanCalendarLink, createCalendar, dueSoon, meetingLink } from './calendar.mjs';
 import { createMail, imapHost, mailText } from './mail.mjs';
 import { diagnose, doctorText, gather } from './doctor.mjs';
@@ -108,7 +112,10 @@ console.log = console.info = (...a) => console.error(...a);
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 // While the setup guide is open, Sidekick talks through it instead of the desktop overlay.
 let onboarding = false;
-let focusBlock = null, focusTimer = null; // focus mode (below)
+let focusBlock = null, focusTimer = null;
+// The everyday kit's state (extrasKit, further down): up here, because the panel's state reads it from the start.
+const WINDOWS = process.platform === 'win32';
+let alarmRinging = null, recording = false, sleepTimer = null, readParts = [], lastScan = [], scoresSeen = new Map(), rainSaidAt = 0; // focus mode (below)
 let firedReminders = []; // [{ id, at }]: what went off lately, so "snooze" alone knows which (snooze.mjs)
 let syncInfo = { at: null, error: null }, syncing = null, syncSoonTimer = null, syncKey = null, syncAllowOnce = false; // memory sync (below)
 let intro = null; // the get-to-know-you chat, while it's on
@@ -809,8 +816,9 @@ function micBoosts() { return [0, 6, 12, 18]; }
 function micBoost() { return micBoosts().includes(config.micBoost) ? config.micBoost : 0; }
 const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn } = createTools({
   focus: HANDS_OK ? { start: (m, t, pomo) => startFocus(m, t, pomo), stop: () => stopFocus() } : null,
-  study: { homework: (on) => studyKit.homework(on), cards: (a) => studyKit.cards(a) }, apps: process.platform === 'win32' ? { list: () => appsKit.list(), upgrade: (id) => appsKit.upgrade(id) } : null,
+  everyday: { captions: !!config.captions, captionsOk: WINDOWS && VOICE_OK, recording, alarmRinging: !!alarmRinging }, study: { homework: (on) => studyKit.homework(on), cards: (a) => studyKit.cards(a) }, apps: process.platform === 'win32' ? { list: () => appsKit.list(), upgrade: (id) => appsKit.upgrade(id) } : null,
   dictation: (on) => setDictation(on), focusStats: () => focusStatsText(),
+  extras: new Proxy({}, { get: (_, k) => extrasKit?.[k] }),
   firedReminders: () => firedReminders,
   allowActions: () => config.allowActions, skipAllow: () => !!config.allowActions && !!config.skipAllow, ask, openUrl, userName,
   ui: (m) => { if (!liveCall.holdDraw(m)) ui(m); },
@@ -1066,6 +1074,241 @@ async function saverTick() {
   if (on !== saverNow) { saverNow = on; ui({ kind: 'saver', on }); logLine('battery_saver', { on }); panel(); }
 }
 setInterval(() => { saverTick().catch(() => {}); }, 60_000).unref?.();
+// ---------- the everyday kit (extratools.mjs): captions, reading aloud, the day, the computer, information ----------
+const alarms = createAlarms({ file: path.join(DATA_DIR, 'alarms.json') });
+const timers = createTimers();
+const habitLog = createHabits({ file: path.join(DATA_DIR, 'habits.json') });
+const birthdays = createBirthdays({ file: path.join(DATA_DIR, 'birthdays.json') });
+const expenses = createExpenses({ file: path.join(DATA_DIR, 'expenses.json') });
+// A web request for these: the same address check as web_fetch, and a time limit.
+async function getJson(u, ms = 12_000) {
+  const v = await checkFetch(u);
+  if (v.level === 'block') throw new Error(v.reason);
+  const r = await fetch(u, { signal: AbortSignal.timeout(ms) });
+  if (!r.ok) throw new Error(`it answered ${r.status}`);
+  return r.json();
+}
+const PS_ARGS = ['-NoProfile', '-NonInteractive', '-Command'];
+const BT_PS = (want) => "Add-Type -AssemblyName System.Runtime.WindowsRuntime; $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | ? { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]; Function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $task.Wait(-1) | Out-Null; $task.Result }; [Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null; [Windows.Devices.Radios.RadioAccessStatus,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null; [Windows.Devices.Radios.RadioState,Windows.System.Devices,ContentType=WindowsRuntime] | Out-Null; Await ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null; $radios = Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]]); $bt = $radios | ? { $_.Kind -eq 'Bluetooth' } | Select-Object -First 1; if (-not $bt) { 'none'; exit }" + (want ? `; Await ($bt.SetStateAsync('${want === 'on' ? 'On' : 'Off'}')) ([Windows.Devices.Radios.RadioAccessStatus]) | Out-Null` : '') + '; "state $($bt.State)"; Get-PnpDevice -Class Bluetooth -PresentOnly -ErrorAction SilentlyContinue | ? { $_.FriendlyName -and $_.FriendlyName -notmatch "Enumerator|Adapter|Radio|Microsoft|Intel|Realtek|Generic|Bluetooth Device|Transport|Service|Protocol" } | % { "dev $($_.Status) $($_.FriendlyName)" }';
+const practiceLine = () => (config.practice ? `- Language practice is ON: talk with them in ${config.practice.language} at ${config.practice.level} level. Keep sentences short and natural, ask them questions back, and after each of their replies gently correct one mistake (the right way to say it, briefly, in ${config.practice.language} then in English). Switch to English only if they're lost or ask.\n` : '');
+const storyLine = () => (config.story ? `- Story mode is ON (${config.story.genre || 'any genre'}): tell an interactive story in short parts (four to six sentences, vivid, in character), each ending with two or three numbered choices; carry on from the one they pick, and keep track of what happened.\n` : '');
+const extrasKit = {
+  captions: WINDOWS ? (on) => {
+    if (on && !(VOICE_OK && config.voice)) return 'Live captions need voice control on (Listening page): they use the same speech model.';
+    config.captions = !!on; saveConfig(); voiceConfig(); ui({ kind: 'captions', on: !!on }); menu();
+    return on ? 'Live captions on: what the computer plays shows as subtitles at the bottom of the screen (English and 24 other European languages, worked out here).' : 'Live captions off.';
+  } : null,
+  async readAloud(source, { path: p, text, screenText }) {
+    let all = '';
+    if (source === 'next') { if (!readParts.length) return 'There is nothing more to read.'; }
+    else {
+      if (source === 'clipboard') all = await clipGet().catch(() => '') ?? '';
+      else if (source === 'window') { const r = await screenText('front'); all = r.lines.map((l) => l.text).join('\n'); }
+      else if (source === 'text') all = String(text ?? '');
+      else if (source === 'file') {
+        const f = String(p ?? '').replace(/^~(?=$|[\\/])/, HOME), v = checkRead(f, HOME);
+        if (v.level === 'block') return `I can't read that file: ${v.reason}`;
+        if (!/\.(txt|md|markdown|csv|log|json|html?)$/i.test(f)) return 'For reading aloud, give a text file (.txt, .md). For a PDF or Word file, open it and read the window instead.';
+        all = (await fs.readFile(f, 'utf8')).slice(0, 200_000);
+        if (/\.html?$/i.test(f)) all = all.replace(/<[^>]+>/g, ' ');
+      }
+      all = all.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+      if (!all) return 'There was nothing to read there.';
+      // Parts of about 2,500 characters, cut at paragraph or sentence ends.
+      readParts = [];
+      while (all.length) { let cut = all.length <= 2600 ? all.length : Math.max(all.lastIndexOf('\n', 2600), all.lastIndexOf('. ', 2600) + 1); if (cut < 800) cut = 2600; readParts.push(all.slice(0, cut).trim()); all = all.slice(cut); }
+    }
+    const part = readParts.shift();
+    return `Read this aloud as your whole reply, word for word, with no comments before or after${readParts.length ? ` (then ask in a few words if they want the next part: ${readParts.length} more)` : ''}:\n\n${part}`;
+  },
+  recorder: WINDOWS ? async (action) => {
+    if ((action === 'start') === recording) return recording ? 'Already recording.' : 'Not recording.';
+    await press('record').catch(() => {});
+    recording = action === 'start'; menu();
+    logLine('screen_record', { on: recording });
+    return recording ? 'Recording the window in front (Game Bar). Say "stop recording" to finish.' : 'Stopped recording: it is in Videos › Captures.';
+  } : null,
+  async alarms({ action, time, label, days, which, minutes }) {
+    if (action === 'set') { const a = await alarms.add(time, label, days); return `Alarm set: ${alarmText(a)}, next ${fmtWhen(a.at)}.`; }
+    if (action === 'list') { const l = await alarms.list(); return l.length ? l.map((a) => `#${a.id} ${alarmText(a)} · next ${fmtWhen(a.at)}`).join('\n') : 'No alarms set.'; }
+    if (action === 'cancel') { const n = await alarms.cancel(which); return n ? `Cancelled ${n} alarm${n === 1 ? '' : 's'}.` : 'No alarm matched.'; }
+    if (action === 'stop' || action === 'snooze') {
+      if (!alarmRinging) return 'No alarm is ringing.';
+      const a = alarmRinging; alarmRinging = null; ringPc(false);
+      if (action === 'snooze') { await alarms.snooze(a, minutes || 9); return `Snoozed for ${minutes || 9} minutes.`; }
+      return 'Alarm stopped. Good morning!';
+    }
+    return 'Unknown action.';
+  },
+  timers({ action, name, duration }) {
+    if (action === 'start') { const ms = parseDuration(duration); if (!ms) return 'Say how long, like "10 minutes".'; const t = timers.add(name, ms); ui({ kind: 'timers', list: timers.list() }); return `Timer "${t.name}" set for ${duration}.`; }
+    if (action === 'cancel') { const n = timers.cancel(name); ui({ kind: 'timers', list: timers.list() }); return n ? 'Cancelled.' : 'No timer matched.'; }
+    return timersText(timers.list());
+  },
+  async habits({ action, name, target, every, count }) {
+    if (action === 'add') { const h = await habitLog.add(name, target, every); return `Tracking "${h.name}": ${h.target} a day${h.every ? `, reminders every ${h.every} minutes until it's done` : ''}.`; }
+    if (action === 'log') { const h = await habitLog.log(name, count || 1); return `${h.name}: ${h.today}/${h.target} today${h.today >= h.target ? ' ✓' : ''} · streak ${h.streak} day${h.streak === 1 ? '' : 's'}.`; }
+    if (action === 'remove') return (await habitLog.remove(name)) ? `Stopped tracking ${name}.` : `No habit called ${name}.`;
+    const l = await habitLog.status();
+    return l.length ? l.map((h) => `${h.name}: ${h.today}/${h.target} today · streak ${h.streak}`).join('\n') : 'No habits yet. Add one (like water, 8 a day, every 60 minutes).';
+  },
+  sleepTimer(minutes) {
+    clearTimeout(sleepTimer); sleepTimer = null;
+    const m = Math.max(0, Math.min(600, Number(minutes) || 0));
+    if (!m) return 'Sleep timer off.';
+    sleepTimer = setTimeout(async () => {
+      sleepTimer = null; logLine('sleep_timer', { fired: true });
+      // Fade over half a minute, pause, then put the volume back for next time.
+      for (let i = 0; i < 15; i++) { await press('volume_down').catch(() => {}); await new Promise((r) => setTimeout(r, 2000)); }
+      await media('pause').catch(() => {});
+      for (let i = 0; i < 15; i++) await press('volume_up').catch(() => {});
+    }, m * 60_000);
+    sleepTimer.unref?.();
+    return `Sleep timer set: in ${m} minutes the sound fades out and pauses.`;
+  },
+  ambience(sound, volume) { ui({ kind: 'ambience', on: sound !== 'off', sound, volume: Math.max(0.05, Math.min(1, Number(volume) || 0.35)) }); return sound === 'off' ? 'Background sound off.' : `Playing ${sound} sounds. Say "stop the sounds" to end them.`; },
+  async birthdays({ action, name, date }) {
+    if (action === 'add') { const b = await birthdays.add(name, date); return `Saved: ${b.name}'s birthday is ${new Date(`2000-${b.md}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}.`; }
+    if (action === 'remove') return (await birthdays.remove(name)) ? `Removed ${name}.` : `No birthday for ${name}.`;
+    const l = await birthdays.list();
+    return l.length ? l.map((b) => `${b.name}: ${new Date(`2000-${b.md}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}`).join('\n') : 'No birthdays saved yet.';
+  },
+  disk: {
+    async scan() {
+      const roots = [desktopDir(HOME), documentsDir(HOME), downloadsDir(HOME), picturesDir(HOME), path.join(HOME, 'Videos'), path.join(HOME, 'Music'), process.env.OneDrive].filter(Boolean);
+      const files = await bigFiles([...new Set(roots)]);
+      const big = files.filter((f) => f.size >= 100 << 20).sort((a, b) => b.size - a.size);
+      const dups = await duplicates(files.filter((f) => f.size >= 1 << 20));
+      lastScan = [...big.map((f) => f.path), ...dups.flatMap((g) => g.slice(1).map((f) => f.path))];
+      return cleanupText({ big, dups }, HOME) + '\n\nOffer what could go, and recycle only what they pick (it goes to the Recycle Bin).';
+    },
+    async recycle(paths) {
+      const want = paths.map((p) => path.resolve(String(p).replace(/^~(?=$|[\\/])/, HOME)));
+      const ok = deletable(want, HOME, rawDirs());
+      if (!ok.length) return 'None of those can be moved (they are protected, or not files of theirs).';
+      const r = await runProgram('powershell.exe', [...PS_ARGS, RECYCLE_PS, ...ok], { timeout: 120_000 });
+      const done = (r.out.match(/^ok /gm) ?? []).length;
+      logLine('disk_recycle', { files: done });
+      return `Moved ${done} of ${ok.length} file${ok.length === 1 ? '' : 's'} to the Recycle Bin${ok.length < want.length ? ` (${want.length - ok.length} skipped: protected)` : ''}. They can be restored from there.`;
+    },
+    async clearTemp() { await openUrl('ms-settings:storagepolicies').catch(() => openUrl('ms-settings:storagesense')); return 'Opened Windows\' temporary files cleanup: they tick Temporary files and press Remove.'; },
+  },
+  network: {
+    async check() {
+      let online = true, mbps = null, pingMs = null;
+      try {
+        const v = await checkFetch(`${SPEED_URL}0`);
+        if (v.level === 'block') throw new Error(v.reason);
+        const times = [];
+        for (let i = 0; i < 3; i++) { const t0 = performance.now(); await (await fetch(`${SPEED_URL}0`, { signal: AbortSignal.timeout(5000) })).arrayBuffer(); times.push(performance.now() - t0); }
+        pingMs = Math.min(...times);
+        const t0 = performance.now(), r = await fetch(`${SPEED_URL}10000000`, { signal: AbortSignal.timeout(25_000) }), n = (await r.arrayBuffer()).byteLength;
+        mbps = (n * 8) / ((performance.now() - t0) / 1000) / 1e6;
+      } catch { online = mbps != null; }
+      const wifi = WINDOWS ? parseWlan((await runProgram('netsh', ['wlan', 'show', 'interfaces'])).out) : null;
+      const f = netAdvice({ mbps, pingMs, wifi, online });
+      logLine('network_check', { online, mbps: mbps && Math.round(mbps), ping: pingMs && Math.round(pingMs) });
+      return f.map((x) => `${{ bad: '🔴', warn: '🟡', ok: '🟢' }[x.level]} ${x.text}${x.fix ? ` Fix: ${x.fix}` : ''}`).join('\n');
+    },
+    async flushDns() { const r = await runProgram('ipconfig', ['/flushdns']); return r.ok ? 'Cleared the DNS cache. Try the site again.' : `That didn't work: ${r.error}`; },
+  },
+  bluetooth: WINDOWS ? async (action) => {
+    if (action === 'connect') { await openUrl('ms-settings:bluetooth').catch(() => {}); }
+    const r = await runProgram('powershell.exe', [...PS_ARGS, BT_PS(action === 'on' || action === 'off' ? action : null)], { timeout: 30_000 });
+    if (/^none/m.test(r.out)) return 'This computer has no Bluetooth radio.';
+    const state = /^state (\w+)/m.exec(r.out)?.[1] ?? 'unknown', devs = [...r.out.matchAll(/^dev (\S+) (.+)$/gm)].map((m) => `${m[2].trim()}${m[1] === 'OK' ? ' (connected)' : ''}`);
+    return `Bluetooth is ${state.toLowerCase()}.${devs.length ? ` Paired: ${[...new Set(devs)].join(', ')}.` : ''}${action === 'connect' ? ' I opened Bluetooth settings: they pick the device there (or Add device to pair a new one).' : ''}`;
+  } : null,
+  qr(text, label) { ui({ kind: 'qr', on: true, text: String(text), label: label || '', seconds: 60 }); logLine('qr', {}); return 'Showing the QR code for a minute: they point their phone\'s camera at it.'; },
+  forgetClip: (t) => clipHistory.ignore?.(t),
+  async news({ action, topics }) {
+    if (action === 'set') { config.newsTopics = (topics ?? []).map((t) => String(t).trim()).filter(Boolean).slice(0, 6); saveConfig(); menu(); return config.newsTopics.length ? `News topics: ${config.newsTopics.join(', ')}. They're in the morning briefing too.` : 'News topics cleared.'; }
+    const t = config.newsTopics ?? [];
+    if (action === 'show') return t.length ? `News topics: ${t.join(', ')}.` : 'No news topics yet.';
+    if (!t.length) return 'No news topics yet: ask which ones they want (action set).';
+    return `Make a short news round-up: for each topic (${t.join(', ')}), one web_search for today's news, then one or two sentences on the most important story. No lists drawn.`;
+  },
+  async sports({ action, league, team }) {
+    const key = league ? Object.keys(LEAGUES).find((k) => k === String(league).toLowerCase() || k.includes(String(league).toLowerCase())) : null;
+    if (action === 'following') { const f = config.sportsFollow ?? []; return f.length ? `Following: ${f.map((x) => `${x.team} (${x.league})`).join(', ')}.` : 'Not following any teams.'; }
+    if (action === 'unfollow') { config.sportsFollow = (config.sportsFollow ?? []).filter((x) => !x.team.toLowerCase().includes(String(team ?? '').toLowerCase())); saveConfig(); return 'Unfollowed.'; }
+    if (!key) return `Say the league: ${Object.keys(LEAGUES).join(', ')}.`;
+    if (action === 'follow') { if (!team) return 'Say which team.'; config.sportsFollow = [...(config.sportsFollow ?? []).filter((x) => x.team.toLowerCase() !== team.toLowerCase()), { league: key, team }]; saveConfig(); return `Following ${team}: I'll say when a game starts, when the score changes, and the final score.`; }
+    const games = gamesFor(parseScoreboard(await getJson(leagueUrl(key))), team);
+    return games.length ? games.slice(0, 12).map(gameText).join('\n') : `No ${team ? `${team} ` : ''}games on the ${key} scoreboard today.`;
+  },
+  async weather({ action, city }) {
+    if (action === 'off') { config.weatherAlert = null; saveConfig(); return 'Rain alerts off.'; }
+    if (action === 'on') {
+      const c = String(city || config.briefCity || '').trim();
+      if (!c) return 'Say which city.';
+      const g = (await getJson(geocodeUrl(c))).results?.[0];
+      if (!g) return `I couldn't find ${c}.`;
+      config.weatherAlert = { city: g.name, lat: g.latitude, lon: g.longitude }; saveConfig();
+      return `Rain alerts on for ${g.name}${g.country ? `, ${g.country}` : ''}: I'll say about 20 minutes before rain starts.`;
+    }
+    const w = config.weatherAlert;
+    if (!w) return 'Rain alerts are off: turn them on with a city first.';
+    const r = rainSoon(await getJson(forecastUrl(w.lat, w.lon)));
+    return r ? `Rain in about ${r.minutes} minutes in ${w.city} (${r.mm} mm).` : `No rain expected in the next hour in ${w.city}.`;
+  },
+  async expenses({ action, shop, total, date, currency, category, note, month, id }) {
+    if (action === 'add') { const e = await expenses.add({ shop, total, date, currency, category, note }); return `Recorded #${e.id}: ${e.shop}, ${e.total}${e.currency ? ` ${e.currency}` : ''} (${e.category}).`; }
+    if (action === 'remove') return (await expenses.remove(id)) ? 'Removed.' : 'No such receipt.';
+    return expensesText(await expenses.summary(month));
+  },
+  practice({ action, language, level = 'beginner' }) {
+    if (action === 'stop') { config.practice = null; saveConfig(); return 'Language practice off.'; }
+    if (!language) return 'Say which language.';
+    config.practice = { language: String(language).slice(0, 30), level }; saveConfig();
+    return `Language practice on: ${language}, ${level}. Start the conversation now, in ${language}, simply.`;
+  },
+  story({ action, genre }) {
+    if (action === 'stop') { config.story = null; saveConfig(); return 'Story mode off.'; }
+    config.story = { genre: String(genre || '').slice(0, 40) }; saveConfig();
+    return 'Story mode on: begin the story now (the first part and its choices).';
+  },
+};
+// Every few seconds: alarms and timers. Every minute: habits, birthdays (mornings), rain, followed teams.
+setInterval(async () => {
+  try {
+    for (const a of await alarms.due()) {
+      alarmRinging = a; logLine('alarm', {});
+      ringPc(true, `⏰ ${a.label || 'Alarm'} · ${alarmText(a)}`);
+      say(`⏰ ${a.label ? `${a.label}! ` : ''}Time to get up! Say "snooze" or "stop".`, 'happy');
+    }
+    const done = timers.due();
+    if (done.length) {
+      ui({ kind: 'timers', list: timers.list() });
+      for (const t of done) say(`⏲ ${t.name} is done!`, 'happy');
+      phone.notify(`⏲ ${done.map((t) => t.name).join(', ')} done`).catch(() => {});
+    }
+  } catch (e) { logLine('daily_failed', { error: String(e?.message ?? e).slice(0, 120) }); }
+}, 10_000).unref?.();
+setInterval(async () => {
+  try {
+    if (!busy) for (const h of await habitLog.due()) say(`Reminder: ${h.name} (${h.today}/${h.target} today).`, 'happy');
+    const today = dayOf(Date.now()), hr = new Date().getHours();
+    if (hr >= 9 && config.birthdayDay !== today) {
+      config.birthdayDay = today; saveConfig();
+      const b = await birthdays.soon();
+      const line = [...b.today.map((p) => `🎂 It's ${p.name}'s birthday today!`), ...b.tomorrow.map((p) => `🎁 ${p.name}'s birthday is tomorrow.`)].join(' ');
+      if (line) { say(line, 'happy'); phone.notify(line).catch(() => {}); }
+    }
+    const w = config.weatherAlert;
+    if (w && Date.now() - rainSaidAt > 2 * 3600_000 && new Date().getMinutes() % 15 === 0) {
+      const r = rainSoon(await getJson(forecastUrl(w.lat, w.lon)));
+      if (r) { rainSaidAt = Date.now(); say(`🌧 Rain in about ${r.minutes} minutes in ${w.city}. Grab the washing!`, 'concerned'); phone.notify(`🌧 Rain in ~${r.minutes} min in ${w.city}`).catch(() => {}); }
+    }
+    for (const f of config.sportsFollow ?? []) {
+      if (new Date().getMinutes() % 2) break;
+      const games = gamesFor(parseScoreboard(await getJson(leagueUrl(f.league))), f.team), key = `${f.league}|${f.team}`;
+      const news = scoreNews(scoresSeen.get(key) ?? [], games);
+      scoresSeen.set(key, games);
+      for (const n of news) { say(`🏟 ${n}`, 'happy'); phone.notify(`🏟 ${n}`).catch(() => {}); }
+    }
+  } catch (e) { logLine('daily_failed', { error: String(e?.message ?? e).slice(0, 120) }); }
+}, 60_000).unref?.();
 // ---------- fun: pet mode, dancing, their own look, a fact a day (fun.mjs) ----------
 const pet = createPet({ file: path.join(DATA_DIR, 'pet.json') });
 const SKIN_FILE = path.join(DATA_DIR, 'skin.json');
@@ -1571,7 +1814,7 @@ const livePrompt = (context = '', { live = false } = {}) => {
   if (!live) lastFactIds = facts.map((f) => f.id);
   const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = mcp.liveText();
   const turn = `Live state (current as of this moment):
-${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? DEFAULT_LOOK, nameOfLook, userName)}${inkLine()}${focusLine()}${kitLine()}${smartLine()}${voiceLine()}${config.homework ? homeworkLine(userName) : ''}${dictating ? '- Dictation is ON: their spoken words are being typed into the app in front, so this request was typed or came another way.\n' : ''}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
+${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? DEFAULT_LOOK, nameOfLook, userName)}${inkLine()}${focusLine()}${kitLine()}${smartLine()}${voiceLine()}${config.homework ? homeworkLine(userName) : ''}${practiceLine()}${storyLine()}${dictating ? '- Dictation is ON: their spoken words are being typed into the app in front, so this request was typed or came another way.\n' : ''}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
 ${live ? LIVE_VOICE_LINE() : VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
 - Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Jarvis app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
@@ -2330,7 +2573,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const nudge = !agentish && !intro && !news && !handoff ? delegateNote(text, crewNow(), config.delegate) : '';
     const toAgent = agentish ? `${stamped}\n(They asked for an agent: call send_agent.)` : nudge ? `${stamped}\n${nudge}` : stamped;
     const asked = handoff ? `${toAgent}\n${handoffNote({ userName, assistant: lookName(), reason: handoff.reason, from: handoff.from, kind: handoff.kind, words: turnWords, untilText: handoff.untilText, because: handoff.because, fix: handoff.fix })}` : toAgent;
-    const sent = brief ? `${asked}\n(${brief.note})` : asked;
+    const news = brief && config.newsTopics?.length ? ` Then one line of news on each of: ${config.newsTopics.join(', ')} (one web_search each).` : '';
+    const sent = brief ? `${asked}\n(${brief.note}${news})` : asked;
     // An area snap rides along as an image in the same message.
     // "What's wrong with this?": a picture of what's in front goes along, so it answers about what they see.
     const shot = !image && turnWords && config.seeThis !== false && wantsScreen(turnWords) ? await screenNow() : null;
@@ -3237,7 +3481,7 @@ let langInfo = null; // what the voice helper settled on for it: { id, engine, o
 // speech model (in Live the helper has no takes; its wake word opens a call, live_wake).
 const liveTalk = () => MAC && voiceModeOf(config) === 'live';
 const voiceConfig = () => {
-  send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', wakeSensitivity: wakeSens(), gain: micBoost(), lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', dance: !!config.dance, ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
+  send({ type: 'voice_config', enabled: VOICE_OK && (liveTalk() || (config.voice && voiceReady())), mute: config.muteWhileTalking !== false, sound: !!config.sound, wake: WAKE_OK && !!config.wakeWord, wakeName: config.wakeName || '', wakeSensitivity: wakeSens(), gain: micBoost(), lang: MAC ? speechLangId() : 'auto', live: voiceModeOf(config) === 'live', dance: !!config.dance, captions: !!config.captions, ...(NEEDS_MODEL ? { model: MODEL_DIR } : {}) });
   // The native listening pill beside the cursor stays hidden while the notch capsule is where I appear.
   send({ type: 'pill', on: notchMode() === 'off' });
 };
@@ -3680,6 +3924,12 @@ async function onMenu(id, via) {
     air.run({ action: { aircalibrate: 'calibrate', airpinch: 'learn_pinch', airpractice: 'practice', airtester: 'tester' }[id] });
   } else if (id === 'airfeelreset') {
     config.airFeel = airFeel({}); saveConfig(); air.feelChanged(); menu();
+  } else if (id === 'captions') {
+    const r = extrasKit.captions?.(!config.captions); if (r && !config.captions && /need voice/.test(r)) panelNote(r, true);
+  } else if (id === 'alarmstop') {
+    extrasKit.alarms({ action: 'stop' });
+  } else if (id === 'rainsounds') {
+    extrasKit.ambience(config.ambienceOn ? 'off' : 'rain'); config.ambienceOn = !config.ambienceOn;
   } else if (id === 'dictate') {
     const r = setDictation(!dictating); say(r.replace(/: what they say.*$/, '.').replace(/They say.*$/, ''), 'happy');
   } else if (id === 'homework') {
@@ -3687,7 +3937,7 @@ async function onMenu(id, via) {
   } else if (id.startsWith('saver_') && SAVER_MODES.includes(id.slice(6))) {
     config.batterySaver = id.slice(6); saveConfig(); menu(); saverTick().catch(() => {});
   } else if (id === 'ringstop') {
-    ringPc(false);
+    ringPc(false); if (alarmRinging) alarmRinging = null;
   } else if (id === 'appupdates') {
     enqueue(`(System, not ${userName}: they pressed Update my apps. Call app_updates with action list, tell them in a sentence or two which apps can be updated, and offer to update them all.)`, { interrupt: true });
   } else if (id === 'focusstats') {
@@ -4122,6 +4372,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     ui({ kind: 'volume', v: speakVol() / 100 });
     air.feelChanged(); // how hand tracking feels, and whether it waits for a palm (wake gesture)
     ui({ kind: 'saver', on: saverNow }); saverTick().catch(() => {});
+    if (config.captions) ui({ kind: 'captions', on: true });
     if (config.skin) fs.readFile(SKIN_FILE, 'utf8').then((t) => ui({ kind: 'skin', skin: JSON.parse(t) })).catch(() => {});
     // A fun fact or joke, the first start of each day (once set up).
     const today = new Date().toLocaleDateString('en-CA');

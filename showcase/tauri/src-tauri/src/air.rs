@@ -82,6 +82,8 @@ pub enum Key {
     Tab,
     ShiftTab,
     TaskView,
+    // Win+Alt+R: Windows' Game Bar starts or stops recording the window in front (the screen recorder).
+    Record,
 }
 
 pub fn parse_key(k: &str) -> Result<Key, String> {
@@ -109,6 +111,7 @@ pub fn parse_key(k: &str) -> Result<Key, String> {
         "tab" => Key::Tab,
         "shift_tab" => Key::ShiftTab,
         "task_view" => Key::TaskView,
+        "record" => Key::Record,
         other => return Err(format!("unknown key {other:?}")),
     })
 }
@@ -274,6 +277,7 @@ mod win {
             Key::Tab => tap(&[0x09]),
             Key::ShiftTab => tap(&[0x10, 0x09]),
             Key::TaskView => tap(&[0x5B, 0x09]),
+            Key::Record => tap(&[0x5B, 0x12, 0x52]),
         }
         Ok(())
     }
@@ -335,6 +339,7 @@ mod tests {
         assert_eq!(parse_key("monitor_right"), Ok(Key::MonitorRight));
         assert_eq!(parse_key("alt_down"), Ok(Key::AltDown));
         assert_eq!(parse_key("task_view"), Ok(Key::TaskView));
+        assert_eq!(parse_key("record"), Ok(Key::Record));
         assert!(parse_key("alt_f4").is_err(), "closing windows isn't a key here");
         for bad in ["", "a", "alt+f4", "enter", "PLAYPAUSE", "volume"] {
             assert!(parse_key(bad).is_err(), "{bad}");

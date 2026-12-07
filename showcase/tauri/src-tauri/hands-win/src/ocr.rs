@@ -75,3 +75,48 @@ pub fn ocr_find(win: Option<&Win>, needle: &str, all: bool) -> Result<Vec<Value>
     }
     Ok(found.into_iter().map(|(r, s)| json!({ "text": s, "role": "text", "bounds": r.tenths() })).collect())
 }
+
+/// Every line of text in a picture, top to bottom, with its box in the picture's own pixels.
+fn read_lines(shot: &Shot) -> Result<Vec<(String, Rect)>, String> {
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages().map_err(|_| NO_LANGUAGE.to_string())?;
+    let max = OcrEngine::MaxImageDimension().unwrap_or(4096) as usize;
+    let long = shot.w.max(shot.h);
+    let small;
+    let src = if long > max {
+        let k = max as f64 / long as f64;
+        let img = RgbaImage::from_raw(shot.w as u32, shot.h as u32, shot.rgba.clone()).ok_or("bad picture")?;
+        let r = image::imageops::resize(&img, (shot.w as f64 * k) as u32, (shot.h as f64 * k) as u32, FilterType::Triangle);
+        small = Shot { w: r.width() as usize, h: r.height() as usize, rgba: r.into_raw() };
+        &small
+    } else {
+        shot
+    };
+    let res = bitmap(src).and_then(|b| engine.RecognizeAsync(&b)?.join()).map_err(|e| format!("Reading the text failed: {e}"))?;
+    let k = shot.w as f64 / src.w as f64;
+    let mut out = vec![];
+    for line in res.Lines().map_err(|e| e.to_string())? {
+        let text = line.Text().map(|t| t.to_string()).unwrap_or_default();
+        let boxes: Vec<Rect> = line.Words().map(|ws| ws.into_iter().filter_map(|w| w.BoundingRect().ok()).map(|b| Rect::new(b.X as f64 * k, b.Y as f64 * k, b.Width as f64 * k, b.Height as f64 * k)).collect()).unwrap_or_default();
+        if text.trim().is_empty() || boxes.is_empty() {
+            continue;
+        }
+        let (x0, y0) = boxes.iter().fold((f64::MAX, f64::MAX), |(x, y), r| (x.min(r.x), y.min(r.y)));
+        let (x1, y1) = boxes.iter().fold((f64::MIN, f64::MIN), |(x, y), r| (x.max(r.x + r.w), y.max(r.y + r.h)));
+        out.push((text, Rect::new(x0, y0, x1 - x0, y1 - y0)));
+    }
+    Ok(out)
+}
+
+/// All the text in a window (or the main display), line by line, with each line's box in screen points.
+pub fn ocr_text(win: Option<&Win>) -> Result<Vec<Value>, String> {
+    let Some((shot, area)) = pixels_of(win) else { return Ok(vec![]) };
+    let (sx, sy) = (area.w / shot.w as f64, area.h / shot.h as f64);
+    Ok(read_lines(&shot)?.into_iter().map(|(t, r)| json!({ "text": t, "bounds": Rect::new(area.x + r.x * sx, area.y + r.y * sy, r.w * sx, r.h * sy).tenths() })).collect())
+}
+
+/// All the text in a picture file (a PNG or JPEG), line by line.
+pub fn ocr_file(path: &str) -> Result<Vec<Value>, String> {
+    let img = image::open(path).map_err(|e| format!("Couldn't open the picture: {e}"))?.to_rgba8();
+    let shot = Shot { w: img.width() as usize, h: img.height() as usize, rgba: img.into_raw() };
+    Ok(read_lines(&shot)?.into_iter().map(|(t, r)| json!({ "text": t, "bounds": r.tenths() })).collect())
+}

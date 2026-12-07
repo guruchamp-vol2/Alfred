@@ -23,6 +23,27 @@ export function describe(name, args = {}) {
       return t ? [`Looking for ${t}`, `Looked for ${t}`] : ['Looking through the camera', 'Looked through the camera'];
     }
     case 'camera_memory': { const t = String(args.thing ?? 'it').slice(0, 40); return args.seen_where ? [`Noting where ${t} is`, `Noted where ${t} is`] : [`Remembering where ${t} was`, `Remembered where ${t} was`]; }
+    case 'live_captions': return ['Switching captions', 'Switched captions'];
+    case 'screen_text': return ['Reading the screen', 'Read the screen'];
+    case 'read_aloud': return ['Getting it to read', 'Got it to read'];
+    case 'screen_record': return ['Switching the recorder', 'Switched the recorder'];
+    case 'alarm': return ['Setting the alarm', 'Set the alarm'];
+    case 'timer': return ['Setting a timer', 'Set a timer'];
+    case 'habit': return ['Checking habits', 'Checked habits'];
+    case 'sleep_timer': return ['Setting the sleep timer', 'Set the sleep timer'];
+    case 'background_sound': return ['Changing the sounds', 'Changed the sounds'];
+    case 'birthdays': return ['Checking birthdays', 'Checked birthdays'];
+    case 'disk_cleanup': return ['Looking for space', 'Looked for space'];
+    case 'network_check': return ['Checking the internet', 'Checked the internet'];
+    case 'bluetooth': return ['Checking Bluetooth', 'Checked Bluetooth'];
+    case 'show_qr': return ['Making a QR code', 'Showed a QR code'];
+    case 'make_password': return ['Making a password', 'Made a password'];
+    case 'news': return ['Getting the news', 'Got the news'];
+    case 'sports': return ['Getting scores', 'Got scores'];
+    case 'weather_alerts': return ['Checking the weather', 'Checked the weather'];
+    case 'expenses': return ['Checking spending', 'Checked spending'];
+    case 'language_practice': return ['Setting up practice', 'Set up practice'];
+    case 'story_mode': return ['Setting up the story', 'Set up the story'];
     case 'dictation': return ['Switching dictation', 'Switched dictation'];
     case 'homework_mode': return ['Switching homework mode', 'Switched homework mode'];
     case 'flashcards': return String(args.action) === 'make' ? ['Making flashcards', 'Made flashcards'] : ['Getting a flashcard', 'Got a flashcard'];

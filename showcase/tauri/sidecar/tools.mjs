@@ -14,6 +14,7 @@ import { CAMERA_OFF, CAMERA_PURPOSES, MEMORY_OFF, ago, cameraNote } from './came
 import { TRIGGER_KINDS } from './habits.mjs';
 import { GAMES, OUTFITS, OUTFIT_WORDS, RPS, RPS_FROM_HAND, playGame } from './fun.mjs';
 import { upgradesText } from './winget.mjs';
+import { extraTools } from './extratools.mjs';
 import { AIR_ACTIONS, AIR_COLORS, AIR_MODES, AIR_OFF, AIR_PENS, AIR_SOLIDS, AIR_WIDTHS, GESTURES, GESTURE_ACTIONS, GESTURE_WORDS, gestureText } from './air.mjs';
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson, wholeLines } from './draw.mjs';
 import { plain } from './intro.mjs';
@@ -344,7 +345,7 @@ export function oneYesNoAtATime(ask) {
 
 // Shown when a step needs the real mouse or keyboard (the hands helper waits for the user to let go first).
 export const BORROW_NOTE = 'Hands off the mouse and keyboard for a second. I need them.';
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null, voices = null, calendar = null, mail = null, doctor = null, pet = null, look = null, study = null, apps = null, dictation = null, focusStats = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null, voices = null, calendar = null, mail = null, doctor = null, pet = null, look = null, study = null, apps = null, dictation = null, focusStats = null, extras = null }) {
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -1875,6 +1876,8 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       parameters: z.object({}),
       execute: async () => focus.stop(),
     }] : []),
+    // Captions, screen text, reading aloud, the day (alarms, timers, habits…), info and fun (extratools.mjs).
+    ...(extras ? extraTools({ kit: extras, hands, copy: (x) => copyText(x, askShell), confirm, allowActions, actionsOff, userName }) : []),
   ];
 
   // What's in front, for the live state. Quick and never fails: '' if the helper is missing, slow or denied.

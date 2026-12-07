@@ -453,6 +453,7 @@
     // Windows: the pen trail while the talk keys are held (pen.js).
     if (m.type === 'ink') { Jarvis.pen?.(m); return; }
     // The beat of the music playing (voice-win beat.rs): Jarvis dances.
+    if (m.type === 'caption') { Jarvis.extras?.caption(m.text); return; } // live captions
     if (m.type === 'beat') { for (const t of Jarvis.tiles ?? []) t.creature.dance?.(m.s); return; }
     const a = getAgent();
     if (!a) return;
@@ -722,7 +723,8 @@
     // Their own look (fun.mjs): a saved skin, or a picture to make one from (sent back to be kept).
     if (m.kind === 'skin') { for (const t of Jarvis.tiles ?? []) t.creature.setSkin?.(m.skin ?? null); return; }
     if (m.kind === 'skin_png') { skinFrom(m.data).then((sk) => { for (const t of Jarvis.tiles ?? []) t.creature.setSkin?.(sk); send({ type: 'skin_data', id: m.id, skin: sk && { w: sk.w, h: sk.h, l: Array.from(sk.l, (v) => Math.round(v * 100) / 100) } }); }, (e) => send({ type: 'skin_data', id: m.id, error: String(e?.message ?? e).slice(0, 120) })); return; }
-    if (m.kind === 'ring') { ringScreen(m); return; } // find my PC, from the phone
+    if (m.kind === 'ring') { ringScreen(m); return; }
+    if (m.kind === 'captions' || m.kind === 'qr' || m.kind === 'timers' || m.kind === 'ambience') { Jarvis.extras?.handle(m); return; } // extras.js // find my PC, from the phone
     if (m.kind === 'saver') { Jarvis.saver = !!m.on; return; } // battery saver: lighter animation and camera checks
     if (m.kind === 'pet') { for (const t of Jarvis.tiles ?? []) t.creature.pet?.(m.mood); return; }
     if (m.kind === 'outfit') { for (const t of Jarvis.tiles ?? []) t.creature.setOutfit?.(m.outfit); return; } // avatar_outfit

@@ -320,6 +320,11 @@ fn handle_voice(app: &AppHandle, msg: Value) {
         return;
     }
     // The beat of the music playing (voice-win beat.rs): Jarvis dances to it in the overlay.
+    // Live captions (voice-win: the speakers' sound read by the speech model): shown by the overlay.
+    if msg.get("type").and_then(Value::as_str) == Some("caption") {
+        to_overlays(app, &ui);
+        return;
+    }
     if msg.get("type").and_then(Value::as_str) == Some("beat") {
         to_overlays(app, &ui);
         return;

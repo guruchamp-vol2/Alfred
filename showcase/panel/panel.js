@@ -404,6 +404,9 @@
         hands ? tile('🧭', 'Practice', 'A one-minute hand tutorial', 'q-practice', () => act('airpractice')) : null,
         state.study?.dictateOk ? tile(state.study.dictating ? '⏹️' : '🎙️', state.study.dictating ? 'Stop dictating' : 'Dictate', 'Type into any app by talking (hold your talk keys)', 'q-dictate', () => act('dictate')) : null,
         state.study?.ringing ? tile('🔕', 'Stop ringing', 'Your phone made the computer ring', 'q-ring', () => act('ringstop')) : null,
+        state.everyday?.captionsOk ? tile(state.everyday.captions ? '💬' : '💬', state.everyday.captions ? 'Captions off' : 'Live captions', 'Subtitles for anything playing on your computer', 'q-captions', () => act('captions')) : null,
+        tile('⌨️', 'Typing trainer', 'Practise your typing speed and accuracy', 'q-typing', () => show('typing', true)),
+        tile('🌧️', 'Rain sounds', 'Background sounds for focus (say "play ocean sounds" for others)', 'q-rain', () => act('rainsounds')),
         tile('🌙', 'Recap my day', 'What you did today, what is open and due', 'q-recap', () => act('recapnow')),
         tile('📸', 'Screenshot', 'Saved in Pictures › Jarvis screenshots', 'q-shot', () => act('quickshot')),
         tile('🩺', 'Health check', 'Check that every part of Jarvis works', 'q-health', () => act('healthcheck')),
@@ -1414,6 +1417,30 @@
     pane.querySelector('.snone')?.remove();
     if (!any) pane.append(el('p', { className: 'sub snone', textContent: `Nothing matches “${ui.q}”. Try another word, like camera, voice, phone or hands.` }));
   }
+  // The typing trainer: a sentence to copy, with speed (words a minute) and accuracy as you go; the best is kept here.
+  const TYPING = ['The quick brown fox jumps over the lazy dog.', 'Practice makes progress, not perfection.', 'A journey of a thousand miles begins with a single step.',
+    'Jarvis can type for you, but it is fun to be fast yourself.', 'Bright stars shine over the quiet mountain lake tonight.', 'Every keyboard has a home row: rest your fingers on it.',
+    'She sells sea shells by the sea shore on sunny days.', 'Coding is like writing a story for a very literal reader.', 'Good habits are built one small day at a time.',
+    'Pack my box with five dozen liquor jugs, then rest.', 'The best way to predict the future is to create it.', 'Music, games and friends make a weekend feel complete.'];
+  const typing = { i: Math.floor(Math.random() * TYPING.length), t0: 0, typed: '', done: null };
+  function typingPage() {
+    const target = TYPING[typing.i], best = Number(localStorage.getItem('jarvis-typing-best') ?? 0) || 0;
+    const input = el('input', { type: 'text', id: 'key-typing', autocomplete: 'off', spellcheck: false, value: typing.typed, 'aria-label': 'Type the sentence', placeholder: 'Start typing…', maxLength: 200 });
+    const stats = () => { const mins = (Date.now() - typing.t0) / 60000, words = typing.typed.length / 5, right = [...typing.typed].filter((c, k) => c === target[k]).length; return { wpm: typing.t0 && mins > 0 ? Math.round(words / mins) : 0, acc: typing.typed.length ? Math.round((right / typing.typed.length) * 100) : 100 }; };
+    const show2 = el('div', { className: 'typing-target' }, ...[...target].map((c, k) => el('span', { className: k < typing.typed.length ? (typing.typed[k] === c ? 'ok' : 'bad') : k === typing.typed.length ? 'now' : '', textContent: c })));
+    const line = el('p', { className: 'sub', textContent: typing.done ? `Done: ${typing.done.wpm} words a minute, ${typing.done.acc}% right.${typing.done.best ? ' A new best! 🎉' : ''} Best: ${Math.max(best, typing.done.wpm)} wpm.` : `Best: ${best} wpm. Type the sentence above; the clock starts with your first key.` });
+    input.addEventListener('input', () => {
+      if (typing.done) return;
+      if (!typing.t0) typing.t0 = Date.now();
+      typing.typed = input.value.slice(0, target.length);
+      if (typing.typed.length >= target.length) { const st = stats(), better = st.acc >= 90 && st.wpm > best; if (better) localStorage.setItem('jarvis-typing-best', String(st.wpm)); typing.done = { ...st, best: better }; }
+      render('key-typing');
+    });
+    const next = () => { typing.i = (typing.i + 1 + Math.floor(Math.random() * (TYPING.length - 1))) % TYPING.length; typing.t0 = 0; typing.typed = ''; typing.done = null; render('key-typing'); };
+    const st = stats();
+    return [group('Typing trainer', typing.done ? null : `${st.wpm} wpm · ${st.acc}% right`, null, show2, el('span', { className: 'px field' }, input), line,
+      el('div', { className: 'links' }, link(typing.done ? 'Next sentence' : 'Skip', next, { k: 'typing-next' }), link('Back home', () => show('home', true), { k: 'typing-home' })))];
+  }
   function generalPage() {
     return [
       group('General', 'What I may do, and when I start.', null,
@@ -1604,7 +1631,7 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, camera: cameraPage, phone: phonePage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage, search: searchPage };
+  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, camera: cameraPage, phone: phonePage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage, search: searchPage, typing: typingPage };
   // Pages by tab name, in a Map so no name can reach an object's built-in methods.
   const PAGES = new Map(Object.entries(PANES));
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
@@ -1658,7 +1685,7 @@
   }
 
   // ---------------------------------------------------------------- sidebar and keys
-  const TABS = Object.keys(PANES).filter((t) => t !== 'search');
+  const TABS = Object.keys(PANES).filter((t) => t !== 'search' && t !== 'typing');
   const navi = (t) => $(`nav-${t}`);
   function show(name, focus = false) {
     // Pages that became Abilities tabs (and Memory's old Skills tab) open that tab.
@@ -1668,7 +1695,7 @@
     if (!changed && !focus) return;
     tab = name;
     disarm(); ui.key = null; ui.rec = null;
-    for (const t of [...TABS, 'search']) {
+    for (const t of [...TABS, 'search', 'typing']) {
       const b = navi(t);
       if (b) { if (t === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
       $(`pane-${t}`).hidden = t !== name;

@@ -16,7 +16,7 @@ export function menuItems({ look, busy = false, loggingIn = null, model = null, 
     ...(snap ? [{ id: 'snap', label: 'Ask About an Area…', ...(keys ? { accel: keys.snap } : {}) }] : []),
     { id: 'show', label: `Show ${look}`, ...(keys ? { accel: keys.summon } : {}) },
     ...(busy ? [{ id: 'stop', label: 'Stop' }] : []),
-    ...(ringing ? [{ id: 'ringstop', label: 'Stop Ringing (Found It)' }] : []),
+    ...(ringing ? [{ id: 'ringstop', label: 'Stop Ringing' }] : []),
     { sep: true },
     // The common things, one click away (each also on the panel's Home page as a tile).
     { id: 'quick', label: 'Quick', items: [

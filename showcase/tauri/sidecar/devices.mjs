@@ -280,6 +280,8 @@ export function createClipHistory({ read = () => clipGet(), every = 2000, now = 
       return items.filter((x) => !q || x.text.toLowerCase().includes(q)).slice(0, Math.max(1, Math.min(CLIP_KEEP, n)));
     },
     clear() { items = []; },
+    /** Text that must never be kept (a password Jarvis just made): dropped, and skipped when it comes round. */
+    ignore(t) { last = t; items = items.filter((x) => x.text !== t); },
   };
 }
 

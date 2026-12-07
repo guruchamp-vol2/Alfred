@@ -82,6 +82,14 @@ Each provider's own privacy policy applies to what is sent to it.
   service, the same as when you ask it to look. It isn't saved. Turn it off and Jarvis only looks when asked.
 - **Dance to music (off by default, Windows):** the voice helper listens to your speakers' output and works out
   only the beat (when the low notes get suddenly louder); the sound is never kept or sent anywhere.
+- **Live captions (off by default, Windows):** the voice helper listens to your speakers' output and the speech
+  model turns it into text on your computer; the captions show on screen and are never kept or sent.
+- **Text on screen, reading aloud, the QR code and passwords** all work on your computer (Windows' own text
+  recognition reads the screen). Text you ask about goes to the AI service as part of your request. A password Jarvis
+  makes is put on your clipboard only: it isn't shown to the AI service, logged or kept in clipboard history.
+- **Information from outside services, only when used:** sports scores from ESPN's public scoreboards (the league),
+  rain alerts from Open-Meteo (your city's name once, then its coordinates every 15 minutes while alerts are on), and
+  the Wi-Fi doctor's speed test from Cloudflare. None of them gets anything about you beyond the request itself.
 - **Calendar and email (off until you add them):** the calendar's private link and the email app password are kept
   with your other keys, never in a settings file. The calendar is downloaded from that link (at most every 10
   minutes) and read on your computer. Mail is read straight from your mail server (opened read-only; nothing is
@@ -143,6 +151,7 @@ and stays on your computer:
 | `Data/wordfixes.json`    | words the speech model mishears and what you meant                                 |
 | `Data/flashcards.json`   | your flashcard decks and how well you know each card |
 | `Data/focus-stats.json`  | minutes focused per day (from focus blocks), kept 120 days |
+| `Data/alarms.json`, `habits.json`, `birthdays.json`, `expenses.json` | your alarms, habits and their daily counts, birthdays, and recorded receipts (shop, date, total, category) |
 | `Data/pet.json`          | pet mode: food and fun levels and how often it was fed and played with |
 | `Data/skin.json`         | your own look: 48×48 brightness numbers made from the picture you picked (the picture itself isn't kept) |
 | `Data/voices.json`       | voice prints of the voices you taught Jarvis: 38 numbers per sample about how the voice sounds, never the sound itself |
