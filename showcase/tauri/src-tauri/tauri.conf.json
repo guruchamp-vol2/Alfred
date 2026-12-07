@@ -30,9 +30,21 @@
     "macOS": {
       "minimumSystemVersion": "13.5"
     },
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
     "externalBin": [
       "binaries/jarvis-node"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAyRTZEQTVERjc3NDhCMkEKUldRcWkzVDNYZHJtQXRRUXgveEdqL3hLb3VVRytDeGlwaW1kRG90WW45dDBsZCsvd0ZsZ2NmS2sK",
+      "endpoints": [
+        "https://github.com/guruchamp-vol2/Jarvis-V2/releases/latest/download/latest.json",
+        "https://raw.githubusercontent.com/guruchamp-vol2/Jarvis-V2/updates/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

@@ -2060,10 +2060,10 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
     to_sidecar(app, &json!({ "type": "login_item_status", "supported": supported, "on": on, "approval": approval }));
 }
 
-/// Update checks are off: upstream releases must never replace this build, and there is no signing key or feed.
-/// To turn them on, set this to true, register tauri_plugin_updater in main() and add plugins.updater
-/// (pubkey, endpoints) to tauri.conf.json.
-const UPDATES_ENABLED: bool = false;
+/// Update checks are on: this copy's own releases (guruchamp-vol2/Jarvis-V2), signed with its own key (the public half
+/// is plugins.updater.pubkey in tauri.conf.json; the private half is the TAURI_SIGNING_PRIVATE_KEY secret the release
+/// workflow signs with). Upstream releases can't replace it: they aren't in this feed and aren't signed with this key.
+const UPDATES_ENABLED: bool = true;
 
 /// Checks the signed update feed (latest.json on the newest GitHub release). With `install`, downloads,
 /// verifies the signature, swaps the app in place and restarts. Progress goes to the sidecar as update_status.
@@ -2307,7 +2307,8 @@ fn main() {
             let app2 = app.clone();
             let _ = app.run_on_main_thread(move || second_launch(&app2, &args));
         }))
-        // The updater plugin isn't registered: updates are off (UPDATES_ENABLED) and there is no signing key or feed.
+        // In-app updates: this copy's own signed releases (UPDATES_ENABLED, plugins.updater in tauri.conf.json).
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .manage(Sidecar(Mutex::new(None)))
         .manage(Roster(Mutex::new(vec!["sidekick".into()])))

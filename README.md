@@ -428,6 +428,19 @@ Risky things start off. Defaults:
 
 - Data goes only to the model you pick ([PRIVACY.md](PRIVACY.md))
 
+## Updates
+
+This copy updates itself from its own releases (github.com/guruchamp-vol2/Jarvis-V2), signed with its own key, so
+upstream Jarvis releases can never replace it. **Check for Updates** in the panel's header finds a newer one and
+installs it. To publish one:
+
+1. Once: add the private key as a GitHub Actions secret named `TAURI_SIGNING_PRIVATE_KEY` (the contents of
+   `~/.tauri/jarvis-updater.key`, which never goes in the repo; it has no password, so leave
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` empty). Keep the file safe: losing it means installed copies can't update.
+2. Bump the version in `tauri.conf.json`, `Cargo.toml` and `Cargo.lock`, commit, and push a matching tag
+   (`git tag v0.3.1 && git push origin v0.3.1`). The release workflow builds, signs and writes `latest.json`;
+   publish the draft release and every installed copy sees the update.
+
 ## Settings
 
 - Starters to copy into `~/Jarvis/Data/settings.json` (keys stay in the keychain): [Classic](docs/settings.classic.example.json), [Live](docs/settings.live.example.json)

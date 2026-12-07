@@ -4,6 +4,7 @@
       "version": "0.3.0",
       "date": "2026-12-06",
       "items": [
+        { "kind": "new", "title": "Updates", "text": "Check for Updates now finds new versions of this copy and installs them." },
         { "kind": "new", "title": "Pet mode", "text": "I get hungry and bored. Feed me and play with me to keep me happy." },
         { "kind": "new", "title": "Your own look", "text": "Pick a picture, or draw a face in the air, and I wear it." },
         { "kind": "new", "title": "I dance", "text": "Turn on Dance to music and I bounce to the beat of what you play. Windows." },

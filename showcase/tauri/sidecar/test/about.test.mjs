@@ -14,7 +14,7 @@ assert.match(mac, /Voice Provider: Fish Audio, Gemini or VoiceStudio/);
 assert.match(win, /bottom right of the taskbar/);
 assert.ok(!/Ask About an Area|Wake word|Voice Control|Cursor, a little arrow/.test(win), 'features this copy lacks are left out');
 assert.match(linux, /AppIndicator extension/);
-assert.match(linux, /In-app updates are off in this build/);
+assert.match(linux, /In-app updates come from this copy's own signed releases/);
 assert.match(linux, /Wake word \(say "Hey Jarvis"/, 'the wake word on Windows and Linux too (#97)');
 assert.match(linux, /Live conversation \(say the wake word or "let's talk"/, 'live conversation is on the Listening page (#195)');
 assert.match(aboutJarvis({ ...base, voice: true }), /Live conversation \(say "let's talk"/, 'no wake word to offer without one');
