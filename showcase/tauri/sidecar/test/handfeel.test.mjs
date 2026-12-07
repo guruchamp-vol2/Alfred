@@ -155,7 +155,7 @@ function hand({ up = [true, true, true, true], thumb = [0.35, 0.62], tips = {}, 
   const sw = G.strikeWatch();
   let hits = [];
   [[0, 100], [16, 130], [32, 160], [48, 190], [64, 191]].forEach(([t, y]) => hits.push(sw.push(t, y)));
-  assert.ok(hits.at(-1) > 0, JSON.stringify(hits));
+  assert.ok(hits.at(-1) >= 0.5, `an ordinary strike plays near full, not softly: ${JSON.stringify(hits)}`);
   assert.equal(sw.push(80, 230), 0, 'not again on the way');
   for (const [t, y] of [[100, 200], [116, 150], [132, 100]]) sw.push(t, y);
   hits = [[200, 100], [216, 140], [232, 180], [248, 220], [264, 221]].map(([t, y]) => sw.push(t, y));
@@ -347,6 +347,17 @@ function hand({ up = [true, true, true, true], thumb = [0.35, 0.62], tips = {}, 
   assert.deepEqual(plain(by('s1').solids.map((s) => s.kind)), [], 'solids on this page: none (they are on page 1)');
   assert.equal(by('p1').pages.length, 2, 'both pages, as pictures');
   assert.equal(by('l1').none, true, 'no camera running: nothing to point at');
+  // Starting straight into a passing mode ("Fit my reach" with hand tracking off) has what that mode needs: before,
+  // its first frame crashed and was reported as a camera that doesn't work.
+  assert.equal(A.freshFor('calibrate').calib.pts.length, 0);
+  assert.equal(A.freshFor('pinchlearn').pinchL.open.length, 0);
+  assert.equal(A.freshFor('practice').dots.length, 3);
+  assert.equal(A.freshFor('draw').calib, null);
+  // A slip in a frame's work is caught, not thrown out of the loop that keeps the camera going.
+  const src = read('../../../jarvis/air.js');
+  assert.ok(src.includes("safely('step', () => step(s, res, t))"));
+  assert.ok(src.includes("safely('paint', () => paint(t))"));
+  assert.ok(src.includes("if (S && S.stream === stream) { cancelAnimationFrame(S.raf); S = null; }"), 'a failed start leaves no half-started session');
 }
 
 console.log('hand feel tests: passed');

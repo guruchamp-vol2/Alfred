@@ -216,6 +216,7 @@
       if (v.requestVideoFrameCallback) { const onFrame = () => { if (S !== s) return; detect(s, performance.now()); s.vfc = v.requestVideoFrameCallback(onFrame); }; s.vfc = v.requestVideoFrameCallback(onFrame); }
       loop();
     } catch (e) {
+      if (S && S.stream === stream) { cancelAnimationFrame(S.raf); S = null; }
       for (const t of stream?.getTracks() ?? []) t.stop();
       try { lm?.close(); } catch {}
       if (starting === st) starting = null;
@@ -226,12 +227,15 @@
       send({ type: 'air_state', on: false, mode: st.mode, error, message: String(e?.message ?? e).slice(0, 200) });
     }
   }
-  /** A session's per-mode state, fresh. */
+  /** A session's per-mode state, fresh, with what its mode needs (so starting straight into a mode, as "Fit my reach"
+   *  does when hand tracking is off, sets up the same as switching to it). */
   function fresh(base) {
+    const t = performance.now(), m = base.mode;
     return Object.assign(base, {
       since: performance.now(), stroke: null, grab: null, two: null, turn: null, bye: null, mouse: mouseState(), kb: kbState(),
       pad: G.trackpad([innerWidth / 2, innerHeight / 2]), padFilter: G.oneEuro(G.SMOOTHING.normal), dwell: G.dwellWatch(),
-      prac: null, dots: [], calib: null, pinchL: null, write: { strokes: [], last: 0, sent: 0 }, spell: { letter: null, shown: 0 },
+      prac: null, dots: m === 'practice' ? practiceDots() : [], calib: m === 'calibrate' ? { t0: t, pts: [] } : null,
+      pinchL: m === 'pinchlearn' ? { t0: t, open: [], closed: [] } : null, write: { strokes: [], last: 0, sent: 0 }, spell: { letter: null, shown: 0 },
       lit: new Map(), ringAt: null, hintAt: 0, lightAt: 0, luma: null, barOver: null, penOver: null, after: base.after ?? null,
     });
   }
@@ -260,14 +264,11 @@
     if (S.mouse.down) mouse('up', S.mouse.last);
     if (S.stroke) endStroke();
     const was = S.mode;
-    fresh(S);
     S.mode = mode;
+    fresh(S);
     S.after = after ?? (PASSING.includes(mode) ? (MODES.includes(was) ? was : lastMode) : null);
     if (MODES.includes(mode)) lastMode = mode;
     if (mode === 'piano' || mode === 'drums') R.airMusic?.wake();
-    if (mode === 'calibrate') S.calib = { t0: performance.now(), pts: [] };
-    if (mode === 'pinchlearn') S.pinchL = { t0: performance.now(), open: [], closed: [] };
-    if (mode === 'practice') { S.prac = null; S.dots = practiceDots(); }
     if (mode !== 'standby') {
       status(`${NAMES[mode]}${HINTS[mode] ? `: ${HINTS[mode]}` : ''}.`, 8);
       if (was !== 'standby') sound('expand');
@@ -277,6 +278,11 @@
   const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
   // ---------------------------------------------------------------- each camera frame
+  // A slip in one frame's work is logged (once each) and the camera keeps going, instead of the whole thing stopping.
+  const slipped = new Set();
+  function safely(what, fn) {
+    try { fn(); } catch (e) { if (!slipped.has(what)) { slipped.add(what); console.error(`air ${what}`, e); } }
+  }
   function detect(s, t) {
     if (s.video.readyState < 2 || s.video.currentTime === s.lastFrame) return;
     // Waiting for a palm needs only a few looks a second.
@@ -285,7 +291,7 @@
     s.frames.push(t); while (s.frames.length && t - s.frames[0] > 1000) s.frames.shift();
     let res = null;
     try { res = s.lm.detectForVideo(s.video, t); } catch (e) { console.error('air', e); }
-    if (res && S === s) step(s, res, t);
+    if (res && S === s) safely('step', () => step(s, res, t));
   }
   function loop() {
     if (!S) return;
@@ -294,8 +300,8 @@
     if (!s.video.requestVideoFrameCallback) detect(s, t);
     if (S !== s) return;
     if (s.mode !== 'standby' && t - s.lastSeen > IDLE_MS) { stop('idle'); return; }
-    if (physics) fall(t);
-    paint(t);
+    if (physics) safely('physics', () => fall(t));
+    safely('paint', () => paint(t));
     s.raf = requestAnimationFrame(loop);
   }
 
@@ -1388,6 +1394,8 @@
       else if (m.kind === 'air_feel') setFeel(m.feel, m.standby);
     },
     get active() { return !!S && S.mode !== 'standby'; },
+    /** For tests: the state a session starts with in a mode. */
+    freshFor: (mode) => fresh({ mode }),
     get mode() { return S && S.mode !== 'standby' ? S.mode : null; },
     // For presence.js: the same checked model download and MediaPipe loader.
     modelBytes: (spec) => modelBytes(spec, null), vision: loadVision, files: FILES,

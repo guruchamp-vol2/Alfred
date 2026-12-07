@@ -629,7 +629,7 @@
         const [t0, y0] = hist[0], [t1, y1] = hist[hist.length - 2];
         const v = ((y1 - y0) / Math.max(1, t1 - t0)) * 1000, vNow = ((y - y1) / Math.max(1, t - t1)) * 1000;
         if (!armed) { low = Math.max(low ?? y, y); if (low - y > rearm) { armed = true; low = null; } return 0; }
-        if (v > fast && vNow < v * 0.3) { armed = false; low = y; hist = []; return clamp(v / (fast * 3), 0.25, 1); }
+        if (v > fast && vNow < v * 0.3) { armed = false; low = y; hist = []; return clamp(v / (fast * 2), 0.5, 1); } // an ordinary strike plays near full; only a gentle tap is softer
         return 0;
       },
     };
