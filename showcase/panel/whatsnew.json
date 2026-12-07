@@ -4,6 +4,9 @@
       "version": "0.3.0",
       "date": "2026-12-06",
       "items": [
+        { "kind": "new", "title": "Knows your voice", "text": "Teach me your voice (and your family's) and I know who's asking. Windows and Linux." },
+        { "kind": "new", "title": "Only my voice", "text": "Other voices can chat with me but can't make changes, if you turn it on." },
+        { "kind": "new", "title": "Your language", "text": "Speak Spanish, French, German and more, and I answer in the same language." },
         { "kind": "new", "title": "Live screen on your phone", "text": "Send live and watch your screen update for a minute, right in the chat." },
         { "kind": "new", "title": "Tap from your phone", "text": "Send tap for your screen with a grid, then reply C4 to click there. (Full control)" },
         { "kind": "improved", "title": "Search settings", "text": "Type in the box at the top of the sidebar to find any setting." },

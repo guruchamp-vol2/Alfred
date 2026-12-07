@@ -131,6 +131,7 @@ and stays on your computer:
 | `Data/projects.json`     | project memory: each project's name, the words that show its window is open, and the notes you or Jarvis keep |
 | `Data/triggers.json`     | reminders waiting for a moment ("when I open Chrome"), until they go off           |
 | `Data/wordfixes.json`    | words the speech model mishears and what you meant                                 |
+| `Data/voices.json`       | voice prints of the voices you taught Jarvis: 38 numbers per sample about how the voice sounds, never the sound itself |
 | `Data/mcp.json`          | your connections; their keys and tokens are kept with your other keys, not here   |
 | `Data/models/`           | the speech model, on Linux (on Windows it's in `%LOCALAPPDATA%\Jarvis\models`)    |
 | `Skills/`                | the skills Jarvis learned or you installed, one folder each with its `SKILL.md`   |

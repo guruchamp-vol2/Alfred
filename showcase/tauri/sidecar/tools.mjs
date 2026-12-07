@@ -343,7 +343,7 @@ export function oneYesNoAtATime(ask) {
 
 // Shown when a step needs the real mouse or keyboard (the hands helper waits for the user to let go first).
 export const BORROW_NOTE = 'Hands off the mouse and keyboard for a second. I need them.';
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null, voices = null }) {
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -1236,6 +1236,21 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
         if (!phone?.alert) throw new Error('The phone link is not set up. Tell them to turn it on on the Phone page.');
         if (kind === 'message') return (await phone.notify(String(value ?? ''))) ? 'Sent to their phone.' : 'The phone link is off or not paired.';
         return phone.alert(kind, value);
+      },
+    },
+    {
+      name: 'voice_id',
+      description: `Telling voices apart (from a print of each spoken request, worked out on this computer; numbers only, never the sound). action: learn (name: whose voice; owner: true when it's ${userName}'s own) learns it from the next 5 spoken requests, cancel, list, forget (name), lock (on: true/false: when on, only the owner's voice can make changes; others can just talk). Who said the current request shows in the live state. It tells a few people at one computer apart; it isn't proof of identity, so never use it to unlock anything.`,
+      parameters: z.object({ action: z.enum(['learn', 'cancel', 'list', 'forget', 'lock']), name: z.string().max(30).optional(), owner: z.boolean().optional(), on: z.boolean().optional() }),
+      execute: async ({ action, name, owner, on }) => {
+        if (!voices) return 'Telling voices apart is not available here.';
+        if (!voices.ok) return 'Voice control is not available on this computer, so there are no voices to tell apart.';
+        if (action === 'learn') { const n = name || voices.userName; const r = await voices.learn(n, { owner: owner ?? (!name || n === voices.userName) }); return `Learning ${r.name}'s voice from the next ${r.need} spoken requests (with voice control, not typed). Tell them to just talk to you normally.`; }
+        if (action === 'cancel') return voices.cancel() ? 'Stopped learning that voice.' : 'No voice was being learned.';
+        if (action === 'list') { const l = await voices.people(); return l.length ? l.map((p) => `${p.name}${p.owner ? ' (owner)' : ''}: ${p.prints} samples`).join('\n') : 'No voices learned yet.'; }
+        if (action === 'forget') return (await voices.forget(name)) ? `Forgot ${name}'s voice.` : `No voice called ${name}.`;
+        if (action === 'lock') { voices.lock(on !== false); return on !== false ? 'Voice lock on: only the owner\'s voice can make changes now.' : 'Voice lock off.'; }
+        return 'Unknown action.';
       },
     },
     {

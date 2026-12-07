@@ -194,7 +194,14 @@ While a live conversation is on, the wake word waits: the conversation listens a
   Jarvis meetings**. Say "stop the meeting notes" and Jarvis sums it up (decisions and action items) at the top of the
   note. It only hears what your mic hears: on a call with headphones, only your side
 
-Jarvis can't recognise your voice from other people's: that needs a speaker-recognition model it doesn't have yet.
+**Whose voice** (Windows and Linux; Listening page › Voices and languages): press **Learn my voice** and talk to
+Jarvis normally five times; ask "learn Mum's voice" for someone else. After that Jarvis knows who's asking, and
+**Only my voice can make changes** lets other voices chat but not edit files, run commands or send things. It works
+from a small print of how a voice sounds (no AI model, nothing recorded), so it tells a few people at one computer
+apart; it isn't proof of who someone is.
+
+**Your language:** speak or type Spanish, French, German, Italian, Portuguese, Dutch or Polish and Jarvis answers in it
+(the speech model hears 25 European languages). **Answer in the language I speak** turns it off.
 
 ## Smarter
 

@@ -997,7 +997,21 @@
   // A command shows only after copying it failed, so it can be copied by hand.
   const BIND_ROWS = [['talk', 'Talk to me'], ['summon', 'Show or hide me'], ['ask', 'Ask me'], ['list', 'Your list'], ['panel', 'This panel']];
   // Talking to me, and when the mic opens without a key.
+  // Voices and languages: whose voice it is (voiceprint.mjs) and answering in the language they speak.
   function listeningPage() {
+    const vs = state.voices;
+    if (!vs) return listeningMain();
+    const people = vs.people ?? [];
+    return [...listeningMain(), group('Voices and languages', 'I can tell a few voices apart, and answer in the language you speak.', null,
+      el('div', { className: 'setting' },
+        el('span', {}, 'Voices I know', el('small', { className: 'wrap', textContent: vs.learning ? `Learning ${vs.learning.name}’s voice: ${vs.learning.have} of ${vs.learning.need}. Just talk to me normally.` : people.length ? people.map((x) => `${x.name}${x.owner ? ' (you)' : ''}`).join(' · ') : 'None yet. Teach me yours: five things you say to me.' })),
+        vs.learning ? link('Cancel', () => act('voicelearncancel'), { k: 'voicelearncancel' }) : link(people.some((x) => x.owner) ? 'Relearn my voice' : 'Learn my voice', () => act('voicelearn'), { k: 'voicelearn', aria: 'Learn your voice from the next five things you say' })),
+      el('small', { className: 'wrap', textContent: 'To add someone else, ask me: “learn Mum’s voice”, then let them talk to me five times.' }),
+      toggle('Only my voice can make changes', people.some((x) => x.owner) ? 'Other voices can talk with me, but I won’t edit files, run commands, control apps or send anything for them.' : 'Learn your voice first.', !!vs.lock, () => act('voicelock'), 'voicelock'),
+      toggle('Answer in the language I speak', 'Speak or type Spanish, French, German, Italian, Portuguese, Dutch or Polish and I answer in it.', vs.matchLang !== false, () => act('matchlang'), 'matchlang'),
+      people.length ? el('div', { className: 'links' }, armed('Forget all voices', 'Confirm', 'voicesclear', 'voicesclear', 'Forget every voice I learned')) : null)];
+  }
+  function listeningMain() {
     const v = state.voice;
     if (!v) return [group('Listening', 'Voice input isn’t available on this computer.', null)];
     const needs = (hint) => (v.on ? hint : 'Needs Voice control on');

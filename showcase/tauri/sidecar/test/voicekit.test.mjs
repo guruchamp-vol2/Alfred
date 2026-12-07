@@ -148,7 +148,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-voicekit-'));
 {
   const sk = read('../sidekick.mjs');
   assert.match(sk, /const said = wordFixes\.apply\(m\.text\.trim\(\)\)/, 'misheard words are fixed before anything reads them');
-  assert.match(sk, /onSpoken\(said, m\.area\)/);
+  assert.match(sk, /onSpoken\(said, area\)/); // after whose voice it was (voiceprint.mjs)
   assert.match(sk, /ui\(\{ kind: 'volume', v: speakVol\(\) \/ 100 \}\)/, 'whisper mode turns the speech down');
   assert.match(sk, /\$\{focusLine\(\)\}\$\{kitLine\(\)\}/, 'whisper and translation reach the model');
   assert.match(sk, /'meeting_chunk'/);

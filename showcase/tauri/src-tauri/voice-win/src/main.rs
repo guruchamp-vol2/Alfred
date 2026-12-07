@@ -25,6 +25,7 @@ mod audio;
 mod ink;
 mod keys;
 mod onnx;
+mod print;
 mod wake;
 
 use audio::{MicError, Sink, Source};
@@ -226,6 +227,8 @@ struct Voice {
     blocked: bool,
     prev_chord: bool,
     report_empty: bool,
+    // The voice print of the take being read (print.rs): sent with its words, so the app can tell whose they were.
+    print: Option<Vec<f32>>,
     spoke: bool,
     /// Opened by the app, not by a key (auto-listen): only a sustained voice starts reading (VOICE_ONSET).
     needs_voice: bool,
@@ -284,6 +287,7 @@ impl Voice {
             blocked: false,
             prev_chord: false,
             report_empty: false,
+            print: None,
             spoke: false,
             needs_voice: false,
             voice_run: 0.0,
@@ -550,6 +554,7 @@ impl Voice {
     fn close_take(&mut self, now: f64) {
         self.stop_audio();
         let audio = std::mem::take(&mut *self.buf.lock().unwrap());
+        self.print = print::voice_print(&audio, RATE);
         match &self.engine {
             Some(engine) if self.spoke && engine.send(Job { take: self.take, audio, last: true, wake: false }).is_ok() => self.final_until = Some(now + FINAL_TIMEOUT),
             _ => self.finalize(),
@@ -631,6 +636,9 @@ impl Voice {
         if !text.is_empty() {
             // What was circled on screen while talking rides along with the words.
             let mut msg = json!({ "type": "final", "text": text });
+            if let Some(p) = self.print.take() {
+                msg["print"] = json!(p);
+            }
             if let Some(a) = area {
                 msg["area"] = a;
                 log("sent what was said, with the circled area");
