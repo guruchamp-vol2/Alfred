@@ -185,6 +185,27 @@ While a live conversation is on, the wake word waits: the conversation listens a
 
 Jarvis can't recognise your voice from other people's: that needs a speaker-recognition model it doesn't have yet.
 
+## Smarter
+
+On the panel's **Abilities** page, under **Routines › Smarter**:
+
+- **Learns as it goes:** what you tell Jarvis about yourself is remembered during a conversation (every few requests
+  or after a quiet spell), not only when it ends. Corrections ("I told you to…", "that's not what I asked") become
+  lessons, from your phone too
+- **Checks its work:** after a task with several steps, Jarvis confirms it worked before saying it's done, and a
+  background agent checks its result against your request once before it finishes. An agent that goes quiet is told
+  to try another way before it's stopped
+- **Plan first** (off by default): before a task that changes things in several steps, Jarvis shows its plan and
+  waits for your go
+- **Pick the model by how hard it is** (needs Hybrid models): quick chat on the fast model, code, research and
+  multi-step work on your heaviest
+- **See "this":** "what's wrong with this?" or "summarise this page" and Jarvis looks at the window in front itself
+- **Project memory:** say "remember for my Jarvis project that…" and those notes come up whenever that project's
+  window is in front (or after "I'm working on my history essay")
+- **Daily recap:** pick a time and Jarvis sums up your day (asked, done, open, due tomorrow), on your phone too
+- **Routine ideas** (needs Screen time): now and then, an idea from your habits, like opening your morning apps
+  when you say "start my day"
+
 ## Your desk
 
 These live on the panel's **Abilities** page, under **Routines**. Each one is off until you turn it on, and

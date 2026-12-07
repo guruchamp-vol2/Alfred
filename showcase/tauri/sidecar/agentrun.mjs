@@ -14,6 +14,7 @@ import { agentEvents } from './agentstream.mjs';
 import { createTools } from './tools.mjs';
 import { guardTools } from './loopguard.mjs';
 import { agentSystem, checkFinish, steersAfterTurn, toolsFor } from './agents.mjs';
+import { SELF_CHECK } from './smarts.mjs';
 import { leanTools } from './lean.mjs';
 import { createMcpTools } from './mcp.mjs';
 import { checkMcpCall } from './safety.mjs';
@@ -92,7 +93,7 @@ function connectionTools(a, ask) {
 async function run({ agent: a, model: md, content }) {
   allow = a.allow !== false;
   route = steersAfterTurn(md.route) ? md.route : 'api';
-  let result = null;
+  let result = null, checked = false, toolsUsed = 0; // checked: the self-check before the first finish was asked for
   const ask = (opts, signal) => request({ t: 'ask', question: String(opts?.placeholder ?? '').slice(0, 300), ...(opts?.always ? { always: true } : {}) }, signal).then((yes) => (yes ? 'yes' : null));
   const { tools: all } = createTools({
     // The overlay hears an operator take the cursor (and where each step lands), as it does for the chat's own act_in_app.
@@ -123,6 +124,9 @@ async function run({ agent: a, model: md, content }) {
       execute: async (args) => {
         const r = checkFinish(args, { dir: a.dir, deliverTo: a.deliverTo, returns: a.returns });
         if (r.error) throw new Error(r.error);
+        // Self-check: after real work (a few tools used), the first finish is a prompt to check the result against
+        // the brief once; the second is taken. A quick answer finishes straight away.
+        if (!checked && toolsUsed >= 3) { checked = true; return SELF_CHECK; }
         result = r.result;
         send({ t: 'finish', result });
         return 'Saved: that is what they see. You are done; stop now and write nothing more.';
@@ -161,7 +165,7 @@ async function run({ agent: a, model: md, content }) {
   const once = async (input) => {
     for await (const e of agentEvents(agent.prompt(input))) {
       if (e.type === 'text_delta' || e.type === 'thinking_delta' || e.type === 'toolcall_delta') tick();
-      else if (e.type === 'tool_call_start') send({ t: 'tool', name: e.name });
+      else if (e.type === 'tool_call_start') { if (e.name !== 'finish' && e.name !== 'plan') toolsUsed++; send({ t: 'tool', name: e.name }); }
       else if (e.type === 'tool_call_end') tick();
       else if (e.type === 'server_tool_call') send({ t: 'tool', name: 'web_search' });
       else if (e.type === 'turn_end') { const u = e.usage ?? {}; send({ t: 'turn', usage: { in: (u.inputTokens ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0), out: u.outputTokens ?? 0 } }); }

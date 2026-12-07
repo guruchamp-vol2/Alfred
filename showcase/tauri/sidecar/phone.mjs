@@ -352,7 +352,7 @@ export function telegramTransport({ fetchImpl = fetch, sleep = (ms) => new Promi
  * readFile(path) → { name, data } (through the read checks; for "send <file>").
  */
 export function createPhone({ transports, app, token, paired, setPaired, start, onChange = () => {}, log = () => {}, now = () => Date.now(), code6 = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, '0'), saveIncoming = null, controls = {},
-  full = () => false, pin = async () => null, onPinLock = () => {}, answer = () => false }) {
+  full = () => false, pin = async () => null, onPinLock = () => {}, answer = () => false, onCorrection = null, soundsWrong = () => false }) {
   let on = false, conn = null, startedAt = 0, error = null, code = null;
   const mine = new Map(); // agent id → chat id
   let sent = []; // times of the messages that started agents, for PER_HOUR
@@ -589,6 +589,8 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     sent.push(now());
     let id;
     const earlier = talk.filter((l) => now() - l.at < TALK_MS), cont = following()?.agent ?? null;
+    // "I told you to … not …": what went wrong is learnt (sidekick's lesson pass), as it is at the computer.
+    if (onCorrection && earlier.some((l) => l.who === 'jarvis') && soundsWrong(text)) { try { onCorrection(text, earlier); } catch {} }
     follow = null;
     try { id = await start(text.slice(0, MAX_TEXT), saved, { earlier, continue: cont }); }
     catch (e) {

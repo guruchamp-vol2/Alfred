@@ -51,6 +51,7 @@ import { LITE_BUDGET, LITE_TOOLS, LITE_TURNS, liteSystem } from './lite.mjs';
 import { createCamera, createSightings } from './camera.mjs';
 import { FEEL_SWITCHES, GESTURES, GESTURE_ACTIONS, GESTURE_DEFAULTS, TYPING_MODES, airFeel, createAir, feelPatch, gestureMap, saveDrawing } from './air.mjs';
 import { saveModel } from './air3d.mjs';
+import { RECAP_TIMES, createProjects, dayOf, difficulty, memoryDue, projectLine, recapData, recapDue, routineIdea, wantsScreen } from './smarts.mjs';
 import { savePages, saveScan } from './scan.mjs';
 import { OUTFITS, createDrawingGame, createQuiz, latestBackup, readBackup, saveBackup } from './fun.mjs';
 import { WHISPER_MODES, cleanLanguage, createMeeting, createWordFixes, speakVolume, translateLine, whisperLine, whisperNow } from './voicekit.mjs';
@@ -691,11 +692,17 @@ function routeForTurn(text) {
       kindLabel = JOB_KINDS.find((j) => j.kind === want.slot)?.label ?? 'heavy';
     }
   }
+  // By how hard it is (smarts.mjs): quick chat on the fast model, multi-step work, code and research on the heavy one.
+  if (!want && !system && hybridActive() && config.byDifficulty !== false) {
+    const d = difficulty(t), fast = FAST[config.provider];
+    const p = parseSpec(d === 'hard' ? (config.heavy?.agents || config.heavy?.code || config.heavy?.computer) : d === 'easy' && fast ? `${config.provider}:${fast}` : '');
+    if (p && p.spec !== dflt.spec && runnableSpec(p.provider, p.model)) { want = pickOf(p.provider, p.model, null); why = d === 'hard' ? 'job' : 'easy'; kindLabel = d === 'hard' ? 'a hard request' : ''; }
+  }
   if (want) want.slot = want.slot ?? slotOf(want.spec);
   const { pick, skipped } = firstFree([want, ...chainOrder()], limits);
   if (!pick) { routeBack(); return null; } // everything is at its limit: the default will say so when it fails
   const wanted = !!want && pick.spec === want.spec;
-  if (wanted && pick.spec !== dflt.spec) { stickyPick = { ...pick, why }; stickyUntil = Date.now() + STICKY_MS; routeTo(pick); armRestore(); }
+  if (wanted && pick.spec !== dflt.spec && why !== 'easy') { stickyPick = { ...pick, why }; stickyUntil = Date.now() + STICKY_MS; routeTo(pick); armRestore(); }
   else if (pick.slot === 'default' || pick.spec === dflt.spec) routeBack();
   else routeTo(pick);
   // What the model taking over is told.
@@ -707,7 +714,7 @@ function routeForTurn(text) {
     const sk = skipped[0], info = limits.infoFor(sk);
     return because(info?.kind ?? 'limit', modelName(sk.model), untilWords(info?.until));
   }
-  if (wanted && pick.spec !== prev && pick.spec !== dflt.spec) return { reason: why, from: was, kind: kindLabel };
+  if (wanted && pick.spec !== prev && pick.spec !== dflt.spec && why !== 'easy') return { reason: why, from: was, kind: kindLabel };
   if (!routed && prevSlot.startsWith('backup') && pick.spec !== prev) return { reason: 'back', from: modelName(dflt.model) };
   return null;
 }
@@ -812,6 +819,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
   camera: { on: () => !!config.camera, shot: (o) => camera.shot(o), memory: () => !!config.camera && !!config.cameraMemory, sightings, saveScan: (jpeg, w, h) => saveScan(jpeg, { dir: SCANS, home: HOME, w, h, readOnly: rawDirs() }) },
+  planFirst: () => !!config.planFirst, projects: { current: () => projects.current(), list: () => projects.list(), ensure: (n, k) => projects.ensure(n, k), note: (n, t) => projects.note(n, t), forgetNote: (n, t) => projects.forgetNote(n, t), remove: (n) => projects.remove(n), switchTo: (n) => projects.switchTo(n) },
   kit: { wakeWord: (n) => voiceKit.wakeWord(n), fixes: { list: () => voiceKit.fixes.list(), add: (h, m) => voiceKit.fixes.add(h, m), remove: (h) => voiceKit.fixes.remove(h) }, whisper: { get: () => voiceKit.whisper.get(), set: (m) => voiceKit.whisper.set(m) }, translate: { get: () => voiceKit.translate.get(), set: (t) => voiceKit.translate.set(t) }, meeting: { start: (t) => voiceKit.meeting.start(t), stop: () => voiceKit.meeting.stop(), state: () => voiceKit.meeting.state(), summary: (t) => meeting.summary(t) }, get quiz() { return funKit.quiz; }, get drawGame() { return funKit.drawGame; }, outfit: { get: () => funKit.outfit.get(), set: (o) => funKit.outfit.set(o) }, ambient: { get: () => funKit.ambient.get(), set: (on) => funKit.ambient.set(on) }, backup: { save: () => funKit.backup.save(), latest: () => funKit.backup.latest(), read: (f) => funKit.backup.read(f), apply: (c) => funKit.backup.apply(c) }, music: { media: (v) => funKit.music.media(v), press: (k) => funKit.music.press(k) } },
   air: { on: airOn, run: (a) => air.run(a), pose: () => air.pose(), gestures: { get: () => gestureMap(config.gestures), set: (g, a) => setGesture(g, a), reset: () => { config.gestures = { ...GESTURE_DEFAULTS }; saveConfig(); air.gesturesChanged(); panel(); } } },
   phone: { sendFile: (p, c) => phone.sendFile(p, c), alert: (k, v) => alerts.add(k, v), notify: (t) => phone.notify(t) },
@@ -908,6 +916,7 @@ const phone = createPhone({
   pin: () => secrets.get(PIN_SECRET),
   onPinLock: () => { config.phoneFull = false; saveConfig(); panel(); say('Wrong PINs were sent from your phone three times, so I turned off full control.', 'concerned'); },
   answer: (id, yes) => agents.answer(id, yes),
+  soundsWrong, onCorrection: (text, earlier) => { if (learningOn()) lessonPass({ messages: earlier.map((l) => ({ role: l.who === 'you' ? 'user' : 'assistant', content: l.text })), used: [] }, text); },
   onChange: () => panel(), log: (kind, data) => logLine(kind, data),
   // Files from the phone land in <Downloads>/Jarvis inbox; files go back through the same read checks as read_file.
   saveIncoming: (name, data) => saveUnique(PHONE_INBOX, name, data, { home: HOME, readOnly: rawDirs() }),
@@ -967,6 +976,58 @@ const meeting = createMeeting({
   ui: (m) => ui(m), transcribe: (wav) => transcribeWav(wav), dir: MEETINGS, home: HOME, readOnly: rawDirs,
   onAutoStop: (r) => { panel(); if (r) say(`Meeting notes stopped after 3 hours. The transcript is in ${r.file}.`, 'happy'); },
 });
+// ---------- smarter (smarts.mjs): projects, memory as it goes, the daily recap, routine ideas ----------
+const projects = createProjects({ file: path.join(DATA_DIR, 'projects.json') });
+let projectNow = null, projectAuto = false;
+let memTurns = 0, lastMemAt = Date.now(), lastTurnAt = 0;
+let askedToday = { day: '', list: [] };
+function smartLine() {
+  return `${projectLine(projectNow, { auto: projectAuto })}- Check your work: after a task with several steps, confirm it really worked (take_screenshot, read_window or read what you changed) before saying it's done; if it didn't, fix it or say what's in the way.\n${config.planFirst ? '- Plan first is ON: before a request that changes things in 3 or more steps (files, apps, sending, settings), call plan_steps with the steps and confirm: true, and start only when they say go.\n' : ''}`;
+}
+async function recapNow() {
+  const open = commitmentsText().split('\n').filter(Boolean).map((l) => l.replace(/^- \w+: /, ''));
+  const done = doneTodayText().split('\n').filter(Boolean).map((l) => l.replace(/^- \w+: /, ''));
+  const tomorrow = openCommitments().filter((c) => c.due && dayOf(c.due) === dayOf(Date.now() + 864e5)).map((c) => c.text);
+  const screen = config.screenTime ? await screenTime.report('today').catch(() => '') : '';
+  return recapData({ asked: askedToday.day === dayOf(Date.now()) ? askedToday.list : [], screen, done, open, tomorrow });
+}
+async function smartTick() {
+  const now = Date.now();
+  // Memory as it goes: a pass on the conversation so far, every few requests or after a quiet spell.
+  if (!busy && session?.messages?.length && memoryDue({ turns: memTurns, lastAt: lastMemAt, lastTurnAt, now })) {
+    memTurns = 0; lastMemAt = now;
+    memoryPass(session, 'during');
+  }
+  // The daily recap: spoken (or shown), and sent to the phone when it's paired.
+  if (!busy && recapDue({ at: config.recapAt ?? 'off', now, lastDay: config.recapDay })) {
+    config.recapDay = dayOf(now); saveConfig();
+    const data = await recapNow();
+    logLine('recap', { at: config.recapAt });
+    enqueue(`(System, not ${userName}: it's time for their daily recap. In a few warm sentences, in character: what they got done today, what's still open, what's due tomorrow, and one line of encouragement. Facts:\n${data})`);
+    phone.notify(`🌙 Your day:\n${data}`.slice(0, 1500)).catch(() => {});
+  }
+  // A routine idea from their mornings, at most once a week, at a quiet moment in the day.
+  const hr = new Date(now).getHours();
+  if (!busy && config.routineTips !== false && config.screenTime && hr >= 9 && hr < 20 && now - (config.tipAt ?? 0) > 7 * 864e5) {
+    const idea = routineIdea(await screenTime.firsts(5).catch(() => []));
+    config.tipAt = now; saveConfig();
+    if (idea) enqueue(`(System, not ${userName}: most mornings they open ${idea.apps.join(', ')} soon after starting. Offer once, in one short sentence, in character, to open them all when they say "start my day". If they say yes, save a skill for it (save_skill) that opens them. Don't bring it up again if they say no.)`);
+  }
+}
+setInterval(() => { smartTick().catch((e) => logLine('smart_failed', { error: String(e?.message ?? e).slice(0, 200) })); }, 60_000).unref?.();
+/** A screenshot of the window in front (or the whole screen), for a request about "this". */
+async function screenNow() {
+  const shot = tools.find((x) => x.name === 'take_screenshot');
+  if (!shot) return null;
+  for (const target of ['front', 'screen']) {
+    try {
+      const r = await Promise.race([shot.execute({ target }, {}), new Promise((_, no) => setTimeout(() => no(new Error('slow')), 5000))]);
+      const img = r?.content?.find?.((c) => c.type === 'image');
+      if (img) return img;
+    } catch { /* try the whole screen */ }
+  }
+  return null;
+}
 function kitLine() {
   return `${whispering() ? `${whisperLine(userName)}\n` : ''}${config.translateTo ? `${translateLine(config.translateTo, userName)}\n` : ''}${meeting.on ? '- Meeting notes are recording (meeting_notes stop ends them and gives you the transcript to sum up).\n' : ''}`;
 }
@@ -1286,7 +1347,7 @@ const livePrompt = (context = '', { live = false } = {}) => {
   if (!live) lastFactIds = facts.map((f) => f.id);
   const open = commitmentsText(), done = doneTodayText(), working = agents.liveText(), scheduled = jobsText(fmtWhen), learned = skillIndex(), linked = mcp.liveText();
   const turn = `Live state (current as of this moment):
-${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? DEFAULT_LOOK, nameOfLook, userName)}${inkLine()}${focusLine()}${kitLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
+${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? DEFAULT_LOOK, nameOfLook, userName)}${inkLine()}${focusLine()}${kitLine()}${smartLine()}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
 ${live ? LIVE_VOICE_LINE() : VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
 - Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Jarvis app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
@@ -1961,6 +2022,12 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
   // What they said, word for word, for the handoffs below (a heavy model, a background agent). System lines aren't theirs.
   turnWords = news || intro || String(text).startsWith('(') ? '' : String(text);
   nextMessageLearn(turnWords);
+  if (turnWords) {
+    memTurns++; lastTurnAt = Date.now();
+    const today = dayOf(Date.now());
+    if (askedToday.day !== today) askedToday = { day: today, list: [] };
+    askedToday.list.push(turnWords.slice(0, 120)); if (askedToday.list.length > 60) askedToday.list.shift();
+  }
   skillsUsed.clear();
   // Retrying after a usage limit: the unanswered message is dropped from the conversation, and the next model is told.
   const retrying = retryInfo?.text === text ? retryInfo : null, retryCount = retrying?.count ?? 0;
@@ -2025,6 +2092,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     learn = { ok: 0, bad: 0, saved: false }; // for the skill pass: tools that worked, ones that failed
     const soon = frontSoon; frontSoon = null;
     frontNow = await frontWithin(soon && Date.now() - soon.at < 8000 ? soon.p : whereNow());
+    // The project in play: the one whose window is in front, else the one they chose (project_memory).
+    try { const chosen = await projects.current(); projectNow = await projects.detect(frontNow); projectAuto = !!projectNow && projectNow !== chosen && projectNow.name !== chosen?.name; } catch { projectNow = null; }
     // The first spoken request of the day carries the morning briefing (brief.mjs).
     const brief = intro ? null : briefNote({ on: !!config.morningBrief, lastDay: config.briefDay, byVoice, todoist: !!config.briefTodoist, canRead: HANDS_OK, name: userName, city: config.briefCity || '' });
     if (brief) { config.briefDay = brief.day; saveConfig(); logLine('brief', { todoist: !!config.briefTodoist && HANDS_OK }); }
@@ -2037,7 +2106,11 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const asked = handoff ? `${toAgent}\n${handoffNote({ userName, assistant: lookName(), reason: handoff.reason, from: handoff.from, kind: handoff.kind, words: turnWords, untilText: handoff.untilText, because: handoff.because, fix: handoff.fix })}` : toAgent;
     const sent = brief ? `${asked}\n(${brief.note})` : asked;
     // An area snap rides along as an image in the same message.
-    const content = image ? [{ type: 'text', text: `${sent}\n(Attached: the area of the screen I ${note ? 'marked' : 'selected'}.${note ? ` ${note}` : ''})` }, image] : sent;
+    // "What's wrong with this?": a picture of what's in front goes along, so it answers about what they see.
+    const shot = !image && turnWords && config.seeThis !== false && wantsScreen(turnWords) ? await screenNow() : null;
+    if (shot) logLine('see_this', {});
+    const content = image ? [{ type: 'text', text: `${sent}\n(Attached: the area of the screen I ${note ? 'marked' : 'selected'}.${note ? ` ${note}` : ''})` }, image]
+      : shot ? [{ type: 'text', text: `${sent}\n(Attached by the app: a screenshot of the window in front, taken as they said this, so you can see what they mean.)` }, shot] : sent;
     lastReply = ''; lastFailed = false; lastInput = null;
     let fresh = false; // the reply that matters is the last turn's text (after any tool calls)
     let writing = null; // the beat timer while a tool call is being written
@@ -2910,7 +2983,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures), feel: { ...airFeel(config.airFeel), box: !!airFeel(config.airFeel).box, pinch: !!airFeel(config.airFeel).pinch } }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, outfit: config.outfit || 'none', outfits: OUTFITS }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures), feel: { ...airFeel(config.airFeel), box: !!airFeel(config.airFeel).box, pinch: !!airFeel(config.airFeel).pinch } }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, outfit: config.outfit || 'none', outfits: OUTFITS }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, smart: { recapAt: RECAP_TIMES.includes(config.recapAt) ? config.recapAt : 'off', recapTimes: RECAP_TIMES, planFirst: !!config.planFirst, byDifficulty: config.byDifficulty !== false, hybrid: !!config.hybrid, seeThis: config.seeThis !== false, routineTips: config.routineTips !== false }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -3356,6 +3429,11 @@ async function onMenu(id, via) {
     air.run({ action: { aircalibrate: 'calibrate', airpinch: 'learn_pinch', airpractice: 'practice', airtester: 'tester' }[id] });
   } else if (id === 'airfeelreset') {
     config.airFeel = airFeel({}); saveConfig(); air.feelChanged(); menu();
+  } else if (id.startsWith('recap_') && RECAP_TIMES.includes(id.slice(6))) {
+    config.recapAt = id.slice(6); saveConfig(); menu();
+  } else if (['planfirst', 'bydifficulty', 'seethis', 'routinetips'].includes(id)) {
+    const k = { planfirst: 'planFirst', bydifficulty: 'byDifficulty', seethis: 'seeThis', routinetips: 'routineTips' }[id];
+    config[k] = k === 'planFirst' ? !config[k] : config[k] === false; saveConfig(); menu();
   } else if (id === 'airwhiteboards') {
     fs.mkdir(WHITEBOARDS, { recursive: true }).then(() => openUrl(WHITEBOARDS)).catch(() => {});
   } else if (id === 'phone') {

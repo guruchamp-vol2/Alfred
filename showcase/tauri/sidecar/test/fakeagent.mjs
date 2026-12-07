@@ -55,6 +55,14 @@ export default class FakeAgent {
         fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ name, isError, result }) + '\n');
         yield { type: 'tool_call_end', toolCallId: id, isError, result };
         yield { type: 'turn_end', usage: { inputTokens: 100, outputTokens: 10 } };
+        // Asked to check its work before finishing (smarts.mjs SELF_CHECK): like a model, it looks again, then finishes.
+        if (name === 'finish' && !isError && /^Before you finish, check your work/.test(String(result))) {
+          const again = `t${++i}`;
+          yield { type: 'tool_call_start', toolCallId: again, name, args };
+          const r2 = await o.o.tools.find((t) => t.name === name).execute(args, { signal: o.o.signal });
+          fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify({ name, isError: false, result: r2, checked: true }) + '\n');
+          yield { type: 'tool_call_end', toolCallId: again, isError: false, result: r2 };
+        }
       }
       o.running = false;
       return { message: { role: 'assistant', content: [] }, totalTurns: i, totalUsage: {} };

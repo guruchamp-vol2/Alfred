@@ -176,7 +176,7 @@ export function shouldLearn({ on = true, okTools = 0, errors = 0, aborted = fals
 }
 
 /** Their next message says the last answer was wrong: then nothing is learned from it. */
-export const soundsWrong = (text) => /^\s*(?:no+\b|nope\b|wrong\b|that'?s (?:not|wrong)|that is (?:not|wrong)|not (?:right|what|quite)|you (?:got it wrong|messed|broke)|it (?:didn'?t|did not|doesn'?t) work|undo\b|revert\b|stop\b)/i.test(String(text ?? ''))
+export const soundsWrong = (text) => /\b(?:i told you (?:to|not)|not what i (?:asked|said|meant|wanted)|you misunderstood|that'?s not (?:it|what)|you (?:did|got) (?:it|that) wrong|wrong (?:one|thing|window|file|app))\b/i.test(String(text ?? '')) || /^\s*(?:no+\b|nope\b|wrong\b|that'?s (?:not|wrong)|that is (?:not|wrong)|not (?:right|what|quite)|you (?:got it wrong|messed|broke)|it (?:didn'?t|did not|doesn'?t) work|undo\b|revert\b|stop\b)/i.test(String(text ?? ''))
   || /\b(?:that'?s wrong|that was wrong|wrong (?:one|file|app|thing|place)|didn'?t work|not what i (?:asked|wanted|meant))\b/i.test(String(text ?? ''));
 
 // Short praise and nothing else: "great, now do March" is a new request, not a rating.

@@ -77,6 +77,11 @@ Each provider's own privacy policy applies to what is sent to it.
 - **Remember where things are (off by default, needs the camera):** when Jarvis finds a thing, it keeps one line of
   words about where ("keys: by the mug"), never the picture, in `Data/sightings.json` for 30 days. Turning it off
   deletes them all.
+- **See "this" (on by default; Abilities › Routines › Smarter):** when you say something like "what's wrong with this?" or
+  "summarise this page", Jarvis takes a screenshot of the window in front and sends it with your request to the AI
+  service, the same as when you ask it to look. It isn't saved. Turn it off and Jarvis only looks when asked.
+- **Daily recap (off by default):** at the time you pick, Jarvis sums up your day from what you asked it today,
+  your list and screen time (if on), and sends that summary to your paired phone chat too.
 - **Hand tracking (off by default, needs the camera):** while it runs, the camera stays on (its light too) and each
   frame is read on your computer by Google's MediaPipe, inside Jarvis. No frame is saved or sent anywhere, and the
   AI service sees only what you draw if you ask Jarvis about it (as shapes and positions). The hand model (8 MB) is
@@ -122,7 +127,8 @@ and stays on your computer:
 | `Data/logs/`             | activity logs: tool names, timings, errors and short snippets of tool results (such as a line of window or page text); text you type into apps or files is reduced to its length; kept 7 days. The app's own logs (`sidekick.log`, `sidekick-voice.log`, `sidekick-guide.log`) are here too |
 | `Data/usage.jsonl`       | token counts and timings only, never content                                       |
 | `Data/jobs.json`         | your scheduled jobs (never synced to another computer)                             |
-| `Data/screentime.json`   | screen time, if you turn it on: app names and seconds per day, kept 30 days         |
+| `Data/screentime.json`   | screen time, if you turn it on: app names, seconds per day and when each app was first in front that day, kept 30 days |
+| `Data/projects.json`     | project memory: each project's name, the words that show its window is open, and the notes you or Jarvis keep |
 | `Data/triggers.json`     | reminders waiting for a moment ("when I open Chrome"), until they go off           |
 | `Data/wordfixes.json`    | words the speech model mishears and what you meant                                 |
 | `Data/mcp.json`          | your connections; their keys and tokens are kept with your other keys, not here   |

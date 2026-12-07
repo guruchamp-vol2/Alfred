@@ -1,6 +1,6 @@
 // What happens at the desk, kept on this computer: screen time (which app was in front, and for how long, per day)
 // and reminders that wait for a moment instead of a time ("when I open Chrome", "when I'm back at my desk").
-// Screen time keeps app names and seconds only (no window titles, no web addresses), for 30 days.
+// Screen time keeps app names, seconds, and the time each app was first in front that day (no window titles, no web addresses), for 30 days.
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
@@ -34,15 +34,23 @@ export function createScreenTime({ file, fs = fsp, now = () => Date.now() }) {
       await load();
       const d = (data[dayKey(now())] ??= {});
       d[a] = Math.round((d[a] ?? 0) + seconds);
+      // When it was first in front today (minutes after midnight): routine ideas (smarts.mjs routineIdea).
+      const f = (d['@first'] ??= {});
+      if (f[a] == null) { const t = new Date(now()); f[a] = t.getHours() * 60 + t.getMinutes(); }
       dirty = true;
     },
     save,
+    /** Each of the last n whole days' first-opened times ({ app: minutes after midnight }), yesterday first. */
+    async firsts(n = 5) {
+      await load();
+      return Array.from({ length: n }, (_, i) => data[dayKey(now() - (i + 1) * 864e5)]?.['@first'] ?? {});
+    },
     /** range: today, yesterday, week. Top apps with their time. */
     async report(range = 'today') {
       await load();
       const days = range === 'week' ? Array.from({ length: 7 }, (_, i) => dayKey(now() - i * 864e5)) : [dayKey(now() - (range === 'yesterday' ? 864e5 : 0))];
       const sum = {};
-      for (const d of days) for (const [a, s] of Object.entries(data[d] ?? {})) sum[a] = (sum[a] ?? 0) + s;
+      for (const d of days) for (const [a, s] of Object.entries(data[d] ?? {})) if (!a.startsWith('@')) sum[a] = (sum[a] ?? 0) + s;
       const top = Object.entries(sum).sort((x, y) => y[1] - x[1]);
       if (!top.length) return `No screen time recorded for ${range === 'week' ? 'the last 7 days' : range}.`;
       const total = top.reduce((t, [, s]) => t + s, 0);

@@ -343,7 +343,7 @@ export function oneYesNoAtATime(ask) {
 
 // Shown when a step needs the real mouse or keyboard (the hands helper waits for the user to let go first).
 export const BORROW_NOTE = 'Hands off the mouse and keyboard for a second. I need them.';
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null }) {
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null }) {
   // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
@@ -1239,6 +1239,24 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       },
     },
     {
+      name: 'project_memory',
+      description: 'Memory for each project they work on (an app they are building, a class, a client), kept apart from what you remember about them: the project in play shows in the live state, picked by the window in front (keys: words in its window title, like its folder name) or by switching to it. action: note (text: a decision, a detail, where things are; to the project in play unless name is given), list, show (name: its notes), switch (name; leave name out to clear), forget_note (name, text: words in the note), remove (name). Save notes for project details on your own when they tell you something about the project, like you remember facts about them.',
+      parameters: z.object({ action: z.enum(['note', 'list', 'show', 'switch', 'forget_note', 'remove']), name: z.string().max(40).optional(), text: z.string().max(300).optional(), keys: z.array(z.string().max(40)).max(5).optional() }),
+      execute: async ({ action, name, text, keys = [] }) => {
+        if (!projects) return 'Project memory is not available here.';
+        const cur = await projects.current();
+        const which = name || cur?.name;
+        if (action === 'list') { const l = await projects.list(); return l.length ? l.map((p) => `${p.name}: ${p.notes} note${p.notes === 1 ? '' : 's'} (shows when a window says ${p.keys.join(' or ')})${p.name === cur?.name ? ' [chosen]' : ''}`).join('\n') : 'No projects yet. Notes make one: project_memory note with a name.'; }
+        if (action === 'switch') { if (!name) { await projects.switchTo(null); return 'No project chosen now (a project still shows when its window is in front).'; } const p = await projects.switchTo(name) ?? await projects.ensure(name, keys).then(() => projects.switchTo(name)); return `Working on ${p.name} now: its notes are in the live state.`; }
+        if (!which) return 'Say which project (name), or switch to one first.';
+        if (action === 'note') { const p = await projects.note(which, text); if (keys.length) await projects.ensure(which, keys); return `Noted for ${p.name} (${p.notes.length} notes).`; }
+        if (action === 'show') { const p = (await projects.list()).find((x) => x.name.toLowerCase() === which.toLowerCase()); if (!p) return `No project called ${which}.`; const full = await projects.ensure(which); return full.notes.length ? full.notes.map((n) => `- ${n.text}`).join('\n') : 'No notes yet.'; }
+        if (action === 'forget_note') { const n = await projects.forgetNote(which, text); return n ? `Forgot ${n} note${n === 1 ? '' : 's'} from ${which}.` : 'No note matched.'; }
+        if (action === 'remove') return (await projects.remove(which)) ? `Removed ${which} and its notes.` : `No project called ${which}.`;
+        return 'Unknown action.';
+      },
+    },
+    {
       name: 'set_wake_word',
       description: 'Change the wake word\'s name: "Hey <name>" instead of "Hey Jarvis" ("call yourself Friday", "change the wake word to Nova"). One word of 4 to 20 letters; "Jarvis" puts it back. Your own name and look stay the same.',
       parameters: z.object({ name: z.string().max(40) }),
@@ -1623,13 +1641,23 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     {
       // The step trail on screen. Free to call: always alongside other tool calls, never in a turn of its own.
       name: 'plan_steps',
-      description: "A checklist on screen for a request with 3 or more parts (do x, then y, then z). First call: steps (a few words each, in order) with your first action. Then, with the calls that do a part: now: [its number(s), from 1]; it ticks off when they succeed. A part you skip or can't do: skipped: [{step, why}] with your next call. Never in a turn on its own, never for one or two parts.",
+      description: "A checklist on screen for a request with 3 or more parts (do x, then y, then z). First call: steps (a few words each, in order) with your first action (or, when the live state says Plan first is on and the request changes things, confirm: true on its own, which shows the plan and waits for their go). Then, with the calls that do a part: now: [its number(s), from 1]; it ticks off when they succeed. A part you skip or can't do: skipped: [{step, why}] with your next call. Never in a turn on its own, never for one or two parts.",
       parameters: z.object({
         steps: z.array(z.string()).min(2).max(8).optional(),
         now: z.array(z.number().int()).optional(),
         skipped: z.array(z.object({ step: z.number().int(), why: z.string() })).optional(),
+        confirm: z.boolean().optional(),
       }),
-      execute: async (args) => { onPlan(args); return 'ok'; },
+      execute: async (args, ctx) => {
+        // Plan first (smarts): the steps shown, and nothing starts until they say go.
+        if (args.confirm && args.steps?.length && planFirst?.()) {
+          onPlan({ steps: args.steps });
+          const question = `My plan:\n${args.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}\nGo ahead?`;
+          if (!isYes(await ask({ placeholder: question, choices: ['Go ahead', 'Change it'] }, ctx?.signal))) return `${userName} didn't say go. Don't start: ask what they'd like changed, in one short sentence.`;
+          return 'They said go: do it, ticking off each step with now.';
+        }
+        onPlan(args); return 'ok';
+      },
     },
     {
       name: 'show_list', description: "Show the user their list on screen (reminders and commitments, Today and Later). Use when they ask to see their list, to-dos or reminders; then answer in a few words, don't read it all out.",

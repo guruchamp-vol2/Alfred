@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { askedLine, exactWords, userWordsBlock, withWords } from './quote.mjs';
 import { jarvisRoot } from './store.mjs';
 import { withRole } from './subagents.mjs';
+import { NUDGE, agentQuiet } from './smarts.mjs';
 
 // ~/Jarvis (datadir.mjs): one visible folder, so no macOS privacy prompt; JARVIS_DATA_DIR moves it for tests.
 export const agentsRoot = jarvisRoot;
@@ -493,7 +494,12 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
       if (!p || p.stopping) continue;
       if (pub(a).workMs > LIMITS.workMs) stop(a.id, { state: 'failed', reason: 'Took longer than 30 minutes' });
       else if (t - p.beat > LIMITS.beatMs) stop(a.id, { state: 'failed', reason: 'Froze (no heartbeat for a minute)' });
-      else if (a.state === 'working' && t - p.event > LIMITS.stuckMs) stop(a.id, { state: 'failed', reason: 'Got stuck (nothing happened for 3 minutes)' });
+      else if (a.state === 'working') {
+        // Gone quiet: halfway to the limit it's told to try another way (once); at the limit it's stopped.
+        const what = agentQuiet({ quietMs: t - p.event, stuckMs: LIMITS.stuckMs, nudged: !!p.nudged });
+        if (what === 'nudge') { p.nudged = true; try { p.child.send({ t: 'steer', text: NUDGE }); } catch {} log('agent_nudge', { id: a.id }); }
+        else if (what === 'stop') stop(a.id, { state: 'failed', reason: 'Got stuck (nothing happened for 3 minutes)' });
+      }
     }
   }
   const watch = setInterval(check, 5000);

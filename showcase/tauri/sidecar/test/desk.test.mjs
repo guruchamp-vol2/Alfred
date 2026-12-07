@@ -67,7 +67,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-desk-'));
   assert.doesNotMatch(rep, /Jarvis|Notepad/);
   await st.save();
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.deepEqual(saved, { '2026-06-10': { chrome: 2400, Code: 3600 } }, 'app names and seconds only');
+  assert.deepEqual(saved, { '2026-06-10': { chrome: 2400, Code: 3600, '@first': { chrome: 720, Code: 720 } } }, 'app names, seconds, and when each was first in front (for routine ideas): nothing else');
   // The next day: yesterday and the week add up; a new instance reads the file.
   now += 864e5;
   const st2 = createScreenTime({ file, now: () => now });

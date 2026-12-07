@@ -4,6 +4,13 @@
       "version": "0.3.0",
       "date": "2026-12-06",
       "items": [
+        { "kind": "new", "title": "Smarter models", "text": "Quick chat on a fast model, hard work on your best one, picked by how hard it is." },
+        { "kind": "new", "title": "Checks its own work", "text": "After a big task I check it worked, and agents check their result before finishing." },
+        { "kind": "new", "title": "Plan first", "text": "Turn it on and I show my plan for bigger tasks and wait for your go." },
+        { "kind": "new", "title": "See \"this\"", "text": "Ask \"what's wrong with this?\" and I look at the window in front myself." },
+        { "kind": "new", "title": "Project memory", "text": "Notes per project, shown when that project's window is in front." },
+        { "kind": "new", "title": "Daily recap", "text": "Pick a time and I sum up your day, on your phone too." },
+        { "kind": "improved", "title": "Learns as it goes", "text": "I remember things during a chat, and learn from \"that's not what I asked\"." },
         { "kind": "new", "title": "Hands that feel right", "text": "Fit the pointer to your reach and learn your pinch: small, comfy moves cover the screen." },
         { "kind": "new", "title": "Trackpad pointer", "text": "Air mouse moves by how far you move, like a trackpad. A fist lifts your hand. (Windows)" },
         { "kind": "new", "title": "Hand feel settings", "text": "Speed, smoothing, hold time, which hand, rest zone and click sounds (General page)." },
