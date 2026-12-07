@@ -2060,7 +2060,7 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
     to_sidecar(app, &json!({ "type": "login_item_status", "supported": supported, "on": on, "approval": approval }));
 }
 
-/// Update checks are on: this copy's own releases (guruchamp-vol2/Jarvis-V2), signed with its own key (the public half
+/// Update checks are on: this copy's own releases (guruchamp-vol2/Alfred), signed with its own key (the public half
 /// is plugins.updater.pubkey in tauri.conf.json; the private half is the TAURI_SIGNING_PRIVATE_KEY secret the release
 /// workflow signs with). Upstream releases can't replace it: they aren't in this feed and aren't signed with this key.
 const UPDATES_ENABLED: bool = true;

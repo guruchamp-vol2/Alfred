@@ -474,7 +474,7 @@ Risky things start off. Defaults:
 
 ## Updates
 
-This copy updates itself from its own releases (github.com/guruchamp-vol2/Jarvis-V2), signed with its own key, so
+This copy updates itself from its own releases (github.com/guruchamp-vol2/Alfred), signed with its own key, so
 upstream Alfred releases can never replace it. **Check for Updates** in the panel's header finds a newer one and
 installs it. To publish one:
 

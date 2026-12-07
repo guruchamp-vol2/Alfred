@@ -61,7 +61,7 @@ function read(code) {
 }
 
 // ---- read back what it writes, small to large, plain and not
-for (const text of ['hi', 'https://github.com/guruchamp-vol2/Jarvis-V2', 'Café ☕ – ünïcödé', 'x'.repeat(100), `https://example.com/${'a'.repeat(180)}`]) {
+for (const text of ['hi', 'https://github.com/guruchamp-vol2/Alfred', 'Café ☕ – ünïcödé', 'x'.repeat(100), `https://example.com/${'a'.repeat(180)}`]) {
   const code = qr(text);
   assert.equal(code.size, code.version * 4 + 17);
   assert.equal(read(code), text, `reads back: ${text.slice(0, 30)}`);
