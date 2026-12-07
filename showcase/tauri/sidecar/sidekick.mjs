@@ -2582,8 +2582,8 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
     const nudge = !agentish && !intro && !news && !handoff ? delegateNote(text, crewNow(), config.delegate) : '';
     const toAgent = agentish ? `${stamped}\n(They asked for an agent: call send_agent.)` : nudge ? `${stamped}\n${nudge}` : stamped;
     const asked = handoff ? `${toAgent}\n${handoffNote({ userName, assistant: lookName(), reason: handoff.reason, from: handoff.from, kind: handoff.kind, words: turnWords, untilText: handoff.untilText, because: handoff.because, fix: handoff.fix })}` : toAgent;
-    const news = brief && config.newsTopics?.length ? ` Then one line of news on each of: ${config.newsTopics.join(', ')} (one web_search each).` : '';
-    const sent = brief ? `${asked}\n(${brief.note}${news})` : asked;
+    const newsLine = brief && config.newsTopics?.length ? ` Then one line of news on each of: ${config.newsTopics.join(', ')} (one web_search each).` : '';
+    const sent = brief ? `${asked}\n(${brief.note}${newsLine})` : asked;
     // An area snap rides along as an image in the same message.
     // "What's wrong with this?": a picture of what's in front goes along, so it answers about what they see.
     const shot = !image && turnWords && config.seeThis !== false && wantsScreen(turnWords) ? await screenNow() : null;
