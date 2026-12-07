@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   DISCORD_GATEWAY, MAX_RUNNING, PAIR_TRIES, PER_HOUR, TOKEN_GONE, chunks, createPhone, discordInvite, discordTransport,
-  fromTelegram, phoneAnswer, phoneBrief, phoneSecret, telegramTransport,
+  fromTelegram, phoneAnswer, phoneBrief, phoneSecret, telegramTransport, GRID, WHOLE, ZOOM_GRID, cellOf, liveSeconds, middle, parseTap,
 } from '../phone.mjs';
 import { SCREEN_TOOLS } from '../agents.mjs';
 
@@ -273,5 +273,58 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
   assert.match(b, /Dee: type hi in notepad\nJarvis: Typed\. Save it\?/);
   assert.match(b, /do exactly what it says/);
   assert.doesNotMatch(phoneBrief('hi'), /Earlier in this phone chat/);
+}
+
+// The screen from the phone: live (any time), and with full control, a grid to tap, zoom, type and scroll.
+{
+  assert.deepEqual(parseTap('C4'), { action: 'click', col: 2, row: 3 });
+  assert.deepEqual(parseTap('double b2'), { action: 'double', col: 1, row: 1 });
+  assert.deepEqual(parseTap('right-click H6'), { action: 'right', col: 7, row: 5 });
+  assert.deepEqual(parseTap('zoom A1'), { action: 'zoom', col: 0, row: 0 });
+  for (const x of ['C9', 'I1', 'hello', 'click', '']) assert.equal(parseTap(x), null, x);
+  const c = cellOf(WHOLE, GRID, 2, 3);
+  assert.deepEqual(c, { x0: 0.25, y0: 0.5, x1: 0.375, y1: 4 / 6 });
+  assert.deepEqual(middle(c), { x: 0.3125, y: (0.5 + 4 / 6) / 2 });
+  const z = cellOf(c, ZOOM_GRID, 0, 0);
+  assert.ok(Math.abs(z.x1 - z.x0 - 0.125 / 4) < 1e-12, 'a zoomed cell is a quarter of its cell');
+  assert.equal(cellOf(WHOLE, GRID, 8, 0), null);
+  assert.equal(liveSeconds(), 60); assert.equal(liveSeconds(5), 15); assert.equal(liveSeconds(999), 180);
+
+  let fullOn = false;
+  const sent = [], files = [], edits = [], taps = [], keys = [], typed = [];
+  const tr = { name: 'fake', max: 4000, check: async () => ({}), open: () => ({ close() {} }),
+    send: async (tok, chat, text) => { sent.push(text); },
+    sendFile: async (tok, chat, f) => { files.push(f); return 'm1'; },
+    editFile: async (tok, chat, id, f) => { edits.push([id, f]); } };
+  const shotBytes = Buffer.from([0xff, 0xd8, 1]);
+  const phone = createPhone({ transports: { discord: tr }, app: () => 'discord', token: async () => 'tok', paired: () => ({ app: 'discord', chat: 'c', user: 'u' }), setPaired: async () => {},
+    start: async () => 'ag1', full: () => fullOn,
+    controls: { screenshot: async () => ({ name: 's.jpg', data: shotBytes }), grid: async (jpeg, view, g) => Buffer.from(`grid ${g.cols}x${g.rows} ${view.x0}`),
+      tap: async (x, y, how) => taps.push([x, y, how]), key: async (k) => keys.push(k), type: async (s) => typed.push(s) } });
+  const msg = (text) => ({ chat: 'c', user: 'u', text, private: true, bot: false, date: Date.now() });
+  const last = () => sent[sent.length - 1];
+  // Live: one picture, its caption says how to stop; stop live ends it.
+  await phone.handle(msg('live 30'));
+  assert.match(files.at(-1).caption, /Live for 30 s. Send stop live/);
+  await phone.handle(msg('stop live'));
+  assert.match(last(), /Stopped the live screen/);
+  // Without full control: no clicking or typing.
+  await phone.handle(msg('tap'));
+  assert.match(last(), /need Full control/);
+  fullOn = true;
+  await phone.handle(msg('C4'));
+  assert.match(last(), /Send tap first/, 'a cell means nothing before a grid');
+  await phone.handle(msg('tap'));
+  assert.equal(String(files.at(-1).data), 'grid 8x6 0', 'the screen with the whole grid');
+  await phone.handle(msg('zoom C4'));
+  assert.equal(String(files.at(-1).data), 'grid 4x4 0.25', 'C4, closer, with its own grid');
+  await phone.handle(msg('double A1'));
+  assert.deepEqual(taps.at(-1).map((v) => (typeof v === 'number' ? +v.toFixed(5) : v)), [+(0.25 + 0.125 / 8).toFixed(5), +(0.5 + (1 / 6) / 8).toFixed(5), 'double'], 'A1 of the zoomed C4');
+  assert.match(files.at(-1).caption, /^Double-clicked. Here's your screen now/, 'then the screen again');
+  await phone.handle(msg('type hello there'));
+  assert.deepEqual(typed, ['hello there']);
+  await phone.handle(msg('scroll down'));
+  assert.deepEqual(keys, ['scroll_down', 'scroll_down']);
+  assert.ok(!files.some((f) => f.caption?.includes('tok')), 'no token in anything sent');
 }
 console.log('phone tests: passed');

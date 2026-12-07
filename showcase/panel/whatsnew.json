@@ -4,6 +4,8 @@
       "version": "0.3.0",
       "date": "2026-12-06",
       "items": [
+        { "kind": "new", "title": "Live screen on your phone", "text": "Send live and watch your screen update for a minute, right in the chat." },
+        { "kind": "new", "title": "Tap from your phone", "text": "Send tap for your screen with a grid, then reply C4 to click there. (Full control)" },
         { "kind": "improved", "title": "Search settings", "text": "Type in the box at the top of the sidebar to find any setting." },
         { "kind": "improved", "title": "Quick actions", "text": "Big buttons on Home: hand tracking, drums, piano, recap, screenshot and more." },
         { "kind": "improved", "title": "Tidier panel", "text": "Camera & hands and Phone have their own pages; extra hand settings are folded away." },

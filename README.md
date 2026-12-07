@@ -291,6 +291,11 @@ risky waits for your yes at the computer. Send `status` to see what's running an
 - At the computer, say "send the report to my phone"
 - `screenshot` sends your screen, `lock` locks the computer, and `pause`, `play`, `next` and `previous` control your
   music
+- `live` (or `live 120`) shows your screen updating every few seconds for a minute, in one message; `stop live`
+  ends it
+- With Full control: `tap` sends your screen with a grid (A1 to H6); reply `C4` to click there (`double C4`, `right C4`),
+  `zoom C4` for a closer grid of that spot, `type <text>` to type, and `scroll up` or `scroll down`. After each click
+  you get the screen again
 - Files an agent makes for you come back with its answer (up to three)
 
 Jarvis can't control the phone itself. Discord and Telegram bots can only send and receive messages.

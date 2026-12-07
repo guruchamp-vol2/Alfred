@@ -584,6 +584,47 @@
     for (let i = 0; i < d.length; i += 4) { const g = lut[d[i]]; d[i] = d[i + 1] = d[i + 2] = g; }
     cx.putImageData(img, 0, 0);
   }
+  // The phone (phone.mjs, with full control): a click where they named a cell, a key, and the screenshot with its
+  // grid drawn on (Node can't draw on pictures; this page can). Positions are fractions of the screen, so this page,
+  // which covers the screen, turns them into its own points for the shell's air_mouse.
+  async function phoneRemote(m) {
+    const done = (extra) => send({ type: 'remote_done', id: m.id, ...extra });
+    try {
+      if (m.action === 'tap') {
+        const x = Math.max(0, Math.min(1, m.fx)) * innerWidth, y = Math.max(0, Math.min(1, m.fy)) * innerHeight;
+        await invoke('air_mouse', { x, y, button: null });
+        await new Promise((r) => setTimeout(r, 60));
+        await invoke('air_mouse', { x, y, button: m.how === 'right' ? 'right' : 'click' });
+        if (m.how === 'double') { await new Promise((r) => setTimeout(r, 90)); await invoke('air_mouse', { x, y, button: 'click' }); }
+        return done({ ok: true });
+      }
+      if (m.action === 'key') { await invoke('air_key', { key: String(m.key) }); return done({ ok: true }); }
+      if (m.action === 'grid') {
+        const img = new Image();
+        img.src = `data:image/jpeg;base64,${m.data}`;
+        await img.decode();
+        const v = m.view ?? { x0: 0, y0: 0, x1: 1, y1: 1 }, cols = m.cols ?? 8, rows = m.rows ?? 6;
+        const sx = v.x0 * img.naturalWidth, sy = v.y0 * img.naturalHeight, sw = (v.x1 - v.x0) * img.naturalWidth, sh = (v.y1 - v.y0) * img.naturalHeight;
+        // Readable on a phone: at most 1400 wide, and a zoomed cell blown up to at least 900.
+        const k = Math.min(1400 / sw, Math.max(1, 900 / sw)), w = Math.round(sw * k), h = Math.round(sh * k);
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const g = c.getContext('2d');
+        g.drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
+        const cw = w / cols, ch = h / rows, fs = Math.max(13, Math.min(26, Math.round(Math.min(cw, ch) / 4)));
+        g.lineWidth = 2; g.strokeStyle = 'rgba(255, 45, 85, 0.85)';
+        for (let i = 1; i < cols; i++) { g.beginPath(); g.moveTo(i * cw, 0); g.lineTo(i * cw, h); g.stroke(); }
+        for (let j = 1; j < rows; j++) { g.beginPath(); g.moveTo(0, j * ch); g.lineTo(w, j * ch); g.stroke(); }
+        g.font = `700 ${fs}px system-ui, sans-serif`; g.textBaseline = 'top';
+        for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+          const label = `${String.fromCharCode(65 + i)}${j + 1}`, tw = g.measureText(label).width + 8;
+          g.fillStyle = 'rgba(0, 0, 0, 0.62)'; g.fillRect(i * cw + 3, j * ch + 3, tw, fs + 6);
+          g.fillStyle = '#ffffff'; g.fillText(label, i * cw + 7, j * ch + 6);
+        }
+        return done({ ok: true, data: c.toDataURL('image/jpeg', 0.85).split(',')[1] ?? '' });
+      }
+      done({ ok: false, error: 'unknown action' });
+    } catch (e) { done({ ok: false, error: String(e?.message ?? e).slice(0, 200) }); }
+  }
   async function snapCamera(m) {
     let stream = null;
     try {
@@ -626,6 +667,7 @@
     if (m.kind === 'speech') { Jarvis.voiceOut?.handle(m); return; } // plays on, even while it changes screens
     if (m.kind === 'volume') { Jarvis.voiceOut?.setVolume(m.v); if (Jarvis.sfx) Jarvis.sfx.volume = m.v; return; }
     if (m.kind === 'camera_snap') { snapCamera(m); return; } // never queued: the sidecar is waiting for it
+    if (m.kind === 'remote') { phoneRemote(m); return; } // the phone's tap, keys and grid pictures (phone.mjs)
     if (m.kind === 'air' || m.kind === 'air_do' || m.kind === 'air_gestures' || m.kind === 'air_feel') { Jarvis.air?.handle(m); return; } // hand tracking (air.js)
     if (m.kind === 'presence') { Jarvis.presence?.handle(m); return; } // watching while they work (presence.js)
     // The health check: how many cameras and mics this page can see (names aren't sent).

@@ -81,6 +81,29 @@ export const MAX_FILE = 25 << 20; // a file from the phone, and one sent to it (
 export const MAX_FILES = 5; // per message
 /** Commands from the phone that act on the computer directly (the whole message, optional leading /). */
 export const PHONE_COMMANDS = ['screenshot', 'lock', 'pause', 'play', 'next', 'previous'];
+// ---- Tapping from the phone: a screenshot with a grid (columns A–H, rows 1–6) and a reply naming a cell. "zoom C4"
+// shows that cell closer with its own grid (A–D, 1–4), for small buttons. Positions are fractions of the screen.
+export const GRID = { cols: 8, rows: 6 }, ZOOM_GRID = { cols: 4, rows: 4 };
+export const WHOLE = { x0: 0, y0: 0, x1: 1, y1: 1 };
+/** "C4", "click c4", "double C4", "right C4", "zoom C4" → { action, col, row } (0-based), or null. */
+export function parseTap(text) {
+  const m = /^\/?(?:(click|tap|double|double[- ]?click|right|right[- ]?click|zoom)\s+)?([a-h])\s*([1-6])$/i.exec(String(text ?? '').trim());
+  if (!m) return null;
+  const w = (m[1] ?? 'click').toLowerCase();
+  const action = w.startsWith('double') ? 'double' : w.startsWith('right') ? 'right' : w === 'zoom' ? 'zoom' : 'click';
+  return { action, col: m[2].toUpperCase().charCodeAt(0) - 65, row: Number(m[3]) - 1 };
+}
+/** A cell of the grid laid over view (a part of the screen, in fractions). */
+export function cellOf(view, grid, col, row) {
+  if (col < 0 || row < 0 || col >= grid.cols || row >= grid.rows) return null;
+  const w = (view.x1 - view.x0) / grid.cols, h = (view.y1 - view.y0) / grid.rows;
+  return { x0: view.x0 + col * w, y0: view.y0 + row * h, x1: view.x0 + (col + 1) * w, y1: view.y0 + (row + 1) * h };
+}
+export const middle = (c) => ({ x: (c.x0 + c.x1) / 2, y: (c.y0 + c.y1) / 2 });
+/** How long a live screen runs: asked seconds, 15 to 180 (60 by default); a refresh every LIVE_EVERY ms. */
+export const LIVE_EVERY = 3000;
+export const liveSeconds = (n) => Math.max(15, Math.min(180, Number(n) || 60));
+
 /** How much of the phone chat a new request sees, and for how long an agent's question waits for its answer. */
 export const TALK_LINES = 6;
 export const TALK_MS = 30 * 60_000;
@@ -208,6 +231,16 @@ export function discordTransport({ fetchImpl = fetch, makeSocket = (u) => new We
       let r;
       try { r = await fetchImpl(`${DISCORD_API}/channels/${encodeURIComponent(chat)}/messages`, { method: 'POST', headers: { authorization: `Bot ${token}`, 'user-agent': 'DiscordBot (https://github.com/EricTechPro/jarvis, 0.3)' }, body: form }); } catch { throw httpError("Can't reach Discord.", 0); }
       if (r.status >= 400) { const j = await r.json().catch(() => null); throw httpError(r.status === 413 ? 'That file is too big for Discord (10 MB).' : scrub(j?.message ?? `Discord answered ${r.status}.`, token), r.status); }
+      return (await r.json().catch(() => null))?.id ?? null;
+    },
+    /** A message's file swapped for a new one (the live screen): its picture and line replaced in place. */
+    async editFile(token, chat, id, { name, data, caption = '' }) {
+      const form = new FormData();
+      form.append('payload_json', JSON.stringify({ content: String(caption).slice(0, 1900), allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: name }] }));
+      form.append('files[0]', new Blob([data]), name);
+      let r;
+      try { r = await fetchImpl(`${DISCORD_API}/channels/${encodeURIComponent(chat)}/messages/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { authorization: `Bot ${token}`, 'user-agent': 'DiscordBot (https://github.com/EricTechPro/jarvis, 0.3)' }, body: form }); } catch { throw httpError("Can't reach Discord.", 0); }
+      if (r.status >= 400) { const j = await r.json().catch(() => null); throw httpError(scrub(j?.message ?? `Discord answered ${r.status}.`, token), r.status); }
     },
     open({ token, onMessage, onError, onOk }) {
       let closed = false, ws = null, beat = null, retry = null, seq = null, acked = true, wait = 1000;
@@ -313,6 +346,18 @@ export function telegramTransport({ fetchImpl = fetch, sleep = (ms) => new Promi
       try { r = await fetchImpl(`${TELEGRAM_API}/bot${token}/sendDocument`, { method: 'POST', body: form }); } catch { throw httpError("Can't reach Telegram.", 0); }
       const j = await r.json().catch(() => null);
       if (!j?.ok) throw httpError(j?.description ? scrub(j.description, token) : `Telegram answered ${r.status}.`, j?.error_code ?? r.status);
+      return j.result?.message_id ?? null;
+    },
+    async editFile(token, chat, id, { name, data, caption = '' }) {
+      const form = new FormData();
+      form.append('chat_id', String(chat));
+      form.append('message_id', String(id));
+      form.append('media', JSON.stringify({ type: 'document', media: 'attach://file', caption: String(caption).slice(0, 1000) }));
+      form.append('file', new Blob([data]), name);
+      let r;
+      try { r = await fetchImpl(`${TELEGRAM_API}/bot${token}/editMessageMedia`, { method: 'POST', body: form }); } catch { throw httpError("Can't reach Telegram.", 0); }
+      const j = await r.json().catch(() => null);
+      if (!j?.ok) throw httpError(j?.description ? scrub(j.description, token) : `Telegram answered ${r.status}.`, j?.error_code ?? r.status);
     },
     open({ token, onMessage, onError, onOk }) {
       let on = true, offset = 0;
@@ -360,6 +405,8 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
   // The chat so far (a few lines, for "yes" and "that"), and the agent whose answer ended in a question: the next
   // message carries on in that agent's folder instead of starting cold.
   let talk = [], follow = null;
+  // The live screen (one message, its picture replaced every few seconds) and the grid last sent for tapping.
+  let live = null, grid = null;
   const said = (who, text) => { talk = [...talk.filter((l) => now() - l.at < TALK_MS), { who, text: String(text), at: now() }].slice(-TALK_LINES); };
   const following = () => (follow && now() - follow.at < TALK_MS ? follow : null);
   const tr = () => transports[app()] ?? transports.discord;
@@ -378,7 +425,9 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       : 'It can use files, the web and your connections, but not your screen. Anything risky waits for your yes at the computer.\n')
     + 'Send a photo, file or voice message and it\'s saved on your computer (voice is written out); add a question to a photo ("what is this?") and I look at it.\n'
     + 'send <file>: get a file from your computer (like send ~/Documents/notes.pdf)\n'
-    + 'screenshot: see your screen · lock: lock the computer · pause, play, next, previous: your music\n'
+    + 'screenshot: see your screen · live (or live 120): your screen updating for a minute · stop live\n'
+    + (full() ? 'tap: your screen with a grid; then reply C4 to click there (double C4, right C4, zoom C4 for a closer grid) · type <text> · scroll up / scroll down\n' : '')
+    + 'lock: lock the computer · pause, play, next, previous: your music\n'
     + 'clip: what\'s on your clipboard · copy: <text>: put text on it\n'
     + 'battery · awake / awake off: keep the computer from sleeping · wake: how to wake it from sleep\n'
     + (full() ? 'sleep <PIN> · restart <PIN> · shutdown <PIN> · cancel: stop a restart or shutdown\n' : '')
@@ -488,6 +537,67 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     await reply(chat, ok ? `Approved (#${w.n}). It carries on.` : 'That one was already answered, or it stopped.');
     return true;
   }
+  // The screen from the phone: live (any time, like screenshot), and with full control, tap, type and scroll.
+  async function sendShot(chat, view, g, caption) {
+    const shot = await controls.screenshot();
+    const img = controls.grid ? await controls.grid(shot.data, view, g) : null;
+    await fileTo(chat, shot.name, img ?? shot.data, caption);
+  }
+  async function stopLive(why = '') { if (!live) return false; clearInterval(live.timer); const l = live; live = null; if (why) await reply(l.chat, why).catch(() => {}); return true; }
+  async function remote(text, chat) {
+    const t = text.trim();
+    const lv = /^\/?live(?:\s+(\d{1,3}))?$/i.exec(t);
+    if (lv) {
+      if (!controls.screenshot || !tr().editFile) { await reply(chat, "A live screen doesn't work here: send screenshot instead."); return true; }
+      await stopLive();
+      const secs = liveSeconds(lv[1]), shot = await controls.screenshot();
+      const id = await tr().sendFile(await token(app()), chat, { name: shot.name, data: shot.data, caption: `🔴 Live for ${secs} s. Send stop live to end it.` });
+      if (!id) { await reply(chat, "I couldn't start the live screen."); return true; }
+      const until = now() + secs * 1000;
+      let busyShot = false;
+      live = { chat, id, until, timer: setInterval(async () => {
+        if (!live || busyShot) return;
+        if (now() >= live.until) { await stopLive('⏹️ Live screen ended. Send live to watch again.'); return; }
+        busyShot = true;
+        try { const s = await controls.screenshot(); await tr().editFile(await token(app()), chat, id, { name: s.name, data: s.data, caption: `🔴 Live · ${Math.max(0, Math.round((live?.until - now()) / 1000))} s left · stop live` }); }
+        catch (e) { log('phone_error', { error: why(e) }); await stopLive(`The live screen stopped: ${why(e)}`); }
+        finally { busyShot = false; }
+      }, LIVE_EVERY) };
+      live.timer.unref?.();
+      log('phone_control', { cmd: 'live', secs });
+      return true;
+    }
+    if (/^\/?(stop live|live off|stop)$/i.test(t) && live) { await stopLive('⏹️ Stopped the live screen.'); return true; }
+    const tapWords = /^\/?(tap|grid|click)$/i.test(t), cell = parseTap(t), typed = /^\/?type\s+([^]{1,500})$/i.exec(t), sc = /^\/?scroll\s+(up|down)$/i.exec(t);
+    if (!tapWords && !cell && !typed && !sc) return false;
+    if (!full()) { await reply(chat, 'Clicking and typing from here need Full control: turn it on at the computer (Phone page) and set a PIN.'); return true; }
+    if (!controls.tap) { await reply(chat, "I can't click on this computer from here."); return true; }
+    try {
+      if (tapWords) {
+        grid = { view: WHOLE, g: GRID, at: now() };
+        await sendShot(chat, WHOLE, GRID, 'Reply with a cell to click it: C4. Also double C4, right C4, zoom C4 (a closer grid).');
+        return true;
+      }
+      if (typed) { await controls.type(typed[1]); log('phone_control', { cmd: 'type', chars: typed[1].length }); await reply(chat, `⌨️ Typed ${typed[1].length} character${typed[1].length === 1 ? '' : 's'}.`); return true; }
+      if (sc) { await controls.key(sc[1] === 'up' ? 'scroll_up' : 'scroll_down'); await controls.key(sc[1] === 'up' ? 'scroll_up' : 'scroll_down'); await reply(chat, `Scrolled ${sc[1]}.`); return true; }
+      if (!grid || now() - grid.at > 5 * 60_000) { await reply(chat, 'Send tap first: I send your screen with a grid, then you name a cell.'); return true; }
+      const c = cellOf(grid.view, grid.g, cell.col, cell.row);
+      if (!c) { await reply(chat, `That grid goes from A1 to ${String.fromCharCode(64 + grid.g.cols)}${grid.g.rows}.`); return true; }
+      if (cell.action === 'zoom') {
+        grid = { view: c, g: ZOOM_GRID, at: now() };
+        await sendShot(chat, c, ZOOM_GRID, 'Closer: reply with a cell (A1 to D4) to click it. Send tap for the whole screen again.');
+        return true;
+      }
+      const at = middle(c);
+      await controls.tap(at.x, at.y, cell.action);
+      log('phone_control', { cmd: 'tap', action: cell.action });
+      // What happened: the screen again, with the whole grid, a moment later.
+      await new Promise((r) => setTimeout(r, 900));
+      grid = { view: WHOLE, g: GRID, at: now() };
+      await sendShot(chat, WHOLE, GRID, `${cell.action === 'double' ? 'Double-clicked' : cell.action === 'right' ? 'Right-clicked' : 'Clicked'}. Here's your screen now: reply with another cell, or type <text>.`);
+    } catch (e) { await reply(chat, `That didn't work: ${why(e)}`); }
+    return true;
+  }
   // The computer's own commands: clipboard, battery, staying awake, power, alerts.
   async function device(text, chat, msgId) {
     const c = controls;
@@ -558,6 +668,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       if (await approve(text, chat, msgId)) return;
       const cmd = PHONE_COMMANDS.find((c) => command(text, c));
       if (cmd) return control(cmd, chat);
+      if (await remote(text, chat)) return;
       if (await device(text, chat, msgId)) return;
       const want = wantedFile(text);
       if (want) return sendWanted(chat, want);

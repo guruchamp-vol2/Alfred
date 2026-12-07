@@ -937,8 +937,24 @@ const phone = createPhone({
     power: (v) => power(v),
     alerts,
     transcribe: (p) => transcribeFile(p),
+    // Full control's clicks, keys and typing (phone.mjs remote), done by the overlay page.
+    tap: async (fx, fy, how) => { const r = await remoteAsk({ action: 'tap', fx, fy, how }); if (!r?.ok) throw new Error(r?.error || 'the click did not go through'); },
+    key: async (k) => { const r = await remoteAsk({ action: 'key', key: k }); if (!r?.ok) throw new Error(r?.error || 'the key did not go through'); },
+    type: async (text) => { ui({ kind: 'air_do', action: 'type', text: String(text).slice(0, 500) }); },
+    grid: async (jpeg, view, g) => { const r = await remoteAsk({ action: 'grid', data: Buffer.from(jpeg).toString('base64'), view, cols: g.cols, rows: g.rows }, 8000); return r?.ok && r.data ? Buffer.from(r.data, 'base64') : null; },
   },
 });
+// The overlay page does the phone's clicks and draws its grids; each answers by id.
+const remoteWaits = new Map();
+let remoteN = 0;
+function remoteAsk(m, ms = 5000) {
+  const id = `r${++remoteN}`;
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { remoteWaits.delete(id); resolve(null); }, ms);
+    remoteWaits.set(id, (r) => { clearTimeout(t); remoteWaits.delete(id); resolve(r); });
+    ui({ kind: 'remote', id, ...m });
+  });
+}
 // An agent from the phone answers there, so the chat doesn't announce it as well.
 function phoneAgentEnded(id) {
   const a = agents.get(id);
@@ -3878,6 +3894,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'air_state') { const why = air.onState(m); if (why) say(why, 'concerned'); panel(); }
   else if (m.type === 'air_shapes') air.onShapes(m);
   else if (m.type === 'air_feel') { air.onFeel(m); }
+  else if (m.type === 'remote_done') remoteWaits.get(m.id)?.(m);
   else if (m.type === 'air_write') airWrite(m);
   else if (m.type === 'meeting_chunk') meeting.chunk(m).catch(() => {});
   else if (m.type === 'meeting_error') { meeting.stop().catch(() => {}); say(m.error === 'denied' ? "I can't record the meeting: the microphone isn't allowed for Jarvis." : `I couldn't start recording the meeting: ${m.error}`, 'concerned'); }
