@@ -42,9 +42,9 @@ const ctx = {
   requestAnimationFrame: (f) => { rafs.push(f); return rafs.length; }, cancelAnimationFrame: noop, setTimeout: (f) => { timers.push(f); return 0; }, clearTimeout: noop,
   getComputedStyle: () => ({}),
 };
-ctx.window.Jarvis = { safe: { top: 38, notch: { x: 666, w: 180, h: 38 } }, wake: noop };
+ctx.window.Alfred = { safe: { top: 38, notch: { x: 666, w: 180, h: 38 } }, wake: noop };
 vm.runInNewContext(fs.readFileSync(new URL('../../../jarvis/notch.js', import.meta.url), 'utf8'), ctx);
-const R = ctx.window.Jarvis;
+const R = ctx.window.Alfred;
 const sr = els.find((e) => e.className === 'nc-sr');
 const flush = () => { while (timers.length) timers.shift()(); };
 const capsule = els.find((e) => e.className?.startsWith?.('nc '));
@@ -190,7 +190,7 @@ R.notch.close(); flush(); frames();
   R.notch.fail('stopped');
   assert.equal(rate.hidden, true);
 }
-// Launch and summon with the capsule on: it says hi itself (Jarvis no longer pops out by the cursor), and never
+// Launch and summon with the capsule on: it says hi itself (Alfred no longer pops out by the cursor), and never
 // over a reply or a question already in it.
 R.notch.close(); flush(); frames();
 {
@@ -245,13 +245,13 @@ for (const linux of [false, true]) {
   els.length = 0;
   const c = {
     ...ctx, matchMedia: () => ({ matches: false, addEventListener: noop }),
-    window: { ...(linux ? { JARVIS_LINUX: 'x11' } : {}), Jarvis: { safe: { top: 30 }, wake: noop } },
+    window: { ...(linux ? { JARVIS_LINUX: 'x11' } : {}), Alfred: { safe: { top: 30 }, wake: noop } },
   };
   vm.runInNewContext(fs.readFileSync(new URL('../../../jarvis/notch.js', import.meta.url), 'utf8'), c);
   const cap = els.find((e) => e.className?.startsWith?.('nc '));
-  c.window.Jarvis.notch.enabled = true;
-  c.window.Jarvis.notch.style = 'drop';
-  c.window.Jarvis.notch.hello();
+  c.window.Alfred.notch.enabled = true;
+  c.window.Alfred.notch.style = 'drop';
+  c.window.Alfred.notch.hello();
   assert.equal(cap.classList.contains('liquid'), !linux, linux ? 'no liquid pour on Linux' : 'the liquid pour elsewhere');
 }
 console.log('notch tests: passed');

@@ -3,7 +3,7 @@
 // (rain, white, pink and brown noise, ocean, café, fire). None of it takes clicks: it sits over the screen and lets
 // them through.
 (() => {
-  const R = window.Jarvis;
+  const R = window.Alfred;
   if (!R || typeof document === 'undefined') return;
   const css = (el, s) => Object.assign(el.style, s);
   const layer = () => { const d = document.createElement('div'); css(d, { position: 'fixed', pointerEvents: 'none', zIndex: '2147482950' }); document.body.appendChild(d); return d; };

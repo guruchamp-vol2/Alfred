@@ -1,5 +1,5 @@
 // The document scanner: a camera photo of a page, cleaned up in the overlay (greys, paper whitened, ink darkened),
-// saved here as a one-page PDF in Documents/Jarvis scans. Always a new file, never one overwritten, and only where
+// saved here as a one-page PDF in Documents/Alfred scans. Always a new file, never one overwritten, and only where
 // write_file could write (safety.mjs checkWrite). The PDF is written by hand: one page holding the JPEG as it is.
 import fsp from 'node:fs/promises';
 import path from 'node:path';

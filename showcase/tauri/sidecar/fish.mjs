@@ -19,7 +19,7 @@ export const FISH_CHOICES = [
 // Long replies (#222): how long a reply gets, in UTF-8 bytes (what Fish bills by), before the rest of it goes on in the
 // cheaper model picked for long replies. A spoken reply is about 200 characters (1 to 3 short sentences).
 export const FISH_LONG_AFTERS = [200, 400, 800];
-// Jarvis's own voice (the default look); JARVIS's is in sidekick.mjs LOOKS.
+// Alfred's own voice (the default look); ALFRED's is in sidekick.mjs LOOKS.
 export const DEFAULT_VOICE = '2680da81de8348a68e1f4dbaa79272f1';
 export const RATE = 44100;
 // A voice the user picked on fish.audio (#133): its 32-character ID, or a fish.audio link with one in it. null if neither.

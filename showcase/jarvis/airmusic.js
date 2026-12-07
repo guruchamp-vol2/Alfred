@@ -1,7 +1,7 @@
 // Air piano and air drums' sounds (air.js plays them): made here with Web Audio, no sound files. Its own audio
-// context, so it plays even with Jarvis's interface sounds off; about as loud as a music app, with a limiter on peaks.
+// context, so it plays even with Alfred's interface sounds off; about as loud as a music app, with a limiter on peaks.
 (() => {
-  const R = window.Jarvis || (window.Jarvis = {});
+  const R = window.Alfred || (window.Alfred = {});
   let ac = null, out = null, noiseBuf = null;
   function ctx() {
     if (!ac) {

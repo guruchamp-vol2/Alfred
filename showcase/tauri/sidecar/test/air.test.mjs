@@ -12,7 +12,7 @@ import { describe as activityOf } from '../activity.mjs';
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const window = {};
 vm.runInNewContext(read('../../../jarvis/airgesture.js'), { window, Math });
-const G = window.Jarvis.airGesture;
+const G = window.Alfred.airGesture;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 // ---------------------------------------------------------------- hands
@@ -201,7 +201,7 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   assert.match(air.onState({ on: false, mode: 'draw', error: 'denied' }), /not allowed to use the camera/);
   assert.match(air.onState({ on: false, error: 'model' }), /hand model/);
   assert.equal(air.state().on, false);
-  assert.match(airError('load'), /Restarting Jarvis/);
+  assert.match(airError('load'), /Restarting Alfred/);
   assert.equal(await air.run({ action: 'save' }), "I can't save drawings here.", 'no save given');
   assert.equal(await air.run({ action: 'stop' }), "Stopped. The camera's off again.");
   assert.deepEqual(sent.pop(), { kind: 'air', on: false, standby: false });
@@ -216,7 +216,7 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   try {
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24, 1)]);
     const now = new Date(2026, 11, 6, 9, 5, 7);
-    const into = path.join(dir, 'Jarvis drawings');
+    const into = path.join(dir, 'Alfred drawings');
     const a = await saveDrawing(png, { dir: into, home, now });
     assert.equal(path.basename(a), 'Drawing 2026-12-06 09.05.07.png');
     assert.deepEqual(fs.readFileSync(a), png);
@@ -235,7 +235,7 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
     assert.deepEqual(saved, [png]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   assert.match(read('../../../jarvis/air.js'), /lastShapes = clone\(shapes\)/, 'the page keeps the last drawing when it stops');
-  assert.match(read('../sidekick.mjs'), /path\.join\(picturesDir\(HOME\), 'Jarvis drawings'\)/);
+  assert.match(read('../sidekick.mjs'), /path\.join\(picturesDir\(HOME\), 'Alfred drawings'\)/);
 }
 // The real Pictures folder, wherever OneDrive or a language moved it.
 {
@@ -276,7 +276,7 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   const out = [...new Set(bundle.match(/https?:\/\/[a-z0-9.-]+\.[a-z]{2,}[^\s"'`)]*/gi) ?? [])];
   assert.deepEqual(out, ['https://odml.pa.googleapis.com/v1/log'], `MediaPipe talks to: ${out.join(', ')}`);
   assert.match(page, /odml\\\.pa\\\.googleapis\\\.com/, 'air.js blocks it');
-  assert.match(page, /Promise\.reject\(new TypeError\('blocked by Jarvis'\)\)/);
+  assert.match(page, /Promise\.reject\(new TypeError\('blocked by Alfred'\)\)/);
   // The model is pinned: its address, size and SHA-256, checked every time it loads.
   assert.match(page, /sha256: 'fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1', size: 7819105/);
   assert.match(page, /hand_landmarker\/float16\/1\/hand_landmarker\.task/);
@@ -293,7 +293,7 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   const html = read('../../../desktop.html');
   assert.ok(html.indexOf('jarvis/airgesture.js') > 0 && html.indexOf('jarvis/airgesture.js') < html.indexOf('jarvis/air.js'));
   // Every hand tracking message reaches the page (air_gestures and air_feel too: gestures and feel change while it runs).
-  assert.match(read('../../../jarvis/host.js'), /m\.kind === 'air' \|\| m\.kind === 'air_do' \|\| m\.kind === 'air_gestures' \|\| m\.kind === 'air_feel'\) \{ Jarvis\.air\?\.handle\(m\)/);
+  assert.match(read('../../../jarvis/host.js'), /m\.kind === 'air' \|\| m\.kind === 'air_do' \|\| m\.kind === 'air_gestures' \|\| m\.kind === 'air_feel'\) \{ Alfred\.air\?\.handle\(m\)/);
   for (const f of ['airwords.js', 'airmusic.js']) assert.ok(html.indexOf(`jarvis/${f}`) > 0 && html.indexOf(`jarvis/${f}`) < html.indexOf('jarvis/air.js'), `${f} loads before air.js`);
   const side = read('../sidekick.mjs');
   assert.match(side, /m\.type === 'air_state'/);
@@ -304,8 +304,8 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   assert.match(read('../../src-tauri/src/main.rs'), /air::air_mouse, air::air_key, air::air_type]/);
   // Gesture shortcuts: the page answers prompts and hushes through host.js, and presses only the shell's fixed keys.
   const host = read('../../../jarvis/host.js');
-  assert.match(host, /Jarvis\.answerPrompt = \(yes\) => \{ if \(!ask\?\.choices \|\| !ask\.id\) return false;/, 'only an Allow prompt on screen');
-  assert.match(host, /Jarvis\.hush = /);
+  assert.match(host, /Alfred\.answerPrompt = \(yes\) => \{ if \(!ask\?\.choices \|\| !ask\.id\) return false;/, 'only an Allow prompt on screen');
+  assert.match(host, /Alfred\.hush = /);
   const keys = [...page.matchAll(/key\('([a-z_]+)'\)/g)].map((m) => m[1]).concat([...page.matchAll(/'(desktop_right|desktop_left)'/g)].map((m) => m[1]));
   const air = read('../../src-tauri/src/air.rs');
   for (const k of new Set(keys)) assert.ok(air.includes(`"${k}" => Key::`), `the shell knows ${k}`);
@@ -363,7 +363,7 @@ function hand({ up = [true, true, true, true], pinch = false, pinch2 = false, dx
   assert.match(read('../../src-tauri/voice-win/src/main.rs'), /Some\("gain"\)/);
   assert.match(read('../../src-tauri/voice-win/src/audio.rs'), /fn mic_boost\(\)/, 'the helper tests its clamp');
 }
-// Downloads, wherever Windows moved it (phone files land in Downloads/Jarvis inbox).
+// Downloads, wherever Windows moved it (phone files land in Downloads/Alfred inbox).
 {
   const { downloadsDir } = await import('../secondbrain.mjs');
   const home = process.platform === 'win32' ? 'C:\\Users\\nobody-here' : '/home/nobody-here';

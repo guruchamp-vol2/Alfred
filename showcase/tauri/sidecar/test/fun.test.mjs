@@ -78,12 +78,12 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-fun-'));
   const config = { look: 'jarvis', volume: 70, wakeWord: true, phoneChat: { chat: '1' }, phoneBotId: '9', telegramToken: 'x', apiKey: 'y', syncDir: 'C:/x', skipAllow: true, note: 'sk-ant-123456', outfit: 'crown' };
   const b = backupOf(config);
   assert.deepEqual(b, { look: 'jarvis', volume: 70, wakeWord: true, outfit: 'crown' }, 'no pairing, tokens, keys, paths, or Skip Allow');
-  const dir = path.join(tmp, 'Jarvis backups');
+  const dir = path.join(tmp, 'Alfred backups');
   assert.equal(await latestBackup(dir), null);
   const now = new Date(2026, 11, 6, 18, 30);
   const f1 = await saveBackup(config, { dir, home: tmp, now, version: '0.3.0' });
   const f2 = await saveBackup({ ...config, volume: 40 }, { dir, home: tmp, now: new Date(2026, 11, 7, 9, 0) });
-  assert.equal(path.basename(f1), 'Jarvis settings 2026-12-06 18.30.json');
+  assert.equal(path.basename(f1), 'Alfred settings 2026-12-06 18.30.json');
   const saved = JSON.parse(fs.readFileSync(f1, 'utf8'));
   assert.equal(saved.jarvisBackup, 1);
   assert.equal(saved.version, '0.3.0');
@@ -96,7 +96,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-fun-'));
   fs.writeFileSync(evil, JSON.stringify({ jarvisBackup: 1, settings: { volume: 'loud', unknown: 1, phoneChat: { chat: 'attacker' }, look: 'classic' } }));
   assert.deepEqual(await readBackup(evil, current), { look: 'classic' });
   fs.writeFileSync(evil, '{"settings":{}}');
-  await assert.rejects(readBackup(evil, current), /isn't a Jarvis settings backup/);
+  await assert.rejects(readBackup(evil, current), /isn't a Alfred settings backup/);
   await assert.rejects(saveBackup(config, { dir: path.join(tmp, '.ssh'), home: tmp }), /./, 'the write check applies');
 }
 
@@ -117,7 +117,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-fun-'));
     quiz: createQuiz(), drawGame: createDrawingGame({ rnd: seq(3) }),
     outfit: { get: () => outfit, set: (o) => { outfit = o; } },
     ambient: { get: () => ambient, set: (on) => { ambient = on; } },
-    backup: { save: async () => 'C:/Docs/Jarvis backups/Jarvis settings.json', latest: async () => 'C:/Docs/b.json', read: async () => ({ volume: 40 }), apply: (c) => { restored = c; } },
+    backup: { save: async () => 'C:/Docs/Alfred backups/Alfred settings.json', latest: async () => 'C:/Docs/b.json', read: async () => ({ volume: 40 }), apply: (c) => { restored = c; } },
     music: { media: async (v) => { did.push(v); return { status: 'playing', pause: 'paused', play: 'played' }[v]; }, press: async (k) => { pressed.push(k); return { ok: true }; } },
   };
   const tools = createTools({ ...base, air, kit, openUrl: (u) => opened.push(u) }).tools;

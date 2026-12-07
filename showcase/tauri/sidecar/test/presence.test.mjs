@@ -10,7 +10,7 @@ import { MEDIA_VERBS, encoded, media } from '../media.mjs';
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const window = {};
 vm.runInNewContext(read('../../../jarvis/airgesture.js'), { window, Math });
-const G = window.Jarvis.airGesture;
+const G = window.Alfred.airGesture;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const FACE = { cx: 0.5, cy: 0.45, w: 0.2 };
 
@@ -112,7 +112,7 @@ function setup(cfg = {}, { playing = true } = {}) {
   s.p.start();
   assert.deepEqual(s.ui.pop(), { kind: 'presence', on: true, posture: true, breakMin: 60, awayMin: 1, guard: false, device: 'cam1' });
   assert.equal(s.p.on, true);
-  // Away pauses the music, back plays it again (only what Jarvis paused).
+  // Away pauses the music, back plays it again (only what Alfred paused).
   assert.equal(await s.p.event({ event: 'away' }), 'paused');
   assert.equal(await s.p.event({ event: 'back', awayFor: 30_000 }), 'resumed');
   assert.deepEqual(s.verbs, ['pause', 'play']);
@@ -184,7 +184,7 @@ assert.equal(await media('pause', { platform: 'darwin', run: () => assert.fail('
 {
   const side = read('../sidekick.mjs'), panel = read('../../../panel/panel.js'), host = read('../../../jarvis/host.js'), page = read('../../../desktop.html');
   assert.match(page, /jarvis\/presence\.js/);
-  assert.match(host, /Jarvis\.presence\?*\.handle/);
+  assert.match(host, /Alfred\.presence\?*\.handle/);
   assert.match(side, /watch: false/, 'off by default');
   assert.match(side, /awayaction_/);
   assert.match(panel, /Watch while I work/);

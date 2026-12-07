@@ -58,7 +58,7 @@ assert.ok(safeName('x'.repeat(300) + '.jpeg').endsWith('.jpeg'));
 {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'jv-phone-'));
   try {
-    const dir = path.join(home, 'Downloads', 'Jarvis inbox');
+    const dir = path.join(home, 'Downloads', 'Alfred inbox');
     const a = await saveUnique(dir, 'photo.jpg', Buffer.from('one'), { home });
     const b = await saveUnique(dir, 'photo.jpg', Buffer.from('two'), { home });
     assert.equal(path.basename(a), 'photo.jpg');
@@ -258,10 +258,10 @@ assert.ok(safeName('x'.repeat(300) + '.jpeg').endsWith('.jpeg'));
   await assert.rejects(err.download('123:abc', { ref: 'x' }), (e) => !e.message.includes('123:abc'), 'the token is never in the error');
 }
 
-// The sidecar saves phone files in Downloads/Jarvis inbox and sends through the read checks.
+// The sidecar saves phone files in Downloads/Alfred inbox and sends through the read checks.
 {
   const src = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
-  assert.match(src, /PHONE_INBOX = path\.join\(downloadsDir\(HOME\), 'Jarvis inbox'\)/);
+  assert.match(src, /PHONE_INBOX = path\.join\(downloadsDir\(HOME\), 'Alfred inbox'\)/);
   assert.match(src, /readFile: \(p\) => readForPhone\(p, \{ home: HOME \}\)/);
   assert.match(src, /phone: \{ sendFile: \(p, c\) => phone\.sendFile\(p, c\),/);
 }

@@ -5,7 +5,7 @@ edition = "2021"
 # src/bin holds the Linux overlay host too; the Tauri CLI needs to know which binary is the app.
 default-run = "jarvis"
 license = "AGPL-3.0-only"
-description = "Jarvis: an AI desktop companion (based on Roamies)"
+description = "Alfred: an AI desktop companion (based on Roamies)"
 repository = "https://github.com/EricTechPro/jarvis"
 homepage = "https://github.com/EricTechPro/jarvis"
 

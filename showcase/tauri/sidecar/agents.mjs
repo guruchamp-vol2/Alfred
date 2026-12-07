@@ -1,5 +1,5 @@
 // Background agents: a request like "send an agent to make me a landing page" runs as its own process
-// (agentrun.mjs) while the chat carries on. Each one works in its own folder under ~/Jarvis/Agents, shows as a row
+// (agentrun.mjs) while the chat carries on. Each one works in its own folder under ~/Alfred/Agents, shows as a row
 // in the overlay's corner (jarvis/agent-home.js), and ends with a short result: one line and the files it made.
 // Pure helpers first (tested in test/agents.test.mjs), then the manager and the chat's tools.
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ import { jarvisRoot } from './store.mjs';
 import { withRole } from './subagents.mjs';
 import { NUDGE, agentQuiet } from './smarts.mjs';
 
-// ~/Jarvis (datadir.mjs): one visible folder, so no macOS privacy prompt; JARVIS_DATA_DIR moves it for tests.
+// ~/Alfred (datadir.mjs): one visible folder, so no macOS privacy prompt; JARVIS_DATA_DIR moves it for tests.
 export const agentsRoot = jarvisRoot;
 export const AGENT_TYPES = ['maker', 'researcher', 'organizer', 'operator'];
 // What it hands back: files when something was asked to be made, a written answer (to the chat) otherwise.
@@ -232,7 +232,7 @@ export function agentSystem(type, { dir, userName = 'the user', deliverTo = null
   const done = answer
     ? `When you're done, call finish once: outcome is one plain sentence under 90 characters; report is what you found or did, in plain text under 1,200 characters, the answer first and complete on its own; place (optional) is the folder, file or http(s) web address you worked on (the folder you tidied, the site you checked); files only if the brief asked for a file (paths from your folder, each with a few words on what it is); needs_you (under 70 characters) only if they must do something. Then stop: finish is all they see.`
     : `When you're done, call finish once: outcome is one plain sentence under 90 characters, files lists what they should open (paths from your folder, each with a few words on what it is), report (optional, under 1,200 characters) only for something they should know, place (optional) only if the result lives somewhere else (a folder, file or http(s) web address), and needs_you (under 70 characters) only if they must do something. Then stop: finish is all they see.`;
-  return `You are a background agent working for ${userName} in Jarvis, a desktop app. You work alone: nobody reads your messages while you work${type === 'operator' || screen ? '' : ", and you can't see the screen"}. The brief is all you know about the request, so do what it says without asking questions.
+  return `You are a background agent working for ${userName} in Alfred, a desktop app. You work alone: nobody reads your messages while you work${type === 'operator' || screen ? '' : ", and you can't see the screen"}. The brief is all you know about the request, so do what it says without asking questions.
 ${how}${screen && type !== 'operator' ? `
 You can also see and use ${userName}'s screen (take_screenshot, read_window, open, act_in_app) when the task needs an app: look before you act, check each step with take_screenshot, and never submit, send, buy or delete unless the brief clearly asks for exactly that (otherwise ask first).` : ''}
 ${mode}
@@ -253,7 +253,7 @@ const one = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); r
 const exists = (p) => fs.promises.stat(p).then(() => true, () => false);
 
 /**
- * deps: fork (node:child_process's), ui (to the overlay), root (~/Jarvis), userName, runner (agentrun.mjs),
+ * deps: fork (node:child_process's), ui (to the overlay), root (~/Alfred), userName, runner (agentrun.mjs),
  * config: { model() → what to run on, creds(model) → { apiKey, accountId }, allowActions(), image() → this request's
  * snap or null, open(path), reveal(path) }, safety: { checkRead, checkWrite, checkOpen } from safety.mjs, home.
  */
@@ -281,20 +281,20 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     const entry = `## Run ${a.runs} · ${stamp(a.started)} · ${a.state}\nAsked: ${one(a.brief, 600)}\n${a.result ? `Outcome: ${a.result.outcome}\n` : `Outcome: ${a.reason ?? a.state}\n`}${files ? `Files: ${files}\n` : ''}${a.result?.report ? `Report: ${a.result.report}\n` : ''}${a.result?.place ? `Place: ${a.result.place.url ?? a.result.place.path}\n` : ''}${a.result?.needs_you ? `Needs you: ${a.result.needs_you}\n` : ''}${a.delivered?.length ? `Copied to: ${a.delivered.join(', ')}\n` : ''}\n`;
     await fs.promises.appendFile(path.join(a.dir, 'history.md'), entry).catch(() => {});
     const index = path.join(dirOf, 'index.md');
-    if (!(await exists(index))) await fs.promises.writeFile(index, '# Jarvis agents\n\nOne line per run: date · title · folder · asked · outcome.\n\n').catch(() => {});
+    if (!(await exists(index))) await fs.promises.writeFile(index, '# Alfred agents\n\nOne line per run: date · title · folder · asked · outcome.\n\n').catch(() => {});
     await fs.promises.appendFile(index, `- ${stamp(a.started)} · ${one(a.title, 60)} · ${a.folder}/ · asked: ${one(a.brief, 120)} · ${a.state}: ${one(a.result?.outcome ?? a.reason ?? '', 120)}\n`).catch(() => {});
     await saveState(a);
   }
 
   // Agents from earlier sessions (for follow-ups and the live state); one still marked working was cut off when
-  // Jarvis closed.
+  // Alfred closed.
   const loaded = (async () => {
     const names = await fs.promises.readdir(dirOf).catch(() => []);
     for (const name of names) {
       const a = await fs.promises.readFile(path.join(dirOf, name, '.agent.json'), 'utf8').then(JSON.parse, () => null);
       if (!a?.id || agents.has(a.id) || !AGENT_TYPES.includes(a.type)) continue;
       Object.assign(a, { dir: path.join(dirOf, name), folder: name, ask: null, workFrom: null });
-      if (a.state === 'working' || a.state === 'waiting') { a.state = 'stopped'; a.reason = 'Jarvis closed'; a.ended = a.ended ?? now(); a.seen = true; a.told = true; await record(a); }
+      if (a.state === 'working' || a.state === 'waiting') { a.state = 'stopped'; a.reason = 'Alfred closed'; a.ended = a.ended ?? now(); a.seen = true; a.told = true; await record(a); }
       if (now() - (a.ended ?? a.started ?? 0) < 30 * 24 * 3600_000) agents.set(a.id, a);
     }
   })().catch((e) => log('agents_load', { error: String(e.message) }));
@@ -456,7 +456,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     if (p.stopping) { a.state = p.stopping.state; a.reason = p.stopping.reason; if (a.state !== 'done') a.result = null; }
     else if (p.end?.ok && a.result) a.state = 'done';
     else { a.state = 'failed'; a.result = null; a.reason = p.end?.error ? one(p.end.error, 120) : `It crashed (${code ?? signal})`; }
-    // Done and failed are news for the chat; stopping one (them, or closing Jarvis) isn't.
+    // Done and failed are news for the chat; stopping one (them, or closing Alfred) isn't.
     a.told = a.state === 'stopped';
     if (a.state === 'done' && a.deliverTo) await deliver(a);
     await record(a);
@@ -569,7 +569,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
   const tools = [
     {
       name: 'send_agent',
-      description: `Start a background agent: it works alone in its own folder (~/Jarvis/Agents) while you keep talking, shown as a row in the top-right corner. Only when ${userName} asks for an agent or for work in the background, or for long hands-off work (a website, a document or slides, deep research, tidying a folder) after offering it and hearing yes; never for a quick answer or anything on the screen. It can use ${userName}'s connections (say which in the brief). type: maker (makes files), researcher (finds things out on the web, writes notes), organizer (moves and renames files, one yes for the batch), operator (works other apps on the screen for a long multi-step task, with the same Allow prompts: only when the live state says to use one). title: 2 to 5 words. brief: complete, since it sees none of this conversation: what to make or find, for whom, the style, every name and detail as ${userName} gave it (never reword a name or a number), and what done looks like; their exact words are attached for it. subagent: a specialist from the live state's Subagents list (its type and model are then set: leave them out), with a prompt for its own part; one per separate part of a request. model: only when they named one ("use Gemini for it"). inputs: file paths, or "snap" for this request's picture. deliver_to: a folder they named ("on my Desktop" → ~/Desktop). continue: a finished agent's id, to carry on in its folder. returns: files when they asked for something made (a page, document, slides, picture, "save it as…"); answer when they want something found out or done (it reports back to you, with no file); left out: files for a maker, answer otherwise. Once it starts, say nothing more: its launch is your reply.`,
+      description: `Start a background agent: it works alone in its own folder (~/Alfred/Agents) while you keep talking, shown as a row in the top-right corner. Only when ${userName} asks for an agent or for work in the background, or for long hands-off work (a website, a document or slides, deep research, tidying a folder) after offering it and hearing yes; never for a quick answer or anything on the screen. It can use ${userName}'s connections (say which in the brief). type: maker (makes files), researcher (finds things out on the web, writes notes), organizer (moves and renames files, one yes for the batch), operator (works other apps on the screen for a long multi-step task, with the same Allow prompts: only when the live state says to use one). title: 2 to 5 words. brief: complete, since it sees none of this conversation: what to make or find, for whom, the style, every name and detail as ${userName} gave it (never reword a name or a number), and what done looks like; their exact words are attached for it. subagent: a specialist from the live state's Subagents list (its type and model are then set: leave them out), with a prompt for its own part; one per separate part of a request. model: only when they named one ("use Gemini for it"). inputs: file paths, or "snap" for this request's picture. deliver_to: a folder they named ("on my Desktop" → ~/Desktop). continue: a finished agent's id, to carry on in its folder. returns: files when they asked for something made (a page, document, slides, picture, "save it as…"); answer when they want something found out or done (it reports back to you, with no file); left out: files for a maker, answer otherwise. Once it starts, say nothing more: its launch is your reply.`,
       parameters: z.object({
         type: z.enum(AGENT_TYPES).optional(), subagent: z.string().max(40).optional(), title: z.string().min(1).max(60), brief: z.string().min(1).max(8000),
         inputs: z.array(z.string().max(500)).max(10).optional(), deliver_to: z.string().max(500).optional(), continue: z.string().max(12).optional(),
@@ -616,7 +616,7 @@ export function createAgents({ fork, ui, config, root, userName = 'The user', ru
     // The overlay (re)loaded: it gets every agent still working, and failures not yet dismissed.
     sync: () => { for (const a of agents.values()) if (a.state === 'working' || a.state === 'waiting' || (a.state === 'failed' && !a.seen)) tell('update', a); },
     setAllow: (on) => { for (const p of procs.values()) if (p.child.connected) p.child.send({ t: 'allow', on: !!on }); },
-    stopAll: () => { clearInterval(watch); for (const id of procs.keys()) stop(id, { state: 'stopped', reason: 'Jarvis closed' }); },
+    stopAll: () => { clearInterval(watch); for (const id of procs.keys()) stop(id, { state: 'stopped', reason: 'Alfred closed' }); },
   };
 }
 

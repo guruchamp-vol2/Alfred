@@ -1,6 +1,6 @@
 #!/bin/bash
 # Syncs the shared web files into dist/, then bundles with the Tauri CLI.
-# ./build.sh        release bundle (Jarvis.app on macOS, the installer on Windows, .AppImage/.deb/.rpm on Linux)
+# ./build.sh        release bundle (Alfred.app on macOS, the installer on Windows, .AppImage/.deb/.rpm on Linux)
 # ./build.sh dev    debug binary only, faster
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -8,7 +8,7 @@ rm -rf dist && mkdir -p dist
 cp ../desktop.html dist/
 cp -R ../jarvis ../onboarding ../panel dist/
 # Hand tracking (jarvis/air.js) runs Google's MediaPipe in the overlay: its loader and WASM come from the sidecar's
-# npm install (a devDependency, pinned in package-lock.json). Only the plain build is shipped: every webview Jarvis
+# npm install (a devDependency, pinned in package-lock.json). Only the plain build is shipped: every webview Alfred
 # runs in has WASM SIMD. Its model is downloaded on first use and checked against a pinned SHA-256 (air.js).
 MP=sidecar/node_modules/@mediapipe/tasks-vision
 [ -f "$MP/vision_bundle.mjs" ] || { echo "MediaPipe is missing: run npm ci in sidecar/" >&2; exit 1; }
@@ -52,13 +52,13 @@ case "$TRIPLE" in
 esac
 cd src-tauri
 # macOS signing: APPLE_SIGNING_IDENTITY if set, else the first Developer ID Application certificate in
-# the keychain, else the "Jarvis Self-Signed" certificate (by its SHA-1, so a duplicate import isn't ambiguous), else
+# the keychain, else the "Alfred Self-Signed" certificate (by its SHA-1, so a duplicate import isn't ambiguous), else
 # ad-hoc. A stable identity keeps macOS permissions across rebuilds: the designated requirement names the certificate,
 # not the build's cdhash. The self-signed one isn't trusted, so `find-identity -v` hides it; it's looked up without -v.
-# Tauri signs the app and every externalBin helper with this identity, the hardened runtime and Jarvis.entitlements.
+# Tauri signs the app and every externalBin helper with this identity, the hardened runtime and Alfred.entitlements.
 if [ "$(uname)" = "Darwin" ] && [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
   APPLE_SIGNING_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)"
-  [ -n "$APPLE_SIGNING_IDENTITY" ] || APPLE_SIGNING_IDENTITY="$(security find-identity -p codesigning 2>/dev/null | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Jarvis Self-Signed".*/\1/p' | head -1 || true)"
+  [ -n "$APPLE_SIGNING_IDENTITY" ] || APPLE_SIGNING_IDENTITY="$(security find-identity -p codesigning 2>/dev/null | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Alfred Self-Signed".*/\1/p' | head -1 || true)"
   export APPLE_SIGNING_IDENTITY="${APPLE_SIGNING_IDENTITY:--}"
 fi
 # Linux: build the GTK layer-shell overlay host. It's one of this package's binaries (src/bin), so Cargo leaves it

@@ -5,7 +5,7 @@
 //   {type:'meeting_chunk', id, n, wav?, silent?, last?}        ← page
 //   {type:'meeting_error', id, error}                          ← page
 (() => {
-  const R = window.Jarvis;
+  const R = window.Alfred;
   if (!R || typeof document === 'undefined') return;
   const invoke = window.__TAURI__?.core?.invoke;
   const send = (msg) => invoke?.('sidecar_send', { msg }).catch(() => {});

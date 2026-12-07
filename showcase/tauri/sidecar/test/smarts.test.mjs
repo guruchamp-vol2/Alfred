@@ -1,4 +1,4 @@
-// Smarter Jarvis (smarts.mjs and its wiring): memory as it goes, the daily recap, choosing a model by how hard a
+// Smarter Alfred (smarts.mjs and its wiring): memory as it goes, the daily recap, choosing a model by how hard a
 // request is, seeing "this", project memory, routine ideas, nudging a quiet agent, plan first, and lessons from
 // corrections (at the computer and from the phone). Run: npm test
 import assert from 'node:assert/strict';
@@ -63,26 +63,26 @@ const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   try {
     let t = 1000;
     const P = createProjects({ file: path.join(dir, 'projects.json'), now: () => t++ });
-    await P.note('Jarvis V2', 'Build with ./build.sh dev; stop Jarvis first');
-    await P.ensure('Jarvis V2', ['Jarvis-V2', 'sidecar']);
+    await P.note('Alfred V2', 'Build with ./build.sh dev; stop Alfred first');
+    await P.ensure('Alfred V2', ['Jarvis-V2', 'sidecar']);
     await P.note('History essay', 'Due Friday, 1500 words');
     assert.equal((await P.list()).length, 2);
     // The window in front picks the project; else the chosen one; else none.
-    assert.equal((await P.detect('Code - sidekick.mjs - Jarvis-V2 - Visual Studio Code'))?.name, 'Jarvis V2');
+    assert.equal((await P.detect('Code - sidekick.mjs - Jarvis-V2 - Visual Studio Code'))?.name, 'Alfred V2');
     assert.equal(await P.detect('Spotify'), null);
     await P.switchTo('History essay');
     assert.equal((await P.detect('Spotify')).name, 'History essay', 'the chosen one when no window says');
-    assert.equal((await P.detect('jarvis-v2 in Explorer')).name, 'Jarvis V2', 'a window beats the choice');
+    assert.equal((await P.detect('jarvis-v2 in Explorer')).name, 'Alfred V2', 'a window beats the choice');
     assert.equal(await P.switchTo('Nope'), null);
     const line = projectLine(await P.detect('Jarvis-V2'), { auto: true });
-    assert.match(line, /Project in play: Jarvis V2 \(its window is in front\)/); assert.match(line, /- Build with \.\/build\.sh dev/);
+    assert.match(line, /Project in play: Alfred V2 \(its window is in front\)/); assert.match(line, /- Build with \.\/build\.sh dev/);
     assert.equal(projectLine(null), '');
-    assert.equal(await P.forgetNote('Jarvis V2', 'build.sh'), 1);
+    assert.equal(await P.forgetNote('Alfred V2', 'build.sh'), 1);
     assert.equal(await P.remove('History essay'), true);
     assert.equal(await P.current(), null, 'the chosen one went with it');
     await assert.rejects(P.note('', 'x'), /name/);
     // Kept on disk for next time.
-    assert.equal((await createProjects({ file: path.join(dir, 'projects.json') }).list())[0].name, 'Jarvis V2');
+    assert.equal((await createProjects({ file: path.join(dir, 'projects.json') }).list())[0].name, 'Alfred V2');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -157,9 +157,9 @@ const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   assert.equal(await plan.execute({ steps: ['a', 'b'], confirm: true }, {}), 'ok', 'plan first off: just the checklist');
   const pm = tools.find((t) => t.name === 'project_memory');
   assert.match(await pm.execute({ action: 'note', text: 'x' }), /Say which project/);
-  assert.match(await pm.execute({ action: 'switch', name: 'Jarvis V2' }), /Working on Jarvis V2/);
-  assert.match(await pm.execute({ action: 'note', text: 'Release with a v tag' }), /Noted for Jarvis V2 \(1 notes\)/);
-  assert.match(await pm.execute({ action: 'list' }), /Jarvis V2: 1 note .*\[chosen\]/);
+  assert.match(await pm.execute({ action: 'switch', name: 'Alfred V2' }), /Working on Alfred V2/);
+  assert.match(await pm.execute({ action: 'note', text: 'Release with a v tag' }), /Noted for Alfred V2 \(1 notes\)/);
+  assert.match(await pm.execute({ action: 'list' }), /Alfred V2: 1 note .*\[chosen\]/);
   assert.match(await pm.execute({ action: 'show' }), /- Release with a v tag/);
   assert.equal(activityOf('project_memory', { action: 'note' })[0], 'Noting it for the project');
 }

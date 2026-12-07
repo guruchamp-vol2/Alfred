@@ -10,11 +10,11 @@ assert.equal(distraction({ app: 'Arc', title: 'r/gaming', url: 'https://old.redd
 assert.equal(distraction({ app: 'Steam', title: 'Steam' }, L), 'Steam');
 assert.equal(distraction({ app: 'steamwebhelper', title: 'Library' }, L), 'Steam', 'app name contains it');
 assert.equal(distraction({ app: 'Minecraft Launcher', title: 'Minecraft' }, L), 'Minecraft');
-assert.equal(distraction({ app: 'Code', title: 'focus.mjs — Jarvis' }, L), null, 'work is fine');
+assert.equal(distraction({ app: 'Code', title: 'focus.mjs — Alfred' }, L), null, 'work is fine');
 assert.equal(distraction({ app: 'Chrome', title: 'youtube-dl docs', url: 'https://github.com/ytdl-org/youtube-dl' }, L), null, 'an address, not the word');
 assert.equal(distraction({ app: 'Chrome', title: 'Docs', url: 'https://notyoutube.com/' }, L), null, 'not a lookalike domain');
 assert.equal(distraction({ app: 'Chrome', title: 'Reading about Steampunk', url: 'https://en.wikipedia.org/wiki/Steampunk' }, L), null, 'whole words in titles');
-assert.equal(distraction({ app: 'Jarvis', title: 'YouTube' }, L), null, 'never Jarvis itself');
+assert.equal(distraction({ app: 'Alfred', title: 'YouTube' }, L), null, 'never Alfred itself');
 assert.equal(distraction(null, L), null);
 
 assert.deepEqual(parseDistractions('https://www.chess.com/play, Steam;  news.ycombinator.com/item?id=1\nsteam, x'),
@@ -38,7 +38,7 @@ assert.deepEqual(check(b, yt, L, t0 + 81000), {}, 'not again right away');
 assert.deepEqual(check(b, yt, L, t0 + 61000 + NUDGE_GAP_MS), { nudge: 'youtube.com' }, 'again after the gap');
 assert.equal(b.drifts, 2, 'two separate drifts counted');
 assert.deepEqual(check(b, work, L, t0 + 45 * 60_000), { end: true }, 'time up');
-// #236: a nudge cut Jarvis off mid-explanation, because the turn had ended but the reply was still being spoken.
+// #236: a nudge cut Alfred off mid-explanation, because the turn had ended but the reply was still being spoken.
 const calm = { busy: false, queued: 0, saidPending: false, voice: false, onboarding: false, loggingIn: false };
 assert.equal(nudgeNow(calm), true, 'all quiet: nudge');
 assert.equal(nudgeNow({ ...calm, saidPending: true }), false, 'the last reply is still being said');

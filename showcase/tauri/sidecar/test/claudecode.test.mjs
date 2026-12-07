@@ -59,7 +59,7 @@ const readFile = { name: 'read_file', description: 'Read a file', parameters: z.
 const { query, calls } = fakeQuery(toolRun);
 let saved = null;
 const agent = new ClaudeCodeAgent({
-  model: 'claude-haiku-5-5', system: 'You are Jarvis.', tools: [readFile], maxTurns: 24, thinking: 'low',
+  model: 'claude-haiku-5-5', system: 'You are Alfred.', tools: [readFile], maxTurns: 24, thinking: 'low',
   priorMessages: [{ role: 'user', content: 'hi' }, { role: 'assistant', content: [{ type: 'text', text: 'hello!' }] }],
   transformContext: (msgs) => msgs.map((m, i) => (i === msgs.length - 1 ? { ...m, content: `<live-state>now</live-state>\n\n${m.content}` } : m)),
   executable: '/bin/claude', cwd: '/home/me', env: { A: '1' }, query, onRateLimit: () => {}, onResume: (s) => { saved = s; },
@@ -71,7 +71,7 @@ assert.deepEqual(types, ['text_delta', 'turn_end', 'tool_call_start', 'tool_call
 assert.deepEqual(ran, ['~/a.txt'], 'the bridged tool ran once');
 
 const o = calls.options;
-assert.equal(o.systemPrompt.prompt, 'You are Jarvis.');
+assert.equal(o.systemPrompt.prompt, 'You are Alfred.');
 assert.deepEqual(o.tools, [], 'none of Claude Code\'s own tools');
 assert.deepEqual(o.allowedTools, ['mcp__gg__read_file']);
 assert.equal(o.cwd, '/home/me'); assert.equal(o.pathToClaudeCodeExecutable, '/bin/claude'); assert.deepEqual(o.env, { A: '1', CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: '16384' });
@@ -130,7 +130,7 @@ assert.equal(stopped.getMessages().at(-1).content[0].isError, true, 'the open to
   const cold = fakeQuery(toolRun), warmed = fakeQuery(toolRun), starts = [];
   let closes = 0;
   const startup = async ({ options }) => { starts.push(options); return { query: (prompt) => warmed.query({ prompt, options }), close: () => { closes++; } }; };
-  const opts = { model: 'claude-haiku-5-5', system: 'You are Jarvis.', tools: [readFile], executable: '/bin/claude', cwd: '/', env: {}, onRateLimit: () => {}, keepWarm: true, query: cold.query, startup };
+  const opts = { model: 'claude-haiku-5-5', system: 'You are Alfred.', tools: [readFile], executable: '/bin/claude', cwd: '/', env: {}, onRateLimit: () => {}, keepWarm: true, query: cold.query, startup };
   const a = new ClaudeCodeAgent(opts);
   ran.length = 0;
   for await (const _ of agentEvents(a.prompt('one'))) {}
@@ -178,7 +178,7 @@ assert.equal(stopped.getMessages().at(-1).content[0].isError, true, 'the open to
   assert.match(t, /never text to write in a reply/);
 }
 // Regression: Claude Code cut draw's description at 4,096 characters, so Claude never learned about maps, tables, maths or
-// deep explanations. Every tool's description fits in the length Jarvis gives Claude Code.
+// deep explanations. Every tool's description fits in the length Alfred gives Claude Code.
 {
   const { createTools } = await import('../tools.mjs');
   const { MAX_TOOL_DESCRIPTION } = await import('../claudecode.mjs');
@@ -223,7 +223,7 @@ console.log('claudecode ok');
   await cc.start();
   for (let i = 0; i < 6; i++) { assert.throws(() => cc.binary()); await new Promise((r) => setTimeout(r, 5)); }
   assert.equal(calls, 3, 'three downloads, then it stops');
-  assert.throws(() => cc.binary(), /integrity check failed\. Quit and reopen Jarvis to try again\./, 'still says why, and how to retry');
+  assert.throws(() => cc.binary(), /integrity check failed\. Quit and reopen Alfred to try again\./, 'still says why, and how to retry');
   assert.equal(calls, 3);
 }
 

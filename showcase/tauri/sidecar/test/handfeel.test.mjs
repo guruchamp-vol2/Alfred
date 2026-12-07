@@ -16,7 +16,7 @@ const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const window = {};
 vm.runInNewContext(read('../../../jarvis/airgesture.js'), { window, Math });
 vm.runInNewContext(read('../../../jarvis/airwords.js'), { window, Math });
-const G = window.Jarvis.airGesture, WORDS = window.Jarvis.airWords;
+const G = window.Alfred.airGesture, WORDS = window.Alfred.airWords;
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
 // A right hand as the camera sees it (as in air.test.mjs): wrist low, knuckles above, each finger up or curled.
@@ -331,13 +331,13 @@ function hand({ up = [true, true, true, true], thumb = [0.35, 0.62], tips = {}, 
   const ctx = new Proxy({}, { get: (o, k) => (k in o ? o[k] : k === 'measureText' ? () => ({ width: 10 }) : k === 'getImageData' ? () => ({ data: new Uint8ClampedArray(16) }) : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
   const el = () => ({ style: {}, setAttribute() {}, getContext: () => ctx, toDataURL: () => 'data:image/png;base64,AAAA', width: 0, height: 0 });
   const win = {
-    Jarvis: { airGesture: G, airWords: WORDS, origin: { x: 0, y: 0 } }, innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1,
+    Alfred: { airGesture: G, airWords: WORDS, origin: { x: 0, y: 0 } }, innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1,
     __TAURI__: { core: { invoke: async (cmd, a) => { if (cmd === 'sidecar_send') sent.push(a.msg); } } },
     addEventListener() {}, navigator: { userAgent: 'Windows', mediaDevices: null },
   };
   const ctxGlobal = { window: win, document: { createElement: el, body: { appendChild() {} }, baseURI: 'http://x/' }, navigator: win.navigator, performance: { now: () => 1000 }, requestAnimationFrame: () => 1, cancelAnimationFrame() {}, addEventListener() {}, innerWidth: 1920, innerHeight: 1080, devicePixelRatio: 1, URL, Math, console, setTimeout, Promise, Response: class {}, crypto: {} };
   vm.runInNewContext(read('../../../jarvis/air.js'), ctxGlobal);
-  const A = win.Jarvis.air;
+  const A = win.Alfred.air;
   assert.equal(A.active, false);
   A.handle({ kind: 'air_feel', feel: { pointer: 'trackpad', hold: 'careful' }, standby: false });
   A.handle({ kind: 'air_do', action: 'add', shape: 'cube' });

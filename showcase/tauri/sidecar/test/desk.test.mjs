@@ -58,13 +58,13 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-desk-'));
   await st.add('chrome.exe', 1800);
   await st.add('Code', 3600);
   await st.add('chrome', 600);
-  await st.add('Jarvis', 999); // Jarvis itself isn't counted
+  await st.add('Alfred', 999); // Alfred itself isn't counted
   await st.add('', 30);
   await st.add('Notepad', 0);
   let rep = await st.report('today');
   assert.match(rep, /^Screen time today: 1 h 40 min in all\./);
   assert.ok(rep.indexOf('Code: 1 h 0 min') < rep.indexOf('chrome: 40 min'), 'most used first');
-  assert.doesNotMatch(rep, /Jarvis|Notepad/);
+  assert.doesNotMatch(rep, /Alfred|Notepad/);
   await st.save();
   const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual(saved, { '2026-06-10': { chrome: 2400, Code: 3600, '@first': { chrome: 720, Code: 720 } } }, 'app names, seconds, and when each was first in front (for routine ideas): nothing else');

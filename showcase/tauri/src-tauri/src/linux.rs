@@ -54,7 +54,7 @@ pub(crate) fn init() {
         if env("DISPLAY").is_some_and(|d| !d.is_empty()) {
             std::env::set_var("GDK_BACKEND", "x11");
         } else {
-            eprintln!("Jarvis needs XWayland on a Wayland session (no DISPLAY is set): windows can't be placed or kept on top without it");
+            eprintln!("Alfred needs XWayland on a Wayland session (no DISPLAY is set): windows can't be placed or kept on top without it");
         }
     }
 }
@@ -444,7 +444,7 @@ async fn within<T>(limit: Duration, fut: impl std::future::Future<Output = T>) -
     .await
 }
 
-/// Overlays go clear for a moment so Jarvis isn't in its own screenshot (macOS and Windows leave them out of
+/// Overlays go clear for a moment so Alfred isn't in its own screenshot (macOS and Windows leave them out of
 /// captures instead). Main thread only.
 fn fade_overlays(app: &AppHandle, opacity: f64) {
     use gtk::prelude::WidgetExt;
@@ -541,10 +541,10 @@ fn exec_quoted(path: &str) -> Option<String> {
     Some(out)
 }
 
-/// The XDG autostart entry that starts Jarvis when the user logs in.
+/// The XDG autostart entry that starts Alfred when the user logs in.
 fn autostart_entry(program: &str) -> Option<String> {
     let exec = exec_quoted(program)?;
-    Some(format!("[Desktop Entry]\nType=Application\nName=Jarvis\nComment=AI desktop companion\nExec={exec}\nIcon=jarvis\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"))
+    Some(format!("[Desktop Entry]\nType=Application\nName=Alfred\nComment=AI desktop companion\nExec={exec}\nIcon=jarvis\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"))
 }
 
 /// Whether an autostart entry is switched on: desktops' own "startup apps" settings switch one off by adding
@@ -728,7 +728,7 @@ mod tests {
     #[test]
     fn the_autostart_entry_quotes_the_program() {
         let e = autostart_entry("/home/kai/Apps/Jarvis 0.1.33.AppImage").expect("an entry");
-        assert!(e.starts_with("[Desktop Entry]\nType=Application\nName=Jarvis\n"));
+        assert!(e.starts_with("[Desktop Entry]\nType=Application\nName=Alfred\n"));
         assert!(e.contains("\nExec=\"/home/kai/Apps/Jarvis 0.1.33.AppImage\"\n"), "{e}");
         assert_eq!(exec_quoted("/usr/bin/jarvis").as_deref(), Some("\"/usr/bin/jarvis\""));
         // Characters a shell or the desktop would act on stay literal.
@@ -745,7 +745,7 @@ mod tests {
         }
         assert_eq!(exec_program("[Desktop Entry]\nExec=/opt/jarvis --hidden\n").as_deref(), Some("/opt/jarvis"));
         assert_eq!(exec_program("[Desktop Entry]\nTryExec=/opt/jarvis\n"), None);
-        let old = autostart_entry("/home/kai/Downloads/Jarvis_0.1.49_amd64.AppImage").unwrap();
+        let old = autostart_entry("/home/kai/Downloads/Alfred_0.1.49_amd64.AppImage").unwrap();
         assert!(points_nowhere(&old, |_| false), "the AppImage is gone");
         assert!(!points_nowhere(&old, |_| true), "it's still there");
         assert!(!points_nowhere(&format!("{old}Hidden=true\n"), |_| false), "switched off stays off");
@@ -755,9 +755,9 @@ mod tests {
     #[test]
     fn the_command_to_bind_names_this_copy() {
         assert_eq!(launch_word("/usr/bin/jarvis"), "jarvis", "the package's own command");
-        assert_eq!(launch_word("/home/kai/Apps/Jarvis_0.1.33_amd64.AppImage"), "/home/kai/Apps/Jarvis_0.1.33_amd64.AppImage");
-        assert_eq!(launch_word("/home/kai/My Apps/Jarvis.AppImage"), "'/home/kai/My Apps/Jarvis.AppImage'");
-        assert_eq!(launch_word("/home/kai/it's/Jarvis"), "'/home/kai/it'\\''s/Jarvis'");
+        assert_eq!(launch_word("/home/kai/Apps/Alfred_0.1.33_amd64.AppImage"), "/home/kai/Apps/Alfred_0.1.33_amd64.AppImage");
+        assert_eq!(launch_word("/home/kai/My Apps/Alfred.AppImage"), "'/home/kai/My Apps/Alfred.AppImage'");
+        assert_eq!(launch_word("/home/kai/it's/Alfred"), "'/home/kai/it'\\''s/Alfred'");
     }
 
     #[test]

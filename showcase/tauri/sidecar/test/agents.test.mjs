@@ -238,7 +238,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
 // The manager, with a fake fork: folders, states, limits, yes/no, finishing, stopping.
 {
   const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-agentmgr-')));
-  const root = path.join(home, 'Jarvis');
+  const root = path.join(home, 'Alfred');
   let T = new Date(2026, 10, 13, 14, 5).getTime();
   const children = [], events = [], opened = [], revealed = [];
   const fork = (runner, args, opts) => {
@@ -411,7 +411,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   assert.equal(fs.readFileSync(path.join(desk, 'card 2.txt'), 'utf8'), 'made');
   assert.ok(await mgr.openFile(g.id, path.join(desk, 'card 2.txt')), 'its delivered copy opens too');
   await assert.rejects(mgr.start({ type: 'maker', title: 'x', brief: 'x', deliver_to: '~/.ssh' }), /Can't deliver/);
-  // Next launch: one still marked working was cut off when Jarvis closed.
+  // Next launch: one still marked working was cut off when Alfred closed.
   const live = await mgr.start({ type: 'maker', title: 'Cut off', brief: 'x' });
   mgr.stopAll();
   await tick();
@@ -420,7 +420,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   const again = mk();
   await again.loaded;
   assert.equal(again.get(live.id).state, 'stopped');
-  assert.equal(again.get(live.id).reason, 'Jarvis closed');
+  assert.equal(again.get(live.id).reason, 'Alfred closed');
   assert.equal(again.get(a.id).title, 'Dog brand landing page', 'earlier agents are known again');
   again.stopAll();
   await tick();
@@ -455,7 +455,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
     image: () => null, open: async () => {}, reveal: async () => {},
   };
   const openRule = (p, h, o) => checkOpen(String(p).replace(home, '/Users/ken'), '/Users/ken', o);
-  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
+  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Alfred'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
   const a = await mgr.start({ type: 'maker', title: 'Woof page', brief: 'A landing page for a dog brand, uppercase name, blue theme.' });
   const text = children[0].sent[0].content;
   assert.match(text, /^Ken's exact words, quoted verbatim\./, 'their words open the brief');
@@ -506,7 +506,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
     image: () => null, open: async () => {}, reveal: async () => {},
   };
   const openRule = (p, h, o) => checkOpen(String(p).replace(home, '/Users/ken'), '/Users/ken', o);
-  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
+  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Alfred'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
   const a = await mgr.start({ subagent: 'scout', title: 'Chairs', brief: 'Compare three dentist chairs.' });
   assert.equal(a.type, 'researcher', 'its type, without the chat naming one');
   assert.deepEqual(asked[0], { spec: 'gemini:g1', slot: 'sub_scout' }, 'its own model and effort slot');
@@ -551,7 +551,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
     image: () => ({ type: 'image', mediaType: 'image/png', data: Buffer.from('png').toString('base64') }), open: async () => {}, reveal: async () => {},
   };
   const openRule = (p, h, o) => checkOpen(String(p).replace(home, '/Users/ken'), '/Users/ken', o);
-  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
+  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Alfred'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen: openRule, checkLink }, home, now: () => 1 });
   fs.writeFileSync(path.join(home, 'logo.png'), 'img');
   const a = await mgr.start({ type: 'maker', title: 'Page', brief: 'Make a page.', inputs: ['snap', '~/logo.png'] });
   const content = children[0].sent[0].content;
@@ -582,7 +582,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
       trusted: (s) => s === 'mail',
     },
   };
-  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen, checkLink }, home });
+  const mgr = createAgents({ fork, ui: () => {}, config, root: path.join(home, 'Alfred'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen, checkLink }, home });
   const a = await mgr.start({ type: 'researcher', title: 'Inbox', brief: 'Check my mail.' });
   const c = children[0];
   assert.deepEqual(c.sent[0].agent.connections, ['mail'], 'it is told which connections there are');
@@ -600,7 +600,7 @@ assert.match(agentSystem('maker', { dir: '/x', returns: 'answer' }), /report is 
   assert.equal(mgr.get(a.id).state, 'waiting');
   assert.equal(mgr.get(a.id).ask.question, 'mail: send_email {}');
   // Without connections it has none.
-  const none = createAgents({ fork, ui: () => {}, config: { ...config, connections: undefined }, root: path.join(home, 'Jarvis'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen, checkLink }, home });
+  const none = createAgents({ fork, ui: () => {}, config: { ...config, connections: undefined }, root: path.join(home, 'Alfred'), userName: 'Ken', runner: '/x/agentrun.mjs', safety: { checkRead, checkWrite, checkOpen, checkLink }, home });
   await none.start({ type: 'researcher', title: 'Inbox two', brief: 'Check my mail.' });
   assert.deepEqual(children.at(-1).sent[0].agent.connections, []);
   assert.deepEqual(await (async () => { const k = children.at(-1); k.emit('message', { t: 'mcp', id: 9, op: 'tools', server: 'mail' }); await new Promise((r) => setTimeout(r, 30)); return k.sent.find((s) => s.id === 9)?.value; })(), { error: 'Connections aren\'t available to agents here.' });

@@ -11,7 +11,7 @@
   };
   const reducedMQ = matchMedia('(prefers-reduced-motion: reduce)');
 
-  const R = (window.Jarvis = { types: [], TAU, clamp, lerp, damp, rand, angDamp });
+  const R = (window.Alfred = { types: [], TAU, clamp, lerp, damp, rand, angDamp });
   R.register = (def) => R.types.push(def);
   R.unit = (env) => env.unit ?? Math.min(env.w, env.h);
   // Screen edges covered by the menu bar / Dock / taskbar, in CSS px. The desktop host keeps it current.
@@ -484,7 +484,7 @@
   R.rtl = (s) => RTL.test(String(s ?? ''));
   // A canvas font for right-to-left text: the Arabic font first, so its own narrow space is used between Arabic words
   // (Martian Mono's space is a whole monospace cell). Other text keeps the font it was given.
-  R.rtlFont = (s, font) => (R.rtl(s) ? String(font).replace('"Martian Mono"', '"Jarvis Arabic RTL", "Martian Mono"') : font);
+  R.rtlFont = (s, font) => (R.rtl(s) ? String(font).replace('"Martian Mono"', '"Alfred Arabic RTL", "Martian Mono"') : font);
   R.hitRects = (test, box, cell = 12, pad = 8) => {
     const out = [];
     const x0 = Math.floor(box[0]), y0 = Math.floor(box[1]), cols = Math.ceil(box[2] / cell), rows = Math.ceil(box[3] / cell);
@@ -507,7 +507,7 @@
   };
 
   // Desktop overlay: every jarvis shares one transparent canvas, cut down to (and moved with) what's drawn. The host app calls
-  // Jarvis.ptr(x, y) each frame with the real cursor and makes the window click-through unless it returns true.
+  // Alfred.ptr(x, y) each frame with the real cursor and makes the window click-through unless it returns true.
   R.bootDesktop = (canvas) => {
     const qs = new URLSearchParams(location.search);
     const only = window.JARVIS_ONLY || qs.get('only')?.split(',');

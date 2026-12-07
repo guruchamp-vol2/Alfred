@@ -7,7 +7,7 @@
 //   ui({kind:'air_do', action, shape?, id?})        → page
 //   {type:'air_state', on, mode, error?, why?}      ← page
 //   {type:'air_shapes', id, shapes, png?}           ← page (describe's and save's answer; png: base64)
-// save writes the PNG (sidekick.mjs: a fresh file in Pictures/Jarvis drawings, never overwriting one).
+// save writes the PNG (sidekick.mjs: a fresh file in Pictures/Alfred drawings, never overwriting one).
 import path from 'node:path';
 import fsp from 'node:fs/promises';
 import { cameraError } from './camera.mjs';
@@ -53,7 +53,7 @@ export const AIR_COLORS = ['teal', 'red', 'coral', 'orange', 'amber', 'yellow', 
 export const AIR_WIDTHS = ['thin', 'normal', 'thick', 'extra thick'];
 export const AIR_SOLIDS = ['cube', 'pyramid', 'sphere', 'cylinder', 'cone', 'torus'];
 export const AIR_NAMES = { draw: 'air drawing', mouse: 'the air mouse', '3d': '3D in the air', gestures: 'gesture shortcuts', windows: 'window control', keys: 'the air keyboard', write: 'air writing', spell: 'fingerspelling', piano: 'the air piano', drums: 'the air drums', fruit: 'the fruit slicer' };
-export const AIR_OFF = 'Hand tracking is off. Tell the user to turn on "Use the camera" and then "Hand tracking" on the Camera & hands page of the Jarvis panel; it stays off until they do.';
+export const AIR_OFF = 'Hand tracking is off. Tell the user to turn on "Use the camera" and then "Hand tracking" on the Camera & hands page of the Alfred panel; it stays off until they do.';
 export const AIR_MOUSE_ONLY_WINDOWS = 'The air mouse works on Windows only for now. Offer air drawing or 3D instead.';
 /** How to use each mode, for the model to pass on in a sentence or two. */
 export const AIR_HELP = {
@@ -104,7 +104,7 @@ const STOP_HOW = 'To stop: hold up both open hands for a second, or ask.';
 /** Plain words for why hand tracking couldn't start, by the page's error code. */
 export function airError(code) {
   if (code === 'model') return "I couldn't get the hand model from Google's servers (8 MB, needed once). Check the internet connection and try again.";
-  if (code === 'load') return "Hand tracking couldn't start: its engine didn't load in this window. Restarting Jarvis may help.";
+  if (code === 'load') return "Hand tracking couldn't start: its engine didn't load in this window. Restarting Alfred may help.";
   return cameraError(code);
 }
 

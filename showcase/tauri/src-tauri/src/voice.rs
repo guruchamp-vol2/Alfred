@@ -11,13 +11,13 @@ static SUMMON_ID: AtomicU32 = AtomicU32::new(0);
 /// Id of the registered "ask about an area" hotkey.
 static SNAP_ID: AtomicU32 = AtomicU32::new(0);
 static LIST_ID: AtomicU32 = AtomicU32::new(0);
-/// Id of the Esc hotkey, held only while Jarvis is on screen (0 when it isn't).
+/// Id of the Esc hotkey, held only while Alfred is on screen (0 when it isn't).
 static ESC_ID: AtomicU32 = AtomicU32::new(0);
 
 thread_local! {
     // The hotkey manager must live on the main thread; it also owns the current show/hide hotkey.
     static HOTKEYS: RefCell<Option<(global_hotkey::GlobalHotKeyManager, [Option<global_hotkey::hotkey::HotKey>; 3])>> = const { RefCell::new(None) };
-    // The overlays that have Jarvis (or its card, or its ask field) on screen right now.
+    // The overlays that have Alfred (or its card, or its ask field) on screen right now.
     static ESC_UP: RefCell<std::collections::HashSet<String>> = RefCell::new(std::collections::HashSet::new());
 }
 
@@ -201,7 +201,7 @@ pub(crate) fn set_hotkey(slot: usize, accel: &str) -> Result<(), String> {
             return Ok(());
         }
         if keys.iter().enumerate().any(|(i, k)| i != slot && k.map(|c| c.id()) == Some(new.id())) {
-            return Err("already used by the other Jarvis shortcut".to_string());
+            return Err("already used by the other Alfred shortcut".to_string());
         }
         if let Some(old) = current {
             let _ = manager.unregister(old);
@@ -222,9 +222,9 @@ pub(crate) fn set_hotkey(slot: usize, accel: &str) -> Result<(), String> {
     })
 }
 
-/// Esc stops Jarvis's answer, or sends it away when it's idle (overlay host.js decides which). Global, so it
-/// works without clicking Jarvis first; that means other apps don't get Esc meanwhile, so it's held only
-/// while some overlay has Jarvis on screen. Must run on the main thread.
+/// Esc stops Alfred's answer, or sends it away when it's idle (overlay host.js decides which). Global, so it
+/// works without clicking Alfred first; that means other apps don't get Esc meanwhile, so it's held only
+/// while some overlay has Alfred on screen. Must run on the main thread.
 pub(crate) fn set_esc(app: &AppHandle, label: &str, on: bool) {
     use global_hotkey::hotkey::{Code, HotKey};
     let any = ESC_UP.with(|up| {
@@ -301,7 +301,7 @@ fn handle_voice(app: &AppHandle, msg: Value) {
         to_sidekick_buddy(app, &msg);
         return;
     }
-    // A click in another app while a drawing is up (see watch_clicks); not one on Jarvis' own cards.
+    // A click in another app while a drawing is up (see watch_clicks); not one on Alfred' own cards.
     if msg.get("type").and_then(Value::as_str) == Some("click") {
         if !crate::OVERLAY_HOT.load(Ordering::Relaxed) {
             to_sidecar(app, &json!({ "type": "user_click", "x": msg.get("x"), "y": msg.get("y"), "role": msg.get("role"), "app": msg.get("app"), "acts": msg.get("acts") }));
@@ -319,7 +319,7 @@ fn handle_voice(app: &AppHandle, msg: Value) {
         to_overlays(app, &ui);
         return;
     }
-    // The beat of the music playing (voice-win beat.rs): Jarvis dances to it in the overlay.
+    // The beat of the music playing (voice-win beat.rs): Alfred dances to it in the overlay.
     // Live captions (voice-win: the speakers' sound read by the speech model): shown by the overlay.
     if msg.get("type").and_then(Value::as_str) == Some("caption") {
         to_overlays(app, &ui);

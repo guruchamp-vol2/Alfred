@@ -55,7 +55,7 @@ export function solidsToObj(solids) {
   const list = (solids ?? []).filter((s) => SOLID_KINDS.includes(s?.kind) && Array.isArray(s.at) && s.size > 0);
   if (!list.length) throw new Error('There are no 3D shapes to save. Build some in 3D mode first.');
   const cx = list.reduce((a, s) => a + s.at[0], 0) / list.length, cy = list.reduce((a, s) => a + s.at[1], 0) / list.length;
-  const out = ['# 3D shapes made with Jarvis hand tracking', 'o JarvisAir'];
+  const out = ['# 3D shapes made with Alfred hand tracking', 'o AlfredAir'];
   let base = 1;
   list.forEach((s, i) => {
     const m = meshOf(s.kind), k = s.size / 100;

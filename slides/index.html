@@ -840,7 +840,7 @@ html.noui .ctl{display:none}
 .side li{font:400 30px/1.3 var(--fb);color:var(--ink);display:flex;gap:14px}
 .side li::before{content:"·";color:var(--acc);font-weight:700}
 .side p{font:400 30px/1.3 var(--fb);color:var(--dim)}
-/* numbered steps (Jarvis) */
+/* numbered steps (Alfred) */
 .jst{position:absolute;left:110px;width:1080px;top:270px;display:grid;gap:34px}
 .jst li{display:grid;grid-template-columns:68px 1fr;gap:6px 28px;align-items:center}
 .jst .pb{grid-row:1/3}
@@ -882,7 +882,7 @@ html.noui .ctl{display:none}
 .lgrow .lg{width:72px;height:72px;padding:14px;border-radius:14px}
 .lgrow .lg.on{box-shadow:0 0 0 3px var(--acc)}
 .lgrow small{font:500 24px/1 var(--fm);color:var(--mut);margin-left:6px}
-/* Jarvis Classic / Live switch (sf .chip + .fbox.on tokens) */
+/* Alfred Classic / Live switch (sf .chip + .fbox.on tokens) */
 .swrow{position:absolute;left:110px;right:110px;top:300px;display:flex;justify-content:center;align-items:center;gap:48px}
 .swrow b{font:600 72px/1 var(--fb);color:var(--mut)}
 .swrow b.on{color:var(--acc)}
@@ -1073,10 +1073,10 @@ kbd{display:inline-flex;align-items:center;height:56px;padding:0 18px;border-rad
 <span class="hw" style="left:1024px;top:490px;font-size:72px" data-s="3">+</span>
 <div class="dn v" style="left:1090px;top:330px;width:400px;height:400px" data-s="3"><span class="lg" style="transform:scale(1.7);margin-bottom:36px;width:120px;height:120px;font-size:64px">💻</span><b>Your computer</b></div>
 <span class="hw acc" style="left:1514px;top:490px;font-size:72px" data-s="4">=</span>
-<div class="dn on v" style="left:1580px;top:330px;width:230px;height:400px;padding:20px 14px" data-s="4"><span class="lg" style="transform:scale(1.45);margin-bottom:36px;width:120px;height:120px;padding:0;border-radius:50%;overflow:hidden;background:#0b1a1c"><img src="assets/jarvis/jarvis-orb.gif" alt="Jarvis orb" style="object-fit:cover;image-rendering:pixelated"></span><b style="font-size:46px">Jarvis</b></div>
+<div class="dn on v" style="left:1580px;top:330px;width:230px;height:400px;padding:20px 14px" data-s="4"><span class="lg" style="transform:scale(1.45);margin-bottom:36px;width:120px;height:120px;padding:0;border-radius:50%;overflow:hidden;background:#0b1a1c"><img src="assets/jarvis/jarvis-orb.gif" alt="Alfred orb" style="object-fit:cover;image-rendering:pixelated"></span><b style="font-size:46px">Alfred</b></div>
 <p class="tk" data-s="4">Gemini Live, plugged into <em>you</em>.</p>
 </div>
-<aside class="notes"><ul><li>"So today, we rebuild it ourselves."</li><li>"Take the Gemini Live API. That is the brain: it hears you, thinks and talks back."</li><li>(→) "Plug it into your memory, your notes."</li><li>(→) "Plug it into your computer: your apps, your browser, your screen."</li><li>(→) "And that's Jarvis. My open-source desktop agent, which now has a Classic and a Live switch."</li><li>Box details: Gemini Live is the brain. Your memory is your notes. Your computer is the hands: your apps, browser and screen.</li></ul></aside>
+<aside class="notes"><ul><li>"So today, we rebuild it ourselves."</li><li>"Take the Gemini Live API. That is the brain: it hears you, thinks and talks back."</li><li>(→) "Plug it into your memory, your notes."</li><li>(→) "Plug it into your computer: your apps, your browser, your screen."</li><li>(→) "And that's Alfred. My open-source desktop agent, which now has a Classic and a Live switch."</li><li>Box details: Gemini Live is the brain. Your memory is your notes. Your computer is the hands: your apps, browser and screen.</li></ul></aside>
 </section>
 
 <section class="slide" data-id="title-build-voice-agents" data-ch="01" data-chn="Hook" data-title="Title: Build Voice AI Agents with Gemini Live API" data-sec="15">
@@ -1085,7 +1085,7 @@ kbd{display:inline-flex;align-items:center;height:56px;padding:0 18px;border-rad
 <h1 class="h2 xl">Build Voice AI Agents with <em>Gemini Live API</em></h1>
 <div class="by" data-s="1"><i class="av" aria-hidden="true"></i><p><b>Eric Tech</b><span>youtube.com/@EricWTech · skool.com/erictech</span></p><span class="lg" style="width:96px;height:96px;padding:16px;margin-left:30px"><img src="assets/logos/gemini.svg" alt="Gemini"></span></div>
 </div>
-<aside class="notes"><p class="tm">⏱ ~15s</p><ul><li>"So this is the talk. Build voice AI agents with the Gemini Live API."</li><li>"By the end you'll know how a voice agent works, the four steps to build one on Gemini Live, and how I built my own, Jarvis, and why I did it a different way."</li></ul></aside>
+<aside class="notes"><p class="tm">⏱ ~15s</p><ul><li>"So this is the talk. Build voice AI agents with the Gemini Live API."</li><li>"By the end you'll know how a voice agent works, the four steps to build one on Gemini Live, and how I built my own, Alfred, and why I did it a different way."</li></ul></aside>
 </section>
 <section class="slide" data-id="who-this-guy-microsoft" data-ch="02" data-chn="Who is this guy" data-title="Who is this guy? (Microsoft + AWS)" data-sec="30">
 <div class="st">
@@ -1131,14 +1131,14 @@ kbd{display:inline-flex;align-items:center;height:56px;padding:0 18px;border-rad
 </div>
 <aside class="notes"><ul><li>"This is who we are and what we do: we build with AI, and here's the kind of content we make."</li></ul></aside>
 </section>
-<section class="slide" data-id="demo-meet-jarvis" data-ch="03" data-chn="Demo" data-title="Demo: meet Jarvis" data-sec="120">
+<section class="slide" data-id="demo-meet-jarvis" data-ch="03" data-chn="Demo" data-title="Demo: meet Alfred" data-sec="120">
 <div class="st s1"><div class="glow" aria-hidden="true"></div>
 <div class="orbglow" aria-hidden="true" style="left:250px;top:150px;width:780px;height:780px"></div>
-<div class="orb" style="left:430px;top:330px;width:420px;height:420px"><img src="assets/jarvis/jarvis-orb.gif" alt="Jarvis, a glowing orb of light that ripples as it speaks"></div>
+<div class="orb" style="left:430px;top:330px;width:420px;height:420px"><img src="assets/jarvis/jarvis-orb.gif" alt="Alfred, a glowing orb of light that ripples as it speaks"></div>
 <div class="kick" style="top:430px;left:1150px;right:auto;text-align:left">Live demo</div>
 <h1 class="hq" style="top:480px;left:1140px;right:auto;width:640px;text-align:left;font-size:170px"><em>Demo</em></h1>
 </div>
-<aside class="notes"><ul><li>Switch to the Mac. Show Jarvis on the desktop.</li><li>Hold Ctrl+Option, ask it something about your screen. Let it answer out loud.</li><li>"So that's Jarvis. Now let's see how it works, one level deeper each time."</li></ul></aside>
+<aside class="notes"><ul><li>Switch to the Mac. Show Alfred on the desktop.</li><li>Hold Ctrl+Option, ask it something about your screen. Let it answer out loud.</li><li>"So that's Alfred. Now let's see how it works, one level deeper each time."</li></ul></aside>
 </section>
 
 <section class="slide" data-id="three-levels" data-ch="04" data-chn="Level 1 · Voice" data-title="Three levels" data-sec="25">
@@ -1148,7 +1148,7 @@ kbd{display:inline-flex;align-items:center;height:56px;padding:0 18px;border-rad
 <div class="lvc" data-s="2" style="left:700px"><i class="pb">2</i><span class="tc"><img src="assets/logos/gemini.svg" alt=""></span><b>Inside Gemini Live</b></div>
 <div class="lvc" data-s="3" style="left:1290px"><i class="pb acc">3</i><span class="tc"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6l-6 6 6 6M16 6l6 6-6 6M14 4l-4 16"/></svg></span><b>Code</b></div>
 </div>
-<aside class="notes"><ul><li>"Here's the plan. Three levels, each one a bit deeper."</li><li>"Level one: voice. The two ways to talk to AI."</li><li>(→) "Level two: inside Gemini Live. The open line, and the loop that runs it."</li><li>(→) "Level three: code. SDK versus ADK, and the one switch I built into Jarvis."</li></ul></aside>
+<aside class="notes"><ul><li>"Here's the plan. Three levels, each one a bit deeper."</li><li>"Level one: voice. The two ways to talk to AI."</li><li>(→) "Level two: inside Gemini Live. The open line, and the loop that runs it."</li><li>(→) "Level three: code. SDK versus ADK, and the one switch I built into Alfred."</li></ul></aside>
 </section>
 <section class="slide" data-id="tts-reads-live-hears" data-ch="04" data-chn="Level 1 · Voice" data-title="TTS reads. Gemini Live hears." data-sec="50">
 <div class="st">
@@ -1190,9 +1190,9 @@ kbd{display:inline-flex;align-items:center;height:56px;padding:0 18px;border-rad
   <rect x="1010" y="610" width="440" height="100" rx="14" class="dg-seg good"/><text x="1230" y="671" text-anchor="middle" class="dg-plain" style="font-size:36px;font-weight:600;fill:var(--good)">You cut in</text>
   <text x="1480" y="673" class="dg-hw acc">it stops</text></g>
 </svg>
-<p class="tk" data-s="3">Jarvis now does <em>both</em>.</p>
+<p class="tk" data-s="3">Alfred now does <em>both</em>.</p>
 </div>
-<aside class="notes"><ul><li>"So what does that feel like?"</li><li>"Classic takes turns. You talk, it turns your voice into text, thinks, then reads the answer out. And you wait until it's done."</li><li>(→) "Live: you talk, it answers fast, and you can cut in anytime. It just stops and listens, like a phone call."</li><li>(→) "And Jarvis now does both. There's a switch, I'll show you in a minute."</li></ul></aside>
+<aside class="notes"><ul><li>"So what does that feel like?"</li><li>"Classic takes turns. You talk, it turns your voice into text, thinks, then reads the answer out. And you wait until it's done."</li><li>(→) "Live: you talk, it answers fast, and you can cut in anytime. It just stops and listens, like a phone call."</li><li>(→) "And Alfred now does both. There's a switch, I'll show you in a minute."</li></ul></aside>
 </section>
 <section class="slide" data-id="pros-cons-cascaded-vs-s2s" data-ch="04" data-chn="Level 1 · Voice" data-title="Pros and cons: cascaded vs speech-to-speech" data-sec="60">
 <div class="st">
@@ -1207,7 +1207,7 @@ kbd{display:inline-flex;align-items:center;height:56px;padding:0 18px;border-rad
 </tbody></table>
 <p class="tk" data-s="1" style="top:830px">Live wins on feel. <em>Classic wins on control.</em></p>
 </div>
-<aside class="notes"><ul><li>"So which one is better? Honestly, it depends. The check is the winner."</li><li>"Faster: Live, it streams while it thinks. Cutting in: Live, you can interrupt it anytime. Hearing tone and pauses: Live, Classic only gets the words."</li><li>"Any model: Classic. Jarvis Classic runs on Gemini, Claude, GPT or a local model. Live is Gemini only."</li><li>(→) "So: Live wins on feel. Classic wins on control."</li></ul></aside>
+<aside class="notes"><ul><li>"So which one is better? Honestly, it depends. The check is the winner."</li><li>"Faster: Live, it streams while it thinks. Cutting in: Live, you can interrupt it anytime. Hearing tone and pauses: Live, Classic only gets the words."</li><li>"Any model: Classic. Alfred Classic runs on Gemini, Claude, GPT or a local model. Live is Gemini only."</li><li>(→) "So: Live wins on feel. Classic wins on control."</li></ul></aside>
 </section>
 <section class="slide" data-id="architecture-browser-backend-live" data-ch="05" data-chn="Level 2 · Inside Live" data-title="Architecture: browser ⇄ /ws ⇄ backend ⇄ Gemini Live" data-sec="50">
 <div class="st">
@@ -1265,12 +1265,12 @@ msg = session.<span class="f">receive</span>()     <span class="c"># from Gemini
 runner.<span class="f">run_live</span>(agent, queue)
 <span class="hx"><span class="c"># ADK runs it, sends result back</span></span></pre></div>
 </div>
-<aside class="notes"><ul><li>Flow (cut from the slide): you say "open Safari" → Gemini → tool_call: open_app → SDK: your code runs it / ADK: runs it for you.</li><li>"Level three. In code, you have two ways in. Same model, same voice."</li><li>"The SDK is a phone line to Gemini Live. You pass everything along yourself, and when it asks for a tool, you run it and send the answer back."</li><li>(→) "ADK, Google's Agent Development Kit, is the phone line plus an assistant. It runs the tools for you and keeps notes on the conversation."</li><li>"In code: with the SDK your receive loop has three extra lines: check for a tool call, run it, send the response. ADK removes those three lines."</li><li>(→) "So: building a new agent from scratch, especially in Python? Pick ADK. Jarvis uses the SDK because it already has its own agent loop, tools, memory and safety checks. It just needs the phone line."</li><li>SDK: you run what it asks for. ADK: it runs the tools for you.</li><li>Analogy: the SDK is a phone line, you run what it asks for. The ADK is a phone line plus an assistant, it runs the tools for you.</li><li>Who sends tool_call? Gemini does. You say "open Safari", Gemini decides to call open_app and sends a tool_call. With the SDK your code runs it and sends the result back. With the ADK, the ADK runs it for you.</li><li>Punchline (cut from slide): "New agent? ADK. Jarvis? SDK."</li></ul></aside>
+<aside class="notes"><ul><li>Flow (cut from the slide): you say "open Safari" → Gemini → tool_call: open_app → SDK: your code runs it / ADK: runs it for you.</li><li>"Level three. In code, you have two ways in. Same model, same voice."</li><li>"The SDK is a phone line to Gemini Live. You pass everything along yourself, and when it asks for a tool, you run it and send the answer back."</li><li>(→) "ADK, Google's Agent Development Kit, is the phone line plus an assistant. It runs the tools for you and keeps notes on the conversation."</li><li>"In code: with the SDK your receive loop has three extra lines: check for a tool call, run it, send the response. ADK removes those three lines."</li><li>(→) "So: building a new agent from scratch, especially in Python? Pick ADK. Alfred uses the SDK because it already has its own agent loop, tools, memory and safety checks. It just needs the phone line."</li><li>SDK: you run what it asks for. ADK: it runs the tools for you.</li><li>Analogy: the SDK is a phone line, you run what it asks for. The ADK is a phone line plus an assistant, it runs the tools for you.</li><li>Who sends tool_call? Gemini does. You say "open Safari", Gemini decides to call open_app and sends a tool_call. With the SDK your code runs it and sends the result back. With the ADK, the ADK runs it for you.</li><li>Punchline (cut from slide): "New agent? ADK. Alfred? SDK."</li></ul></aside>
 </section>
 
-<section class="slide" data-id="jarvis-one-switch" data-ch="06" data-chn="Level 3 · Code" data-title="Jarvis: one config, Classic and Live" data-sec="60">
+<section class="slide" data-id="jarvis-one-switch" data-ch="06" data-chn="Level 3 · Code" data-title="Alfred: one config, Classic and Live" data-sec="60">
 <div class="st">
-<div class="hd" style="right:110px"><span class="kick">Jarvis · settings.json</span><h2 class="h2 sm">One <em>config</em></h2></div>
+<div class="hd" style="right:110px"><span class="kick">Alfred · settings.json</span><h2 class="h2 sm">One <em>config</em></h2></div>
 <div class="ed" data-s="1" style="left:110px;top:235px;width:830px"><div class="bar"><i></i><i></i><i></i><span class="tab">settings.json</span><span class="tg2">Classic</span></div><pre style="font-size:28px;padding:22px 40px 26px">{
 <span class="hx">  <span class="k">"voiceMode"</span>: <span class="v">"classic"</span>,</span><span class="hx">  <span class="k">"provider"</span>: <span class="v">"anthropic"</span>,</span><span class="hx">  <span class="k">"model"</span>: <span class="v">"claude-haiku-5-5"</span>,</span><span class="hx">  <span class="k">"tts"</span>: <span class="v">"fish"</span>,</span><span style="opacity:.4">  <span class="k">"liveModel"</span>: <span class="v">...</span>,</span>
 <span style="opacity:.4">  <span class="k">"liveVoice"</span>: <span class="v">...</span>,</span>
@@ -1287,7 +1287,7 @@ runner.<span class="f">run_live</span>(agent, queue)
 <span style="opacity:.4">  ...</span>
 }</pre></div>
 </div>
-<aside class="notes"><ul><li>Classic uses provider + model (the text brain), tts (fish | gemini | voicestudio) and speechLang. Live uses liveModel and liveVoice (null follows the look; JARVIS = Charon). Both share allowActions (gates file edits, commands, act_in_app and background agents) and secondBrain (its AGENTS.md rides in the system prompt, in Classic and Live).</li><li>"So here's what I did with Jarvis. One switch. It lives in Settings, on the Spoken replies page, under Voice mode: Classic or Live. Classic is the default."</li><li>"Classic = listen, think, speak, one sentence at a time. Live = a hands-free Gemini Live call, talk over it any time."</li><li>"Classic: I listen, think, then speak, one sentence at a time. Any model, about 33 built-in tools."</li><li>"Live is a hands-free Gemini Live call: talk over me any time."</li><li>(→) Flip it on stage. Ask it something long, then talk over it. "See? It stops."</li><li>Exact UI: Settings › Spoken replies › Voice mode. Choices "Classic" (default) and "Live".</li><li>Classic hint: "I listen, think, then speak, one sentence at a time." Live hint: "A hands-free Gemini Live call: talk over me any time."</li><li>Real file: the Jarvis Data folder, settings.json (live-mode branch). Keys from sidecar DEFAULTS: voiceMode (classic|live, default classic), liveModel (gemini-3.8-live), liveVoice (null follows the look; JARVIS look = Charon), allowActions ("Allow File Edits &amp; Commands"), secondBrain (root plus raw, context, research, projects, agents).</li></ul></aside>
+<aside class="notes"><ul><li>Classic uses provider + model (the text brain), tts (fish | gemini | voicestudio) and speechLang. Live uses liveModel and liveVoice (null follows the look; ALFRED = Charon). Both share allowActions (gates file edits, commands, act_in_app and background agents) and secondBrain (its AGENTS.md rides in the system prompt, in Classic and Live).</li><li>"So here's what I did with Alfred. One switch. It lives in Settings, on the Spoken replies page, under Voice mode: Classic or Live. Classic is the default."</li><li>"Classic = listen, think, speak, one sentence at a time. Live = a hands-free Gemini Live call, talk over it any time."</li><li>"Classic: I listen, think, then speak, one sentence at a time. Any model, about 33 built-in tools."</li><li>"Live is a hands-free Gemini Live call: talk over me any time."</li><li>(→) Flip it on stage. Ask it something long, then talk over it. "See? It stops."</li><li>Exact UI: Settings › Spoken replies › Voice mode. Choices "Classic" (default) and "Live".</li><li>Classic hint: "I listen, think, then speak, one sentence at a time." Live hint: "A hands-free Gemini Live call: talk over me any time."</li><li>Real file: the Alfred Data folder, settings.json (live-mode branch). Keys from sidecar DEFAULTS: voiceMode (classic|live, default classic), liveModel (gemini-3.8-live), liveVoice (null follows the look; ALFRED look = Charon), allowActions ("Allow File Edits &amp; Commands"), secondBrain (root plus raw, context, research, projects, agents).</li></ul></aside>
 </section>
 
 <section class="slide" data-id="brain-and-hands" data-ch="07" data-chn="Brain, memory, hands" data-title="Brain, memory, hands" data-sec="90">
@@ -1301,7 +1301,7 @@ runner.<span class="f">run_live</span>(agent, queue)
  <g data-s="3"><path class="dg-edge nw ar" style="stroke-width:6" d="M1130,560 L1230,560"/><text class="dg-plain" x="1180" y="520" text-anchor="middle" style="font-size:34px;font-weight:600">acts</text></g>
 </svg>
 </div>
-<aside class="notes"><ul><li>"OK. The brain is solved: Gemini Live listens, thinks and talks. Now the memory."</li><li>"The thing that makes an assistant actually useful is that it knows you."</li><li>(→) "That means giving the AI the right context about you: who you are, what you do, how you like things done."</li><li>(→) "So it can answer and act on your behalf, not like a stranger."</li><li>(→) "That's context engineering: the right context, at the right time."</li><li>The right context means about you, your work, your way. So it answers and does things your way.</li><li>"So where does that context live? In its memory: a second brain folder. It's just a folder."</li><li>"Here's what one looks like. AGENTS.md at the top: who I am, how I work. Jarvis reads that first."</li><li>"Then context about my business and audience, raw notes and transcripts as evidence, what I've learned, per-project rules, and skills, the how-tos it can follow."</li><li>(→) "Jarvis has a Second brain page in Settings. You point it at that folder. Who you are, what you do, how you work."</li><li>(→) "Your context, in files it can read."</li><li>Where to set it: Settings › Second brain.</li><li>"And now the hands. Tools are the AI's hands. Jarvis has about 33 built in."</li><li>"It can move the cursor and click inside your apps. That's act_in_app."</li><li>(→) "It can open your browser and your apps."</li><li>(→) "It takes screenshots, so it sees what you see."</li><li>(→) "It can draw right on your screen to point at things."</li><li>(→) "And new: press Control, Option, A, drag a box, and Jarvis sees just that area."</li><li>Tool names if asked: act_in_app (move and click), open (browser and apps). Repo: github.com/EricTechPro/jarvis.</li><li>Cut slide text: "AI that knows you", "The right context", "So it acts for you", "Context engineering = the right context, at the right time".</li><li>Cut second-brain tree: AGENTS.md (who I am, how I work, Jarvis reads this), _context/ (business, audience, goals, voice), _raw/ (notes, transcripts, emails), _research/ (what I've learned), projects/ (each project's rules), .agents/skills/ (how-tos). Chips: who you are, what you do, how you work. "A folder → Jarvis reads it." "Your context, in files it can read."</li><li>Cut tools list: move and click in apps, open the browser and apps, take screenshots, draw on the screen, crop what it sees (Ctrl + Option + A). ~33 tools built in.</li></ul></aside>
+<aside class="notes"><ul><li>"OK. The brain is solved: Gemini Live listens, thinks and talks. Now the memory."</li><li>"The thing that makes an assistant actually useful is that it knows you."</li><li>(→) "That means giving the AI the right context about you: who you are, what you do, how you like things done."</li><li>(→) "So it can answer and act on your behalf, not like a stranger."</li><li>(→) "That's context engineering: the right context, at the right time."</li><li>The right context means about you, your work, your way. So it answers and does things your way.</li><li>"So where does that context live? In its memory: a second brain folder. It's just a folder."</li><li>"Here's what one looks like. AGENTS.md at the top: who I am, how I work. Alfred reads that first."</li><li>"Then context about my business and audience, raw notes and transcripts as evidence, what I've learned, per-project rules, and skills, the how-tos it can follow."</li><li>(→) "Alfred has a Second brain page in Settings. You point it at that folder. Who you are, what you do, how you work."</li><li>(→) "Your context, in files it can read."</li><li>Where to set it: Settings › Second brain.</li><li>"And now the hands. Tools are the AI's hands. Alfred has about 33 built in."</li><li>"It can move the cursor and click inside your apps. That's act_in_app."</li><li>(→) "It can open your browser and your apps."</li><li>(→) "It takes screenshots, so it sees what you see."</li><li>(→) "It can draw right on your screen to point at things."</li><li>(→) "And new: press Control, Option, A, drag a box, and Alfred sees just that area."</li><li>Tool names if asked: act_in_app (move and click), open (browser and apps). Repo: github.com/EricTechPro/jarvis.</li><li>Cut slide text: "AI that knows you", "The right context", "So it acts for you", "Context engineering = the right context, at the right time".</li><li>Cut second-brain tree: AGENTS.md (who I am, how I work, Alfred reads this), _context/ (business, audience, goals, voice), _raw/ (notes, transcripts, emails), _research/ (what I've learned), projects/ (each project's rules), .agents/skills/ (how-tos). Chips: who you are, what you do, how you work. "A folder → Alfred reads it." "Your context, in files it can read."</li><li>Cut tools list: move and click in apps, open the browser and apps, take screenshots, draw on the screen, crop what it sees (Ctrl + Option + A). ~33 tools built in.</li></ul></aside>
 </section>
 
 
@@ -1314,14 +1314,14 @@ runner.<span class="f">run_live</span>(agent, queue)
 <aside class="notes"><ul><li>"If you want to build your own second brain, I have a whole playlist on it. AI Knowledge Graph."</li><li>Hold the QR a few seconds for phones. "Scan that, it walks you through it step by step."</li><li>Playlist link: youtube.com/playlist?list=PLm7xfhMOszqxZxUJ-2rbZFVe3xIwOkpUE</li></ul></aside>
 </section>
 
-<section class="slide" data-id="demo-jarvis-acts" data-ch="08" data-chn="Demo" data-title="Demo: Jarvis draws and acts" data-sec="90">
+<section class="slide" data-id="demo-jarvis-acts" data-ch="08" data-chn="Demo" data-title="Demo: Alfred draws and acts" data-sec="90">
 <div class="st s1"><div class="glow" aria-hidden="true"></div>
 <div class="orbglow" aria-hidden="true" style="left:250px;top:150px;width:780px;height:780px"></div>
-<div class="orb" style="left:430px;top:330px;width:420px;height:420px"><img src="assets/jarvis/jarvis-orb.gif" alt="Jarvis, a glowing orb of light that ripples as it speaks"></div>
+<div class="orb" style="left:430px;top:330px;width:420px;height:420px"><img src="assets/jarvis/jarvis-orb.gif" alt="Alfred, a glowing orb of light that ripples as it speaks"></div>
 <div class="kick" style="top:430px;left:1150px;right:auto;text-align:left">Live demo · it acts</div>
 <h1 class="hq" style="top:480px;left:1140px;right:auto;width:640px;text-align:left;font-size:170px"><em>Demo</em></h1>
 </div>
-<aside class="notes"><ul><li>Live demo: draws and acts.</li><li>Back to the Mac.</li><li>Ask Jarvis to point at something on screen: it draws on it.</li><li>Ask it to open the browser and do a small task: it acts.</li><li>Try the crop: Ctrl+Option+A (⌃⌥A), drag a box, ask about it.</li></ul></aside>
+<aside class="notes"><ul><li>Live demo: draws and acts.</li><li>Back to the Mac.</li><li>Ask Alfred to point at something on screen: it draws on it.</li><li>Ask it to open the browser and do a small task: it acts.</li><li>Try the crop: Ctrl+Option+A (⌃⌥A), drag a box, ask about it.</li></ul></aside>
 </section>
 
 
@@ -1334,17 +1334,17 @@ runner.<span class="f">run_live</span>(agent, queue)
  <div class="part box" data-s="3"><i class="pb lg2 acc">3</i><span class="lg" style="width:120px;height:120px;padding:20px;font-size:64px">🖐️</span><span class="pk">Hands</span><b>Tools</b></div>
 </div>
 </div>
-<aside class="notes"><ul><li>"So, three things."</li><li>"The brain: Gemini Live. One open line, and you can cut in anytime."</li><li>(→) "The memory: a second brain folder, so it knows you. That's context engineering."</li><li>(→) "The hands: tools. Click, open, draw on your screen."</li><li>"Put them together and you get your own Jarvis."</li><li>Recap details: Brain = Gemini Live, one open line, cut in anytime. Memory = the second brain folder, context engineering. Hands = tools. The ~33 tools click, open and draw.</li></ul></aside>
+<aside class="notes"><ul><li>"So, three things."</li><li>"The brain: Gemini Live. One open line, and you can cut in anytime."</li><li>(→) "The memory: a second brain folder, so it knows you. That's context engineering."</li><li>(→) "The hands: tools. Click, open, draw on your screen."</li><li>"Put them together and you get your own Alfred."</li><li>Recap details: Brain = Gemini Live, one open line, cut in anytime. Memory = the second brain folder, context engineering. Hands = tools. The ~33 tools click, open and draw.</li></ul></aside>
 </section>
-<section class="slide" data-id="repo-qr-jarvis" data-ch="10" data-chn="Close" data-title="QR: Jarvis repo" data-sec="20">
+<section class="slide" data-id="repo-qr-jarvis" data-ch="10" data-chn="Close" data-title="QR: Alfred repo" data-sec="20">
 <div class="st qx">
-<div class="hd"><span class="kick">The repo · open source</span><h2 class="h2 qxt">Scan to get <em>Jarvis</em></h2></div>
+<div class="hd"><span class="kick">The repo · open source</span><h2 class="h2 qxt">Scan to get <em>Alfred</em></h2></div>
 <div class="qx-row">
- <figure class="qx-orb"><div class="orbglow" aria-hidden="true"></div><div class="orb"><img src="assets/jarvis/jarvis-orb.gif" alt="Jarvis, a glowing orb of light that ripples as it speaks"></div><figcaption>Your own voice desktop agent</figcaption></figure>
+ <figure class="qx-orb"><div class="orbglow" aria-hidden="true"></div><div class="orb"><img src="assets/jarvis/jarvis-orb.gif" alt="Alfred, a glowing orb of light that ripples as it speaks"></div><figcaption>Your own voice desktop agent</figcaption></figure>
  <div class="qr"><div class="qi" style="width:500px;height:500px"><img src="assets/qr-jarvis.png" alt="QR code to github.com/EricTechPro/jarvis"></div><span class="ql"><span class="lgc"><img src="assets/logos/github.svg" alt=""></span><span>github.com/EricTechPro/jarvis</span></span></div>
 </div>
 </div>
-<aside class="notes"><ul><li>"Everything you saw today is open source. Scan that and you get Jarvis."</li><li>Hold the QR a few seconds for phones.</li><li>Link: https://github.com/EricTechPro/jarvis</li></ul></aside>
+<aside class="notes"><ul><li>"Everything you saw today is open source. Scan that and you get Alfred."</li><li>Hold the QR a few seconds for phones.</li><li>Link: https://github.com/EricTechPro/jarvis</li></ul></aside>
 </section>
 <section class="slide" data-id="free-cloud-credits" data-ch="10" data-chn="Close" data-title="Free Google Cloud credits (DevFest)" data-sec="30">
 <div class="st qx">

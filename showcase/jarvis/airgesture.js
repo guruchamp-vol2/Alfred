@@ -3,7 +3,7 @@
 // line, circle, rectangle or triangle), moving and resizing shapes, and the wireframe solids of the 3D mode.
 // No DOM and no camera here, so test/air.test.mjs checks it all.
 (() => {
-  const R = window.Jarvis || (window.Jarvis = {});
+  const R = window.Alfred || (window.Alfred = {});
 
   // ---------------------------------------------------------------- one hand
   // Landmarks: 0 wrist, 4 thumb tip, 5/9/13/17 knuckles, 6/10/14/18 middle joints, 8/12/16/20 fingertips.

@@ -23,7 +23,7 @@ export function presenceSettings(config = {}) {
 }
 
 /**
- * ui: to the overlay. say(text, mood): Jarvis speaks. press(key): a key from the shell's list ('lock').
+ * ui: to the overlay. say(text, mood): Alfred speaks. press(key): a key from the shell's list ('lock').
  * media(verb): media.mjs. settings(): presenceSettings(config). device(): the chosen camera.
  */
 export function createPresence({ ui, say, press, media, settings, hide = async () => ({ ok: false }), notify = () => {}, device = () => null, log = () => {} }) {

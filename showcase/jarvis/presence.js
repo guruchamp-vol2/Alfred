@@ -5,7 +5,7 @@
 //   ui({kind:'presence', on, posture?, breakMin?, awayMin?, guard?, device?})   → page (guard: say when someone else looks too)
 //   {type:'presence', event, awayFor?, minutes?, error?}                ← page
 (() => {
-  const R = window.Jarvis;
+  const R = window.Alfred;
   if (!R || typeof document === 'undefined' || !R.airGesture) return;
   const G = R.airGesture;
   const invoke = window.__TAURI__?.core?.invoke;
@@ -44,7 +44,7 @@
       W.timer = setInterval(() => {
         if (!W || v.readyState < 2) return;
         // Battery saver: a look every 1.5 s instead of every half second.
-        if (window.Jarvis?.saver && (W.n = (W.n ?? 0) + 1) % 3) return;
+        if (window.Alfred?.saver && (W.n = (W.n ?? 0) + 1) % 3) return;
         let res = null;
         try { res = det.detectForVideo(v, performance.now()); } catch (e) { console.error('presence', e); return; }
         const face = G.mainFace(res?.detections, v.videoWidth, v.videoHeight);

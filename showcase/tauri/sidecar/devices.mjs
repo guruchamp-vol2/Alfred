@@ -46,8 +46,8 @@ export const POWER_DELAY = 60; // seconds before a restart or shutdown, so whoev
 export function powerCommand(verb, platform = process.platform) {
   if (platform === 'win32') return {
     sleep: ['powershell.exe', [...PS, 'Add-Type -AssemblyName System.Windows.Forms; [void][System.Windows.Forms.Application]::SetSuspendState([System.Windows.Forms.PowerState]::Suspend, $false, $false)']],
-    restart: ['shutdown.exe', ['/r', '/t', String(POWER_DELAY), '/c', 'Jarvis: restarting, as asked from your phone. Run "shutdown /a" to cancel.']],
-    shutdown: ['shutdown.exe', ['/s', '/t', String(POWER_DELAY), '/c', 'Jarvis: shutting down, as asked from your phone. Run "shutdown /a" to cancel.']],
+    restart: ['shutdown.exe', ['/r', '/t', String(POWER_DELAY), '/c', 'Alfred: restarting, as asked from your phone. Run "shutdown /a" to cancel.']],
+    shutdown: ['shutdown.exe', ['/s', '/t', String(POWER_DELAY), '/c', 'Alfred: shutting down, as asked from your phone. Run "shutdown /a" to cancel.']],
     cancel: ['shutdown.exe', ['/a']],
   }[verb] ?? null;
   if (platform === 'darwin') return {
@@ -77,7 +77,7 @@ export function createKeepAwake({ platform = process.platform, spawnImpl = spawn
   const script = 'Add-Type -Name P -Namespace W -MemberDefinition \'[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);\'; while ($true) { [void][W.P]::SetThreadExecutionState(0x80000041); Start-Sleep -Seconds 50 }';
   const cmd = platform === 'win32' ? ['powershell.exe', [...PS, script]]
     : platform === 'darwin' ? ['caffeinate', ['-dims']]
-    : ['systemd-inhibit', ['--what=sleep:idle', '--who=Jarvis', '--why=Asked from the phone', 'sleep', 'infinity']];
+    : ['systemd-inhibit', ['--what=sleep:idle', '--who=Alfred', '--why=Asked from the phone', 'sleep', 'infinity']];
   return {
     on: () => !!child,
     set(want) {
@@ -280,7 +280,7 @@ export function createClipHistory({ read = () => clipGet(), every = 2000, now = 
       return items.filter((x) => !q || x.text.toLowerCase().includes(q)).slice(0, Math.max(1, Math.min(CLIP_KEEP, n)));
     },
     clear() { items = []; },
-    /** Text that must never be kept (a password Jarvis just made): dropped, and skipped when it comes round. */
+    /** Text that must never be kept (a password Alfred just made): dropped, and skipped when it comes round. */
     ignore(t) { last = t; items = items.filter((x) => x.text !== t); },
   };
 }

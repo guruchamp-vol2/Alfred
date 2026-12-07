@@ -64,7 +64,7 @@ assert.deepEqual(log.filter((l) => l.isError), [], 'every tool call worked');
 // After real work, the first finish asks it to check its result against the brief once; the second is taken.
 assert.ok(log.some((l) => l.name === 'finish' && /^Before you finish, check your work/.test(String(l.result))), 'the self-check was asked for');
 assert.ok(log.some((l) => l.checked && /^Saved/.test(String(l.result))), 'then the finish was taken');
-assert.equal(a.dir, path.join(tmp, 'data', 'Jarvis', 'Agents', a.folder), 'its folder is under JARVIS_DATA_DIR');
+assert.equal(a.dir, path.join(tmp, 'data', 'Alfred', 'Agents', a.folder), 'its folder is under JARVIS_DATA_DIR');
 // What the model was given: its brief, only its tools, a prompt about its folder.
 assert.match(log[0].prompt, /Brief from Ken:\nMake a landing page for Woof Co\./);
 assert.deepEqual([...log[0].tools].sort(), ['finish', 'list_files', 'plan', 'read_file', 'run_command', 'search_files', 'web_fetch', 'web_search', 'write_file']);

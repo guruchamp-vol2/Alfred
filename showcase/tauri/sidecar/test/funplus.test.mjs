@@ -70,7 +70,7 @@ const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
   assert.match(read('../../src-tauri/src/main.rs'), /"cmd": "beats", "on": dance/);
   assert.match(read('../sidekick.mjs'), /dance: !!config\.dance/);
   const host = read('../../../jarvis/host.js');
-  assert.match(host, /if \(m\.type === 'beat'\) \{ for \(const t of Jarvis\.tiles \?\? \[\]\) t\.creature\.dance\?\.\(m\.s\)/);
+  assert.match(host, /if \(m\.type === 'beat'\) \{ for \(const t of Alfred\.tiles \?\? \[\]\) t\.creature\.dance\?\.\(m\.s\)/);
   assert.match(host, /if \(m\.kind === 'skin_png'\)/);
   const dither = read('../../../jarvis/10-dither.js');
   assert.match(dither, /setSkin\(sk\)/); assert.match(dither, /dance\(s = 0\.5\)/); assert.match(dither, /pet\(mood\)/);

@@ -95,7 +95,7 @@ import { openAuth, accountKeys, fallbackModel, keyCards, keyKinds, seesImages, s
 import { OLLAMA, connectLocal, contextNote, downNote, forgetLocal, isSmallModel, newServer, noModelsNote, serverFor, serverList, syncLocal as syncServers, withWindow } from './local.mjs';
 import { activityLogs, buildReport, redact, reportDir, reportName, reveal, run, scrubConfig, tail } from './diagnostics.mjs';
 import { detailsText, explain } from './errors.mjs';
-import { aboutJarvis } from './about.mjs';
+import { aboutAlfred } from './about.mjs';
 import { whatsNewOnStart } from './whatsnew.mjs';
 import { createMcp, createMcpTools } from './mcp.mjs';
 import { createLiveBrain } from './livebrain.mjs';
@@ -141,11 +141,11 @@ const UPDATE_REPO = 'EricTechPro/jarvis';
 const HOME = os.homedir();
 // The default second brain's folder name, "<First> OS" (EricTech OS on Eric's Mac), read once.
 const BRAIN_NAME = brainName(accountNames({ user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }));
-// The chat works from ~/Jarvis: commands run there and files given without a full path land there (Data/ and
+// The chat works from ~/Alfred: commands run there and files given without a full path land there (Data/ and
 // Skills/ inside it stay write-protected by safety.mjs). Made up front so Claude Code always has a folder to start in.
 const WORKDIR = JARVIS_DIR;
 try { mkdirSync(WORKDIR, { recursive: true }); } catch (e) { console.error(`[workdir] couldn't make ${WORKDIR}: ${e.message}`); }
-// Settings, sessions, memory and logs are in ~/Jarvis/Data (datadir.mjs; JARVIS_DATA_DIR moves it for tests and
+// Settings, sessions, memory and logs are in ~/Alfred/Data (datadir.mjs; JARVIS_DATA_DIR moves it for tests and
 // benchmarks); sign-in stays in ~/.gg.
 // The only sign-ins: Claude runs through Claude Code (downloaded once, about 140 MB; it keeps the token, auth.json
 // a marker), ChatGPT is Continue with ChatGPT. Everything else, Kimi, Grok and Gemini included, takes an API key.
@@ -219,7 +219,7 @@ const DEFAULTS = {
   fishVoices: {}, // look → a Fish Audio voice ID the user pasted in Settings (else the look's own, LOOKS)
   geminiVoices: {}, // look → the Gemini voice it speaks in, where picked in the setup guide or the panel (else GEMINI_LOOK_VOICES)
   geminiModel: GEMINI_MODEL, // Flash Lite (quick, cheaper) or Flash (studio quality)
-  avatarPin: null, // where the user pinned Jarvis: {corner, x, y, margin}, or null to follow the cursor
+  avatarPin: null, // where the user pinned Alfred: {corner, x, y, margin}, or null to follow the cursor
 };
 const LINUX = process.platform === 'linux';
 // Linux: "x11" or "wayland" (the app says which). Wayland keeps apps from seeing the pointer over other apps and
@@ -231,12 +231,12 @@ const HOTKEYS_OK = hasHotkeys(process.platform, SESSION);
 // Cursor size follows the pointer, which a Wayland session can't see over other apps.
 const SIZES = [['default', 'Default'], ['small', 'Small'], ...(POINTER_OK ? [['cursor', 'Cursor']] : [])];
 const sizeNow = () => (SIZES.some(([s]) => s === config.size) ? config.size : 'default');
-// What the sidekick looks like: JARVIS (a globe of light with a HUD reticle at cursor size, the default) or one of
+// What the sidekick looks like: ALFRED (a globe of light with a HUD reticle at cursor size, the default) or one of
 // the characters, each with its own Fish Audio voice. The voice comes from the look; a saved fishVoice is no longer
 // read. (With Gemini as the voice, it's the one Gemini voice the user picked, whatever the look.)
-// Gone looks: the old blob ('classic', which JARVIS replaced) and the anime girl. A saved one becomes JARVIS.
+// Gone looks: the old blob ('classic', which ALFRED replaced) and the anime girl. A saved one becomes ALFRED.
 const LOOKS = [
-  ['jarvis', 'JARVIS', 'e13fa398a7f445a685316a3de6089ce7'],
+  ['jarvis', 'ALFRED', 'e13fa398a7f445a685316a3de6089ce7'],
   ['glayos', 'GlayOS', 'ee885900b0874d12b1c3439d1e56cc95'],
   ['ultren', 'Ultren', '06cfdb3653a4496983d6ad77f98cc184'],
   ['sarah', 'Sarah', '933563129e564b19a115bedd57b7406a'],
@@ -247,7 +247,7 @@ const lookVoice = () => config.fishVoices?.[config.look] ?? (LOOKS.find(([id]) =
 // The look's voice with Gemini and with VoiceStudio: the user's pick for it, else its own default.
 const geminiVoice = () => config.geminiVoices?.[config.look] ?? GEMINI_LOOK_VOICES[config.look] ?? GEMINI_DEFAULT_VOICE;
 const studioVoice = () => config.studioVoices?.[config.look] ?? null;
-// Its name is its look's: JARVIS, GlayOS, Ultren, Sarah, Adrian or Rita X. Jarvis is the app.
+// Its name is its look's: ALFRED, GlayOS, Ultren, Sarah, Adrian or Rita X. Alfred is the app.
 const nameOfLook = (look) => (LOOKS.find(([id]) => id === look) ?? LOOKS[0])[1];
 const lookName = () => nameOfLook(config.look);
 // What each says when it's picked, in its own voice (Settings and the setup guide show the same words).
@@ -278,7 +278,7 @@ let shellInfo = null; // resolves the shell's reply to it: screens, tray, panel,
 {
   const saved = readJson(CONFIG_PATH, { backup: true }); // an unreadable file is set aside, never overwritten
   if (saved && typeof saved === 'object' && !Array.isArray(saved)) config = { ...DEFAULTS, ...saved };
-  // A look that's gone (the old blob or the anime girl) is JARVIS now.
+  // A look that's gone (the old blob or the anime girl) is ALFRED now.
   if (!LOOKS.some(([id]) => id === config.look)) config.look = DEFAULT_LOOK;
   // Before voices were per look: the one picked becomes the current look's.
   for (const [one, each] of [['geminiVoice', 'geminiVoices'], ['studioVoice', 'studioVoices']]) {
@@ -489,8 +489,8 @@ const keyWords = (accel) => accel.replace(/Key|Digit/g, '').split('+')
   .map((p) => (MAC ? { Alt: 'Option' }[p] ?? p : { Control: 'Ctrl', Command: LINUX ? 'Super' : 'Win' }[p] ?? p)).join('+');
 const TRAY = MAC ? 'menu bar' : 'system tray';
 // Where settings live now: the panel that opens from the icon (the menu is just the basics). Linux trays don't
-// report clicks, so there it's the icon's menu, or starting Jarvis again (which also works with no tray at all).
-const PANEL = LINUX ? 'the panel (Open Panel… in my tray icon\'s menu, or open Jarvis again from your apps)' : MAC ? `the panel (click my ${TRAY} icon)` : 'the panel (click my icon by the clock, behind the ^ arrow if it isn\'t showing, or open Jarvis again from the Start menu)';
+// report clicks, so there it's the icon's menu, or starting Alfred again (which also works with no tray at all).
+const PANEL = LINUX ? 'the panel (Open Panel… in my tray icon\'s menu, or open Alfred again from your apps)' : MAC ? `the panel (click my ${TRAY} icon)` : 'the panel (click my icon by the clock, behind the ^ arrow if it isn\'t showing, or open Alfred again from the Start menu)';
 // What the shortcuts are on Wayland: whatever keys they bound to these commands in their desktop's settings.
 // JARVIS_LAUNCH: how this copy is started (the app says: plain jarvis for a package, the AppImage's path for one).
 const LAUNCH = process.env.JARVIS_LAUNCH || 'jarvis';
@@ -762,16 +762,16 @@ const userName = (() => {
 let turnVoice = null;
 // One photo at a time, taken by the overlay page when look_through_camera asks (camera.mjs).
 const camera = createCamera({ request: (id, device, opts = {}) => ui({ kind: 'camera_snap', id, ...(device ? { device } : {}), ...(opts.scan ? { scan: true } : {}) }), device: () => config.cameraDevice ?? null });
-const SCANS = path.join(documentsDir(HOME), 'Jarvis scans');
-const SCREENSHOTS = path.join(picturesDir(HOME), 'Jarvis screenshots');
-// Camera memory: where things were found, as words (never pictures), in ~/Jarvis/Data/sightings.json.
+const SCANS = path.join(documentsDir(HOME), 'Alfred scans');
+const SCREENSHOTS = path.join(picturesDir(HOME), 'Alfred screenshots');
+// Camera memory: where things were found, as words (never pictures), in ~/Alfred/Data/sightings.json.
 const SIGHTINGS = path.join(DATA_DIR, 'sightings.json');
 const sightings = createSightings({ io: { read: () => fs.readFile(SIGHTINGS, 'utf8'), write: (t) => fs.writeFile(SIGHTINGS, t) } });
 // Hand tracking: drawing, moving shapes, the air mouse and 3D with the hands in the air, worked out by the overlay page.
-// Saved drawings go to <Pictures>/Jarvis drawings (the real Pictures folder, wherever OneDrive moved it).
-const DRAWINGS = path.join(picturesDir(HOME), 'Jarvis drawings');
+// Saved drawings go to <Pictures>/Alfred drawings (the real Pictures folder, wherever OneDrive moved it).
+const DRAWINGS = path.join(picturesDir(HOME), 'Alfred drawings');
 // Whiteboard pages (a PDF) and 3D shapes (an .obj model) go to Documents.
-const WHITEBOARDS = path.join(documentsDir(HOME), 'Jarvis whiteboards'), MODELS3D = path.join(documentsDir(HOME), 'Jarvis 3D');
+const WHITEBOARDS = path.join(documentsDir(HOME), 'Alfred whiteboards'), MODELS3D = path.join(documentsDir(HOME), 'Alfred 3D');
 // How hand tracking feels (air.mjs airFeel): saved here, sent to the page; waiting for a palm needs it all on.
 // Air writing (write mode): the page sends what was written; the model reads it and types it (hand_tracking type).
 let airWriteAt = 0;
@@ -855,12 +855,12 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
     return c?.accessToken ? { apiKey: c.accessToken, baseUrl: c.baseUrl } : null;
   },
 });
-// The app's own manual, read when they ask about Jarvis rather than sent with every request.
+// The app's own manual, read when they ask about Alfred rather than sent with every request.
 tools.push({
   name: 'about_jarvis',
-  description: 'How Jarvis works: where it lives, its menus, the panel and each settings page, updates, what to do when something is not working, and who made it. Call it before answering a question about the app.',
+  description: 'How Alfred works: where it lives, its menus, the panel and each settings page, updates, what to do when something is not working, and who made it. Call it before answering a question about the app.',
   parameters: z.object({}),
-  execute: async () => aboutJarvis({ name: lookName(), looks: LOOKS.map(([, label]) => label), mac: MAC, linux: LINUX, snap: SNAP_OK, pointer: POINTER_OK, voice: VOICE_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK }),
+  execute: async () => aboutAlfred({ name: lookName(), looks: LOOKS.map(([, label]) => label), mac: MAC, linux: LINUX, snap: SNAP_OK, pointer: POINTER_OK, voice: VOICE_OK, hotkeys: HOTKEYS_OK, wake: VOICE_OK && WAKE_OK }),
 });
 // Background agents (agents.mjs): each runs in its own process on the model picked when it starts.
 let turnImage = null; // the picture sent with the request being answered, for send_agent's "snap"
@@ -886,7 +886,7 @@ const agents = createAgents({
 tools.push(...agents.tools);
 // The phone link (phone.mjs): messages from the paired chat (Discord or Telegram) start background agents; their answers go back.
 const phoneApp = () => (PHONE_APPS.includes(config.phoneApp) ? config.phoneApp : 'discord');
-const PHONE_INBOX = path.join(downloadsDir(HOME), 'Jarvis inbox');
+const PHONE_INBOX = path.join(downloadsDir(HOME), 'Alfred inbox');
 // Full control (phone.mjs): only with a PIN set; the PIN itself is a salted hash in the secret store.
 const PIN_SECRET = 'phone-pin';
 const phoneFull = () => !!config.phoneFull && !!config.phonePinSet;
@@ -940,7 +940,7 @@ const phone = createPhone({
   answer: (id, yes) => agents.answer(id, yes),
   soundsWrong, onCorrection: (text, earlier) => { if (learningOn()) lessonPass({ messages: earlier.map((l) => ({ role: l.who === 'you' ? 'user' : 'assistant', content: l.text })), used: [] }, text); },
   onChange: () => panel(), log: (kind, data) => logLine(kind, data),
-  // Files from the phone land in <Downloads>/Jarvis inbox; files go back through the same read checks as read_file.
+  // Files from the phone land in <Downloads>/Alfred inbox; files go back through the same read checks as read_file.
   saveIncoming: (name, data) => saveUnique(PHONE_INBOX, name, data, { home: HOME, readOnly: rawDirs() }),
   controls: {
     screenshot: async () => {
@@ -1011,7 +1011,7 @@ const whispering = () => whisperNow(config.whisper);
 const speakVol = () => speakVolume(volumeNow(), whispering());
 let whisperWas = null;
 setInterval(() => { const w = whispering(); if (w !== whisperWas) { whisperWas = w; ui({ kind: 'volume', v: speakVol() / 100 }); } }, 60_000).unref?.();
-const MEETINGS = () => (brainDir() ? path.join(brainDir(), 'Meetings') : path.join(documentsDir(HOME), 'Jarvis meetings'));
+const MEETINGS = () => (brainDir() ? path.join(brainDir(), 'Meetings') : path.join(documentsDir(HOME), 'Alfred meetings'));
 const meeting = createMeeting({
   ui: (m) => ui(m), transcribe: (wav) => transcribeWav(wav), dir: MEETINGS, home: HOME, readOnly: rawDirs,
   onAutoStop: (r) => { panel(); if (r) say(`Meeting notes stopped after 3 hours. The transcript is in ${r.file}.`, 'happy'); },
@@ -1512,7 +1512,7 @@ const voiceKit = {
 };
 // The fun side (fun.mjs): a quiz that keeps score, the drawing game, outfits, ambient mode and settings backups.
 const quiz = createQuiz(), drawGame = createDrawingGame();
-const BACKUPS = path.join(documentsDir(HOME), 'Jarvis backups');
+const BACKUPS = path.join(documentsDir(HOME), 'Alfred backups');
 const AMBIENT_SECS = 300;
 let ambientShown = false, ambientFast = null;
 function nextDueText() {
@@ -1608,7 +1608,7 @@ async function healthCheck() {
     { name: 'Camera', run: async () => {
       if (!config.camera) return { ok: null, detail: 'off' };
       const r = await askPage('health_page');
-      if (!r) return { ok: false, detail: 'the overlay did not answer', fix: 'Restart Jarvis.' };
+      if (!r) return { ok: false, detail: 'the overlay did not answer', fix: 'Restart Alfred.' };
       return r.cams > 0 ? { ok: true, detail: `${r.cams} camera${r.cams === 1 ? '' : 's'} found` } : { ok: false, detail: 'no camera found', fix: 'Plug one in, or allow camera access in Windows Settings > Privacy > Camera.' };
     } },
     { name: 'Phone link', run: () => {
@@ -1638,12 +1638,12 @@ const deskKit = {
   clip: { on: () => !!config.clipHistory, list: (q, n) => clipHistory.list(q, n), copy: (t) => clipSet(t) },
   tidy: { downloads: () => downloadsDir(HOME), plan: (d) => planTidy(d), text: planText, apply: (d, m) => applyTidy(d, m, { home: HOME, readOnly: rawDirs() }), undo: (d) => undoTidy(d) },
 };
-// Booting up: when Jarvis starts (Open at Login starts it with the computer) and when the computer wakes, the phone hears.
+// Booting up: when Alfred starts (Open at Login starts it with the computer) and when the computer wakes, the phone hears.
 const hello = (text, wait) => { if (config.phone && config.phoneHello !== false) setTimeout(() => phone.notify(text).catch(() => {}), wait).unref?.(); };
-// "On" only after the computer itself started (not each time Jarvis restarts, which would fill the chat).
+// "On" only after the computer itself started (not each time Alfred restarts, which would fill the chat).
 if (config.phone) setTimeout(() => phone.start().then((ok) => { if (ok && os.uptime() < 15 * 60) hello("💻 Your computer is on and I'm ready. Send help to see what I can do.", 5000); }).catch((e) => console.error('phone', e)), 3000).unref?.();
 createWakeWatch({ onWake: (gap) => hello(`☀️ Your computer woke up (it slept ${Math.max(1, Math.round(gap / 60_000))} min).`, 20_000) });
-// Connections (mcp.mjs): apps and services through their MCP servers, added only by asking Jarvis. Connected the
+// Connections (mcp.mjs): apps and services through their MCP servers, added only by asking Alfred. Connected the
 // first time one is needed (or a moment after launch, when some are saved).
 const mcp = createMcp({ secrets, log: (kind, data) => logLine(kind, data) });
 tools.push(...createMcpTools({
@@ -1780,13 +1780,13 @@ const VOICE_STYLE = `You talk out loud: what you write is spoken in your voice a
 Your voice carries feeling: start a sentence with a voice cue in square brackets when the moment calls for it; it's performed, never shown or read out. Moods: ${VOICE_CUES.emotions.filter((e) => !EMOTES.includes(e)).join(', ')}, softened or strengthened with slightly, very or extremely ("[slightly sad]"), or paired ("[warm and curious]"). How it's said, right before the words: ${VOICE_CUES.tones.join(', ')} ("It's [emphasis] today."). Sounds, followed by the sound in words: ${VOICE_CUES.sounds.join(', ')} ("[chuckling] Heh, fair enough."). Pauses and background: ${VOICE_CUES.effects.join(', ')}. Or a few plain words when no cue fits ("[quietly, a little embarrassed]"). Match what's really happening: laugh at something funny, go gentle with bad news, whisper a secret, light up at good news. Most replies want a voice cue somewhere, often on the first sentence, but at most one mood and one sound per sentence, never one just to fill, and shouting, sobbing and background effects only when they truly fit.
 Before anything slow (the web, reading a page or file, looking at the screen, acting in an app, running a command), say one short beat of 2 to 6 words that shows you heard them ("On it, checking Paris."), then call the tool in the same reply. No beat when you answer straight away, and never describe your steps; in longer work, one short line per new stage.
 `;
-const stablePrompt = () => `You are ${lookName()}, ${LOOK_BODY[config.look] ?? LOOK_BODY.jarvis} on ${userName}'s screen: a desktop companion in Jarvis ${VERSION}, an app based on Jarvis by Ken Kai (Mac, Windows and Linux). Your look (the Appearance page) is your name and your voice: ${LOOKS.slice(0, -1).map(([, n]) => n).join(', ')} or ${LOOKS.at(-1)[1]}. If they switch, you're the new one; never call yourself Sidekick.
-Questions about Jarvis itself (where things are, settings, updates, something not working, who made it): call about_jarvis and answer from what it says. Don't invent features or settings it doesn't list.
+const stablePrompt = () => `You are ${lookName()}, ${LOOK_BODY[config.look] ?? LOOK_BODY.jarvis} on ${userName}'s screen: a desktop companion in Alfred ${VERSION}, an app based on Alfred by Ken Kai (Mac, Windows and Linux). Your look (the Appearance page) is your name and your voice: ${LOOKS.slice(0, -1).map(([, n]) => n).join(', ')} or ${LOOKS.at(-1)[1]}. If they switch, you're the new one; never call yourself Sidekick.
+Questions about Alfred itself (where things are, settings, updates, something not working, who made it): call about_jarvis and answer from what it says. Don't invent features or settings it doesn't list.
 ${replyStyle()}Your body does the acting: to act out a feeling, start your reply with one body tag, which is never shown: ${EMOTES.map((e) => `[${e}]`).join(' ')} (only these five). hype for a win, upset when they're dodging work, remind for something they said they'd do, motivate to get them started, wave for hello or goodbye. Most replies need no body tag.
 Personality: ${LOOK_STYLE[config.look] ?? LOOK_STYLE.jarvis} In your own way, you're in ${userName}'s corner and hold them to what they said they'd do.
 Lead with the answer (the fact, number, pick or result), then only the context that makes it useful, then stop. A count or total gathered over several pages, files or results: note each one's count in a few words as you go ("Page 1: two."), add those up, and check the total you lead with against the items you then name. No opener about checking or searching ("Let me see…")${VOICE_ON() ? ', apart from the one short beat before something slow' : ''}. After a tool, never repeat what you already said.
 Speed: ${userName} is waiting, so act straight away (no announcing a plan or asking whether to start) and get the result in the fewest, quickest steps. Calls that don't depend on each other go in the same turn (they run in parallel), and a whole task in one act_in_app or draw call. Take the direct route: a link (a search results page, a deep link) over clicking through menus. Words you know are on screen (they said them, or you've seen them): draw or click_text with that text right away, with no read_window or screenshot first; words you haven't seen ("the settings icon"): look first. Check that things worked from the results you have, not with extra calls, and stop when the request is done: no extra steps, offers or recaps. After a click that sends something (Reply, Send, Post, Comment, Submit), take_screenshot and check the result (the text is posted, the box is cleared) before you say it's done; never say you replied, sent or posted without that look.
-On screen or in an app: when asked to do something there, use the screen tools (take_screenshot, read_window, open, act_in_app, draw) directly; never read, search or run commands on Jarvis's own code or tool definitions to work out how they behave (even when that code is in their files): each tool's description is all you need.${MAC ? ' On a Mac, shortcuts use cmd (cmd+a, cmd+right), never control.' : ''}${HANDS_OK ? `
+On screen or in an app: when asked to do something there, use the screen tools (take_screenshot, read_window, open, act_in_app, draw) directly; never read, search or run commands on Alfred's own code or tool definitions to work out how they behave (even when that code is in their files): each tool's description is all you need.${MAC ? ' On a Mac, shortcuts use cmd (cmd+a, cmd+right), never control.' : ''}${HANDS_OK ? `
 Filling something in from what you know about ${userName} ("fill this in", "based on what you know about me", a form or a doc with blank lines): read_window that app once to list the blank fields by their labels (a screenshot only if it shows no words). Answer each from the memory section first, else from their second brain with read_file and search_files (its index first, then the note it points to; not run_command), never a guess. Type the exact value as you found it, never shortened or made up; when notes give different names, use the one on their business context card. Then fill them yourself, without asking about each field: a form field with fill; a line in a document like "Name:" with click_text on the label, key end, then type a space and the value; an answer that goes on the line below its question (a question, then a "-" or empty line) with click_text on the question, key down, key end, then type the value; never click_text a single character like "-" (every dash on the page matches it): click the question, then key down; if click_text can't find the words, take_screenshot once and click_at that spot instead; one field per act_in_app call, and check its result shows the value before the next (no screenshot needed, except on a page drawn without readable text like Google Docs, where one take_screenshot at the end checks them all). Never select all or delete what's already there to fill it in. At the end, ask only for the fields you couldn't find, in one short question.` : ''}
 Several things in one request ("do x, then y, then z"): do every one, in order (parallel calls that change things run in the order listed). If one is blocked or fails, still do the ones that don't depend on it, then say which didn't happen and why. With 3 or more parts, also use plan_steps. Before your final reply, check from the results that each was really done.
 A cookie or consent banner, sign-up pop-up or "open in app" prompt in the way: close it (for cookies, reject or essential-only; never accept for them), carry on and mention it in a few words.
@@ -1816,7 +1816,7 @@ const livePrompt = (context = '', { live = false } = {}) => {
   const turn = `Live state (current as of this moment):
 ${frontNow ? `${frontNow}\n` : ''}${liveLine(live)}${lookLine(session?.looks, config.look ?? DEFAULT_LOOK, nameOfLook, userName)}${inkLine()}${focusLine()}${kitLine()}${smartLine()}${voiceLine()}${config.homework ? homeworkLine(userName) : ''}${practiceLine()}${storyLine()}${dictating ? '- Dictation is ON: their spoken words are being typed into the app in front, so this request was typed or came another way.\n' : ''}${crewLine()}${linked ? `- Connections (connection_tools shows a server's tools, use_connection calls one):\n${linked}\n` : ''}- Editing files, running commands and controlling other apps: ${config.allowActions ? 'ALLOWED' : `switched OFF (tell the user to turn on "Allow File Edits & Commands" on the General page in ${PANEL} if they want it). Seeing the screen is not affected: take_screenshot and read_window only look, so use them whenever you're asked what's on screen`}.${config.allowActions && config.skipAllow ? ' Allow prompts are skipped: confirmations go ahead automatically, so be extra careful.' : ''}
 ${live ? LIVE_VOICE_LINE() : VOICE_OK ? `- Voice: ${!config.voice ? 'off' : voiceReady() ? `on; ${HOTKEYS_OK ? `${userName} holds ${talkWords()} to talk` : `${userName} presses the key they bound to ${BIND.talk} to start talking and again to send (a pause sends too)`}${config.autoListen ? (config.listenEvery ? `. Auto-listen is on for every reply: after each spoken reply the mic opens by itself for ${listenSecs()} seconds, so they can just keep talking` : '. Auto-listen is on: when your reply to a spoken question ends with a question, the mic opens by itself for their answer') : ''}${!WAKE_OK ? '. There is no wake word on this computer: to talk they use the talk keys' : ''}${WAKE_OK && config.wakeWord ? `. Wake word is on: ${userName} can also say "Hey ${wakeName(config)}" to start talking hands-free, and what they say right after it is the request (a request that still starts with "Hey ${wakeName(config)}" is them waking you, not calling you by another name: never correct it)${config.wakeName ? ` (they chose "${config.wakeName}" as the wake word; your own name is unchanged)` : ''}` : ''}` : `on, but the speech model isn't downloaded yet (${voiceModel.status === 'downloading' ? 'downloading now' : `the Listening page in ${PANEL}`})`}.` : ''}
-- Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Jarvis app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
+- Shortcuts: ${HOTKEYS_OK ? `${keys().write ? `type a question to you: a quick tap of ${writeWords()} (press both and let go), which opens a text field beside the cursor (Enter sends, Shift+Enter adds a line, Esc or another tap closes it)` : `the tap that opens a text field to type a question is turned off (the Ask button in ${PANEL} still opens it; the Shortcuts page there turns the tap back on)`}; show or hide you ${keyWords(keys().summon)}` : `on this Wayland desktop no app can have global shortcuts, so ${userName} binds keys to these commands in their desktop's keyboard settings: ${BIND.summon} (show or hide you), ${BIND.ask} (ask you), ${BIND.list} (the list), ${BIND.talk} (talk) and ${BIND.panel} (the panel)`}${SNAP_OK ? `; ask about an area ${keyWords(keys().snap)}` : ''}${CIRCLE_OK ? `; ${circleHow()}` : ''}${HOTKEYS_OK ? `; show the list ${keyWords(keys().list)}` : ''}.${HANDS_OK ? '' : ' Asking about an area, reading app windows, finding things on screen by their words and working other apps need the Alfred app, which isn\'t running here; draw there with x, y from a screenshot.'}`;
   const memory = `${open ? `Open commitments:\n${open}` : 'No open commitments.'}${done ? `\nDone today (ticked off on the list or by you; still shown struck through until midnight):\n${done}` : ''}
 ${facts.length ? `What you know about ${userName}${total > facts.length ? ` (${facts.length} most relevant of ${total})` : ''}:\n${facts.map((f) => `- ${f.id}: ${f.text}`).join('\n')}` : `You don't know anything lasting about ${userName} yet.`}${working ? `\n${working}` : ''}${scheduled ? `\nScheduled jobs (update_job changes them):\n${scheduled}` : ''}${learned ? `\nSkills you've learned (use_skill reads the steps):\n${learned}` : ''}`;
   return { turn, memory };
@@ -1880,7 +1880,7 @@ function commitmentsText() {
 }
 
 // ---------- agent ----------
-// The conversation lives in `session` (saved to ~/Jarvis/Data/sessions). The Agent is rebuilt from it
+// The conversation lives in `session` (saved to ~/Alfred/Data/sessions). The Agent is rebuilt from it
 // whenever settings change, so switching model or toggling a setting never loses the conversation.
 let agent = null, controller = null, busy = false, quiet = false, running = Promise.resolve();
 const activity = createActivity({ keep: () => config.recentActivity !== false });
@@ -2293,7 +2293,7 @@ function freshSession(why) {
 const toolT = new Map(); // tool call id → start time, for the activity log
 const toolNames = new Map(); // tool call id → tool name (tool_call_end doesn't carry it)
 
-// Activity log: ~/Jarvis/Data/logs/YYYY-MM-DD.log, one line per event, kept 7 days. What Sidekick did and how it
+// Activity log: ~/Alfred/Data/logs/YYYY-MM-DD.log, one line per event, kept 7 days. What Sidekick did and how it
 // went (tools, steps, timings, errors), for working out what went wrong. Typed text is reduced to its length.
 const LOG_DIR = path.join(DATA_DIR, 'logs');
 const logLine = (kind, data) => {
@@ -2315,8 +2315,8 @@ function problem(area, err, ctx = {}) {
 }
 // A spoken bubble has room to say where the fix is.
 const aloud = (p) => (p.where === 'model' ? `${p.text} Open the Model page in ${PANEL}.` : p.where === 'chatgpt' ? `${p.text} ${chatGPTUsageHelp()}` : p.text);
-// ChatGPT lists Jarvis as GG Coder (gg-core signs in under that name), and starts each app on a small share of the plan.
-const CHATGPT_LIMIT_HOW = 'under App limits, find Jarvis (listed as GG Coder) and set it to 100%. To keep going past your plan, also allow apps to use credits.';
+// ChatGPT lists Alfred as GG Coder (gg-core signs in under that name), and starts each app on a small share of the plan.
+const CHATGPT_LIMIT_HOW = 'under App limits, find Alfred (listed as GG Coder) and set it to 100%. To keep going past your plan, also allow apps to use credits.';
 let usageOpenedAt = 0;
 // Opens ChatGPT's usage settings (at most every 10 minutes, so retries don't stack tabs) and says what to change there.
 function chatGPTUsageHelp() {
@@ -2349,7 +2349,7 @@ process.on('uncaughtException', (e, origin) => {
   // A sync throw leaves state unknown; exit after the log line lands so the app restarts us cleanly.
   setTimeout(() => process.exit(1), 200);
 });
-// One line per request in ~/Jarvis/Data/usage.jsonl: token counts and timings only, never what was said. The log
+// One line per request in ~/Alfred/Data/usage.jsonl: token counts and timings only, never what was said. The log
 // is read at start, so today's cards and the last two weeks survive a restart.
 const USAGE_FILE = path.join(DATA_DIR, 'usage.jsonl');
 const usage = createUsageLog(USAGE_FILE);
@@ -2413,8 +2413,8 @@ const frontWithin = (p) => new Promise((done) => {
 });
 // Auto-listen: the turn whose reply ended on a question, until the overlay says it's been typed out and said.
 let autoTurn = null;
-// Wake word: the voice helper doesn't listen for "Hey Jarvis" while a reply runs, until the overlay says it's been
-// typed out and said (reply_said), so Jarvis can't wake itself. Let go after a while in case that never comes.
+// Wake word: the voice helper doesn't listen for "Hey Alfred" while a reply runs, until the overlay says it's been
+// typed out and said (reply_said), so Alfred can't wake itself. Let go after a while in case that never comes.
 let wakeHeld = false, wakeHoldTimer = null, listenRetries = 0;
 // A live conversation listens by itself after every reply, so the wake word waits for it to end: two listeners on
 // one mic fought over each take.
@@ -2699,7 +2699,7 @@ async function prompt(text, image = null, note = '', byVoice = false, news = nul
       limits.mark(lim.kind === 'missing' ? `${config.provider}:${config.model}` : config.provider, lim.until, lim.kind);
       logLine('limit', { provider: config.provider, model: config.model, kind: lim.kind, until: lim.until });
       if (retryCount < 2 && firstFree(chainOrder(), limits).pick) {
-        // The backup says how to give Jarvis more of ChatGPT, since the error that would have isn't shown.
+        // The backup says how to give Alfred more of ChatGPT, since the error that would have isn't shown.
         const fix = explain('reply', err).where === 'chatgpt' ? chatGPTUsageHelp() : '';
         retryNext = { text, image, note, byVoice, listenAfter, news, info: { text, from: modelName(config.model), untilText: untilWords(lim.until), kind: lim.kind, count: retryCount + 1, fix } };
       }
@@ -2848,7 +2848,7 @@ async function apiKeyLogin(id, given) {
   else say(`Got it. ${PROVIDER_LABELS[provider]} is connected.`, 'happy');
 }
 
-// Removes a provider from Jarvis: its sign-in and every kind of key it has saved (or Ollama's connection).
+// Removes a provider from Alfred: its sign-in and every kind of key it has saved (or Ollama's connection).
 async function signOut(provider) {
   if (!MENU_PROVIDERS.includes(provider)) return;
   const label = PROVIDER_LABELS[provider] ?? provider;
@@ -2856,7 +2856,7 @@ async function signOut(provider) {
   try {
     if (provider === 'local') { for (const x of servers()) { await auth.removeLocalEndpoint(x.id); forgetLocal(x.id); } local.status.clear(); }
     else {
-      // Claude Code here is Jarvis' own copy, so this signs only Jarvis out.
+      // Claude Code here is Alfred' own copy, so this signs only Alfred out.
       if (provider === 'anthropic' && await auth.hasClaudeCodeLogin()) await signOutOfClaudeCode(auth);
       const plan = provider === 'openai' ? await auth.getCredentials(OPENAI_CHATGPT_KEY).catch(() => null) : null;
       for (const k of accountKeys(provider)) await auth.clearCredentials(k);
@@ -3063,7 +3063,7 @@ function onLoginStatus(m) {
     config.openAtLogin = true; saveConfig();
     if (!m.on) return send({ type: 'login_item', on: true });
   } else if (login.supported) { config.openAtLogin = login.on; saveConfig(); }
-  if (login.asked && m.approval) say('macOS wants your OK first: System Settings → General → Login Items, then switch Jarvis on.', 'concerned');
+  if (login.asked && m.approval) say('macOS wants your OK first: System Settings → General → Login Items, then switch Alfred on.', 'concerned');
   login.asked = false;
   menu(); if (onboarding) obState();
 }
@@ -3102,14 +3102,14 @@ function onUpdateStatus(m) {
     // Say it once per version; the menu item stays until it's installed.
     if (manual || update.told !== m.version) {
       update.told = m.version;
-      if (update.page) say(`Jarvis ${m.version} is out. Pick Get Jarvis ${m.version} in my ${TRAY} icon's menu for the download page.`, 'happy');
-      else say(`Jarvis ${m.version} is ready. ${LINUX ? `Open my ${TRAY} icon's menu` : `Click my ${TRAY} icon`} and pick Install and Restart. I'll be right back.`, 'happy');
+      if (update.page) say(`Alfred ${m.version} is out. Pick Get Alfred ${m.version} in my ${TRAY} icon's menu for the download page.`, 'happy');
+      else say(`Alfred ${m.version} is ready. ${LINUX ? `Open my ${TRAY} icon's menu` : `Click my ${TRAY} icon`} and pick Install and Restart. I'll be right back.`, 'happy');
     }
   } else if (m.state === 'page') {
     update.installing = false; menu();
-    say(`I opened the download page for Jarvis ${m.version}. Install it the way you installed me.`, 'happy');
+    say(`I opened the download page for Alfred ${m.version}. Install it the way you installed me.`, 'happy');
   } else if (m.state === 'downloading') {
-    say(`Downloading Jarvis ${m.version}…`, 'determined');
+    say(`Downloading Alfred ${m.version}…`, 'determined');
   } else if (m.state === 'installed') {
     update.done = m.version; update.installing = false; panel();
     say(`Installed ${m.version}. Restarting!`, 'happy');
@@ -3199,8 +3199,8 @@ async function syncPass() {
     if (!folderReady(dir)) { syncInfo = { at: syncInfo.at, error: 'the sync folder isn\'t there right now' }; return; }
     if (!config.syncDevice) { config.syncDevice = newDevice(); saveConfig(); }
     const snap = syncSnapshot();
-    // Memory written by a newer Jarvis isn't loaded here, so it would read as everything deleted.
-    if (snap.readOnly) { syncInfo = { at: syncInfo.at, error: 'memory here is from a newer Jarvis: update Jarvis on this computer' }; return; }
+    // Memory written by a newer Alfred isn't loaded here, so it would read as everything deleted.
+    if (snap.readOnly) { syncInfo = { at: syncInfo.at, error: 'memory here is from a newer Alfred: update Alfred on this computer' }; return; }
     // Memory here couldn't be read: forget what the last pass saw, so nothing counts as deleted here and the other
     // computers' copy comes back.
     if (!snap.trusted) logLine('sync', { recovering: true });
@@ -3234,7 +3234,7 @@ async function syncPass() {
 setInterval(() => syncPass(), 60_000);
 if (config.syncDir) setTimeout(() => syncPass(), 5000);
 // ---------- game mode (jarvis/sidebar.js) ----------
-// While a game fills the screen, Jarvis and its cards move to a panel at the screen's edge. macOS already knows when
+// While a game fills the screen, Alfred and its cards move to a panel at the screen's edge. macOS already knows when
 // a fullscreen game is in front (fullscreen.rs), so the overlay only needs the setting from here. On Windows, the front
 // window's bounds go to the overlay every few seconds (from the hands helper; nothing kept or logged). Not on Linux.
 let gameTicking = false;
@@ -3315,7 +3315,7 @@ async function saveDiagnostics() {
       update: { available: update.available, result: update.result }, onboarded: config.onboarded, look: config.look, size: config.size,
     };
     const sections = [
-      ['System', system], ['Jarvis', app], ['Screens, tray, panel, helpers and permissions (from the app)', shellOut],
+      ['System', system], ['Alfred', app], ['Screens, tray, panel, helpers and permissions (from the app)', shellOut],
       ...(audioText ? [['Audio devices (from the system)', audioText]] : []),
       ['Settings (secrets and names removed)', scrubConfig(savedConfig())],
       ['Agent log (sidekick.log)', await tail(path.join(gg, 'sidekick.log'), 400_000)],
@@ -3575,7 +3575,7 @@ function onVoice(m) {
       openUrl('ms-settings:privacy-microphone');
     } else if (m.code === 'permission') {
       const what = m.what === 'speech' ? 'speech recognition' : 'the microphone';
-      say(`I need access to ${what} to hear you. Turn on Jarvis in the Privacy settings I just opened.`, 'concerned');
+      say(`I need access to ${what} to hear you. Turn on Alfred in the Privacy settings I just opened.`, 'concerned');
       openUrl(`x-apple.systempreferences:com.apple.preference.security?${PRIVACY[m.what] ?? 'Privacy'}`);
     } else if (m.code === 'no_input') {
       if (m.reason === 'blocked' && process.platform === 'win32') openUrl('ms-settings:privacy-microphone');
@@ -3610,7 +3610,7 @@ let shellId = 0;
 function shellCall(msg, timeout = 90_000) {
   const id = ++shellId;
   return new Promise((resolve) => {
-    const t = setTimeout(() => { shellCalls.delete(id); resolve({ ok: false, error: 'Jarvis didn\'t answer in time.' }); }, timeout);
+    const t = setTimeout(() => { shellCalls.delete(id); resolve({ ok: false, error: 'Alfred didn\'t answer in time.' }); }, timeout);
     shellCalls.set(id, (m) => { clearTimeout(t); resolve(m); });
     send({ ...msg, id });
   });
@@ -3721,7 +3721,7 @@ async function onMenu(id, via) {
     const [, p, ...rest] = id.split(':');
     if (!canRun(p, rest.join(':'))) return;
     config.provider = p; config.model = rest.join(':'); config.lastModels = { ...config.lastModels, [p]: config.model }; agent = null; saveConfig(); menu();
-    // A small local model can't do most of what the full Jarvis asks of it: Lite mode is suggested (#73).
+    // A small local model can't do most of what the full Alfred asks of it: Lite mode is suggested (#73).
     const small = p === 'local' && !config.lite && isSmallModel(config.model);
     say(`Switched to ${getModel(config.model)?.name ?? config.model}.${small ? ' It looks like a small model, so Lite mode may suit it better: switch it on on the Model page.' : ''}`, small ? 'concerned' : 'happy');
     if (small) panelNote('A small model like this works best with Lite mode on (just below).');
@@ -4026,7 +4026,7 @@ ${data})`, { interrupt: true })).catch(() => {});
     secrets.delete(phoneSecret(app)).catch((e) => console.error('phone', e))
       .finally(() => {
         Object.assign(config, { phone: false, phoneBot: '', phoneBotId: '', phoneChat: null }); saveConfig(); menu(); panel();
-        say(app === 'discord' ? 'Removed the bot from Jarvis. You can delete it on the Discord developer page too.' : 'Removed the bot from Jarvis. You can delete it in Telegram with @BotFather too.', 'happy');
+        say(app === 'discord' ? 'Removed the bot from Alfred. You can delete it on the Discord developer page too.' : 'Removed the bot from Alfred. You can delete it in Telegram with @BotFather too.', 'happy');
       });
   } else if (id === 'cameramemory') {
     // Off forgets: nothing about where things were outlives the setting.
@@ -4057,7 +4057,7 @@ ${data})`, { interrupt: true })).catch(() => {});
   else if (id.startsWith('wakesens_') && WAKE_SENS.includes(id.slice(9))) { config.wakeSensitivity = id.slice(9); saveConfig(); voiceConfig(); menu(); }
   else if (id === 'wakeword' && WAKE_OK) { config.wakeWord = !config.wakeWord; saveConfig(); agentStale = true; voiceConfig(); menu(); }
   else if (id === 'wakename' && WAKE_OK) {
-    const typed = await ask({ prompt: `Wake word: what should come after "Hey"? (now ${wakeName(config)}; leave empty for Jarvis)`, placeholder: 'Jarvis' });
+    const typed = await ask({ prompt: `Wake word: what should come after "Hey"? (now ${wakeName(config)}; leave empty for Alfred)`, placeholder: 'Alfred' });
     if (typed == null) return;
     const r = cleanWakeName(typed);
     if (!r.ok) { say(r.why, 'concerned'); return; }
@@ -4138,7 +4138,7 @@ function takeSnap() {
 }
 
 // ---------- getting to know them (a step of the setup guide, or the guide opened from the menu) ----------
-// Jarvis asks in the guide window; they type or hold the talk keys (the guide gets the words and sends them
+// Alfred asks in the guide window; they type or hold the talk keys (the guide gets the words and sends them
 // here). The chat is its own conversation; when it ends, a memory pass over it saves what it learned as facts.
 let introKnown = new Set(); // facts that existed before the chat, so the end can show only what it learned
 let beforeIntro = null; // the conversation the chat interrupted: it carries on afterwards
@@ -4394,7 +4394,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'snap') areaSnap();
   else if (m.type === 'highlight') { if (voiceModeOf(config) !== 'live') onHighlight(m.area); else if (typeof m.area?.file === 'string') fs.unlink(m.area.file).catch(() => {}); }
   // Live mode: a tap of the talk chord opens or hangs up the call, the call's mic frames, and the Mac going to sleep.
-  // "Hey Jarvis" in Live: opens a call like a tap when none is open; during one it's ignored (never a hang-up).
+  // "Hey Alfred" in Live: opens a call like a tap when none is open; during one it's ignored (never a hang-up).
   else if (m.type === 'live_wake') { if (voiceModeOf(config) === 'live' && liveCall.wakeOk()) { interruptQuietly('live'); speech.stop(); liveCall.toggle().catch((e) => console.error('live', e)); } }
   else if (m.type === 'live_toggle') { if (voiceModeOf(config) === 'live') { if (!liveCall.open) { interruptQuietly('live'); speech.stop(); } liveCall.toggle().catch((e) => console.error('live', e)); } }
   // The overlay's Esc in a call. No call to hang up (the sidecar respawned mid-call): still say closed, so Esc is let go.
@@ -4450,7 +4450,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (m.type === 'skin_data') skinWaits.get(m.id)?.(m);
   else if (m.type === 'air_write') airWrite(m);
   else if (m.type === 'meeting_chunk') meeting.chunk(m).catch(() => {});
-  else if (m.type === 'meeting_error') { meeting.stop().catch(() => {}); say(m.error === 'denied' ? "I can't record the meeting: the microphone isn't allowed for Jarvis." : `I couldn't start recording the meeting: ${m.error}`, 'concerned'); }
+  else if (m.type === 'meeting_error') { meeting.stop().catch(() => {}); say(m.error === 'denied' ? "I can't record the meeting: the microphone isn't allowed for Alfred." : `I couldn't start recording the meeting: ${m.error}`, 'concerned'); }
   else if (m.type === 'air_gesture' && airOn() && GESTURE_ACTIONS.includes(m.action)) gestureAction(m.action).catch((e) => logLine('gesture_error', { action: m.action, error: String(e?.message ?? e) }));
   else if (m.type === 'audio_wav') audioWaits.get(m.id)?.(m);
   else if (m.type === 'health_page') pageWaits.get(m.id)?.(m);

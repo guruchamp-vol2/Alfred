@@ -30,7 +30,7 @@ export function createScreenTime({ file, fs = fsp, now = () => Date.now() }) {
   return {
     async add(app, seconds) {
       const a = appName(app);
-      if (!a || /^jarvis$/i.test(a) || !(seconds > 0)) return;
+      if (!a || /^(jarvis|alfred)$/i.test(a) || !(seconds > 0)) return;
       await load();
       const d = (data[dayKey(now())] ??= {});
       d[a] = Math.round((d[a] ?? 0) + seconds);

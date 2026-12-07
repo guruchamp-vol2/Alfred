@@ -11,10 +11,10 @@ const el = () => new Proxy({ style: {}, setAttribute: noop, addEventListener: no
 let over = false; // whether the page has something clickable under the cursor
 const window = {
   __TAURI__: { core: { invoke: (cmd, args) => { calls.push([cmd, args]); return Promise.resolve(true); } } },
-  Jarvis: { ptr: () => over },
+  Alfred: { ptr: () => over },
 };
 const ctx = {
-  window, Jarvis: window.Jarvis, navigator: { platform: 'MacIntel' }, performance, Math, JSON, Promise, Set, Map, Array, Object, String, Number, RegExp, Date,
+  window, Alfred: window.Alfred, navigator: { platform: 'MacIntel' }, performance, Math, JSON, Promise, Set, Map, Array, Object, String, Number, RegExp, Date,
   document: { createElement: el, addEventListener: noop, body: el(), hidden: false },
   addEventListener: noop, setTimeout: noop, clearTimeout: noop, clearInterval: noop, setInterval: (f, ms) => { timers.push([f, ms]); return timers.length; },
   matchMedia: () => ({ matches: false, addEventListener: noop }), requestAnimationFrame: noop, innerWidth: 1512, innerHeight: 982,
@@ -34,12 +34,12 @@ over = false; tick();
 assert.deepEqual(hot(), [false, true, false], 'and lets clicks through again once it has gone');
 console.log('host click-through tests: passed');
 
-// Regression (#108): hiding Jarvis (the summon keys) while it was talking left the voice going.
+// Regression (#108): hiding Alfred (the summon keys) while it was talking left the voice going.
 {
   let hidden = 0, hushed = 0, talking = true;
   const agent = { visible: true, hide: () => { hidden++; agent.visible = false; }, show: () => false, act: noop };
-  window.Jarvis.tiles = [{ creature: { agent } }];
-  window.Jarvis.voiceOut = { playing: () => talking, stop: () => { hushed++; talking = false; } };
+  window.Alfred.tiles = [{ creature: { agent } }];
+  window.Alfred.voiceOut = { playing: () => talking, stop: () => { hushed++; talking = false; } };
   calls.length = 0;
   window.__jarvisHost({ kind: 'summon' });
   assert.equal(hidden, 1);
@@ -52,22 +52,22 @@ console.log('host click-through tests: passed');
   console.log('host hide-stops-voice tests: passed');
 }
 
-// Regression (#165): with the capsule on, the summon keys brought the capsule out while a Jarvis left by the cursor
+// Regression (#165): with the capsule on, the summon keys brought the capsule out while a Alfred left by the cursor
 // stayed, so both showed. Turning the capsule on sends it away too.
 {
   let hidden = 0, hellos = 0;
-  const agent = window.Jarvis.tiles[0].creature.agent; // host.js keeps the first one it found
+  const agent = window.Alfred.tiles[0].creature.agent; // host.js keeps the first one it found
   Object.assign(agent, { visible: true, hide: () => { hidden++; agent.visible = false; } });
-  window.Jarvis.voiceOut = { playing: () => false, stop: noop };
-  window.Jarvis.notch = { enabled: false, active: false, hello: () => { hellos++; window.Jarvis.notch.active = true; }, close: noop };
+  window.Alfred.voiceOut = { playing: () => false, stop: noop };
+  window.Alfred.notch = { enabled: false, active: false, hello: () => { hellos++; window.Alfred.notch.active = true; }, close: noop };
   window.__jarvisHost({ kind: 'notch', on: true });
-  assert.equal(hidden, 1, 'turning the capsule on sends Jarvis away');
+  assert.equal(hidden, 1, 'turning the capsule on sends Alfred away');
   agent.visible = true;
   window.__jarvisHost({ kind: 'summon' });
   assert.equal(hellos, 1, 'the capsule comes out');
-  assert.equal(agent.visible, false, 'and Jarvis goes');
+  assert.equal(agent.visible, false, 'and Alfred goes');
   window.__jarvisHost({ kind: 'notch', on: false });
-  assert.equal(hidden, 2, 'turning it off leaves Jarvis alone');
-  delete window.Jarvis.notch;
+  assert.equal(hidden, 2, 'turning it off leaves Alfred alone');
+  delete window.Alfred.notch;
   console.log('host capsule-summon tests: passed');
 }

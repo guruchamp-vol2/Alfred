@@ -1,7 +1,7 @@
 // Tidying a folder (Downloads by default): loose files go into folders by kind (Pictures, Documents, Videos, ...).
 // Nothing is deleted or overwritten: a name that's taken becomes "name (2).ext". Every move is written to a log file
-// in the folder ("Jarvis tidy log.json"), so undo puts each one back. Only files at the top of the folder move;
-// folders, files still downloading, files changed in the last few minutes and Jarvis's own inbox stay put.
+// in the folder ("Alfred tidy log.json"), so undo puts each one back. Only files at the top of the folder move;
+// folders, files still downloading, files changed in the last few minutes and Alfred's own inbox stay put.
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { SAFE, checkWrite } from './safety.mjs';
@@ -15,7 +15,7 @@ export const KINDS = {
   Installers: ['exe', 'msi', 'msix', 'appx', 'dmg', 'pkg', 'deb', 'rpm', 'appimage'],
   Code: ['js', 'mjs', 'ts', 'py', 'json', 'html', 'css', 'java', 'c', 'cpp', 'cs', 'go', 'rs', 'rb', 'php', 'sh', 'ps1', 'bat', 'ipynb', 'xml', 'yaml', 'yml'],
 };
-export const LOG_NAME = 'Jarvis tidy log.json';
+export const LOG_NAME = 'Alfred tidy log.json';
 const PARTIAL = /\.(crdownload|part|partial|download|tmp|opdownload)$/i;
 const KEEP = new Set([LOG_NAME.toLowerCase(), 'desktop.ini', '.ds_store', 'thumbs.db']);
 export const RECENT_MS = 5 * 60_000;

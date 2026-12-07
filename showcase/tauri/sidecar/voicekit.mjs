@@ -1,4 +1,4 @@
-// Voice extras: words the speech model keeps getting wrong (fixed before Jarvis reads what was said), whisper mode
+// Voice extras: words the speech model keeps getting wrong (fixed before Alfred reads what was said), whisper mode
 // (quieter, shorter replies, always or at night), a translation mode, and meeting notes (the overlay records the mic
 // in 30-second pieces, the voice helper writes each one out on this computer, and the words go into a markdown file).
 import fsp from 'node:fs/promises';
@@ -10,7 +10,7 @@ export const MAX_FIXES = 100;
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const clean = (s, n = 60) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
-/** "Jarvis keeps hearing Travis when I say Jarvis": heard → meant, whole words, any case. Kept in Data/wordfixes.json. */
+/** "Alfred keeps hearing Travis when I say Alfred": heard → meant, whole words, any case. Kept in Data/wordfixes.json. */
 export function createWordFixes({ file, fs = fsp }) {
   let list = null;
   const load = async () => { if (!list) list = await fs.readFile(file, 'utf8').then(JSON.parse, () => []); if (!Array.isArray(list)) list = []; return list; };

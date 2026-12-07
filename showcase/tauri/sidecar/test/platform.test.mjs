@@ -46,7 +46,7 @@ assert.ok(hasWakeWord('darwin') && hasWakeWord('win32') && hasWakeWord('linux') 
 assert.ok(!hasHands('linux', '') && !canSnap('linux', '') && !canCircle('linux'));
 
 // Ask About an Area needs the helper's area selection: macOS, and Windows or Linux with the helper there.
-assert.ok(canSnap('darwin', '') && canSnap('win32', 'C:\\Jarvis\\jarvis-hands.exe') && canSnap('linux', '/x/jarvis-hands', { HYPRLAND_INSTANCE_SIGNATURE: 'x' }));
+assert.ok(canSnap('darwin', '') && canSnap('win32', 'C:\\Alfred\\jarvis-hands.exe') && canSnap('linux', '/x/jarvis-hands', { HYPRLAND_INSTANCE_SIGNATURE: 'x' }));
 assert.ok(!canSnap('win32', '') && !canSnap('linux', '') && !canSnap('linux', '/x/jarvis-hands', {}));
 assert.ok(hasHands('darwin', '') && hasHands('win32', 'x') && !hasHands('win32', ''));
 assert.ok(hasHands('linux', 'x', { HYPRLAND_INSTANCE_SIGNATURE: 'x' }) && !hasHands('linux', 'x', {}), 'Linux needs Hyprland for the helper');

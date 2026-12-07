@@ -165,7 +165,7 @@ const HANDS = process.env.JARVIS_HANDS || '';
 // keep the app's own screenshots and the rest of the desktop working.
 // HANDS_OK: the hands tools are offered (on macOS always, so they can say what is missing; on Linux only on Hyprland).
 // CAN_RUN: the helper can be run right now. Every call below checks this one, so a Mac without the helper still gets
-// the "needs the Jarvis app" answers and never runs an empty path.
+// the "needs the Alfred app" answers and never runs an empty path.
 const HANDS_OK = (process.platform === 'darwin' || !!HANDS) && (process.platform !== 'linux' || !!process.env.HYPRLAND_INSTANCE_SIGNATURE);
 const CAN_RUN = !!HANDS && (process.platform !== 'linux' || !!process.env.HYPRLAND_INSTANCE_SIGNATURE);
 const runHands = (args, opts) => (HANDS.endsWith('.mjs') ? run(process.execPath, [HANDS, ...args], opts) : run(HANDS, args, opts));
@@ -345,8 +345,8 @@ export function oneYesNoAtATime(ask) {
 
 // Shown when a step needs the real mouse or keyboard (the hands helper waits for the user to let go first).
 export const BORROW_NOTE = 'Hands off the mouse and keyboard for a second. I need them.';
-export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Jarvis isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null, voices = null, calendar = null, mail = null, doctor = null, pet = null, look = null, study = null, apps = null, dictation = null, focusStats = null, extras = null }) {
-  // Relative paths (and run_command) start in workdir: ~/Jarvis for the chat, its own folder for an agent.
+export function createTools({ allowActions, ui, ask, openUrl, onCommitments, focus = null, firedReminders = () => [], showList, fmtWhen, commitmentsText, userName, onPlan = () => {}, speak = () => false, onHandoff = () => {}, watchClicks = () => {}, onInkGone = () => {}, askShell = async () => ({ ok: false, error: 'Alfred isn\'t running.' }), workdir = HOME, fileDir = () => '', readOnly = () => [], own = null, sideSearch = async () => null, pointScale = () => 'pixels', skipAllow = () => false, rememberAllow = true, jobs = null, skills = null, saveAvatarPin = () => {}, camera = null, air = null, phone = null, desk = null, kit = null, planFirst = () => false, projects = null, voices = null, calendar = null, mail = null, doctor = null, pet = null, look = null, study = null, apps = null, dictation = null, focusStats = null, extras = null }) {
+  // Relative paths (and run_command) start in workdir: ~/Alfred for the chat, its own folder for an agent.
   // fileDir: where the file tools' relative paths and run_command start instead, when set (the chat's second brain,
   // secondbrain.mjs), so `grep x _context/…` finds the same notes read_file does. Its read-only folders still hold.
   // readOnly: folders write_file and run_command never change (the second brain's _raw, safety.mjs).
@@ -387,7 +387,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     };
   }
   async function hands(...args) {
-    if (!CAN_RUN) throw new Error('This needs the Jarvis app.');
+    if (!CAN_RUN) throw new Error('This needs the Alfred app.');
     // Acting in an app may take the real cursor: meanwhile clicks go through the overlay, even where the Sidekick or
     // its bubble sits on the spot being clicked. Window commands move or focus things too; the read-only ones don't.
     const wmAction = args[0] === 'wm' ? (() => { try { return JSON.parse(args[1]).action; } catch { return null; } })() : null;
@@ -410,7 +410,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       if (process.platform === 'darwin' && /Accessibility/i.test(res.error ?? '')) {
         // Open the exact Settings pane (once a minute at most) so the fix is one click away.
         if (Date.now() - axNudged > 60_000) { axNudged = Date.now(); openUrl('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility'); }
-        throw new Error('Accessibility is off for Jarvis, so I can\'t read or control other apps yet. I just opened System Settings → Privacy & Security → Accessibility: switch on Jarvis there, then ask again. Tell the user exactly that, briefly.');
+        throw new Error('Accessibility is off for Alfred, so I can\'t read or control other apps yet. I just opened System Settings → Privacy & Security → Accessibility: switch on Alfred there, then ask again. Tell the user exactly that, briefly.');
       }
       // What an act plan did before it stopped, in the helper's words.
       throw Object.assign(new Error(res.error || 'That did not work.'), Array.isArray(res.done) ? { done: res.done } : {});
@@ -448,7 +448,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
   // The helper's screenshot: one window or app (even behind others), or the screen; shrunk by the helper itself.
   async function handsShot(file, t) {
     const spec = t === 'screen' || t === 'front' || t.startsWith('window:') ? t : `app:${t}`;
-    // Shot straight away, with nothing played on screen (Jarvis only shows a "looking" tag).
+    // Shot straight away, with nothing played on screen (Alfred only shows a "looking" tag).
     // 1568 px is Claude's own cap; a bigger image gets shrunk again and its coordinates drift. The helper shrinks it
     // itself and says the final size; an older helper doesn't, so sips does it here.
     const res = await hands('capture', file, spec, '1568');
@@ -481,8 +481,8 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       // file path passed by environment variable so odd characters in it can't break the script.
       const ps = [
         'Add-Type -AssemblyName System.Windows.Forms,System.Drawing',
-        "Add-Type -Name D -Namespace JarvisWin -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();'",
-        '[JarvisWin.D]::SetProcessDPIAware() | Out-Null',
+        "Add-Type -Name D -Namespace AlfredWin -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();'",
+        '[AlfredWin.D]::SetProcessDPIAware() | Out-Null',
         '$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds',
         '$i=New-Object System.Drawing.Bitmap $b.Width,$b.Height',
         '[System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size)',
@@ -664,7 +664,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         return ocrFind(where, find);
       },
       async findText(find) {
-        if (!CAN_RUN) throw new Error('Finding words on screen needs the Jarvis app; take a screenshot and give x, y instead.');
+        if (!CAN_RUN) throw new Error('Finding words on screen needs the Alfred app; take a screenshot and give x, y instead.');
         // Text read off the screen: one match, or where each of several is, so the right one can be picked with within.
         const readOne = async () => {
           const all = await this.textAll(find);
@@ -689,7 +689,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         }
       },
       async id(n) {
-        if (!CAN_RUN) throw new Error('read_window ids need the Jarvis app; give x, y from a screenshot instead.');
+        if (!CAN_RUN) throw new Error('read_window ids need the Alfred app; give x, y from a screenshot instead.');
         live ??= await liveControls(spec);
         const c = live(n);
         if (c.offscreen) throw new Error(`"${c.label || c.role}" is further down the page. Use its text instead; that scrolls to it.`);
@@ -763,7 +763,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
       else if (m.kind === 'open') { await tools.find((x) => x.name === 'open').execute({ target: m.url }); }
       else if (m.kind === 'handoff') onHandoff(m.task || m.text || m.label || 'a task');
       else if (m.kind === 'type') {
-        if (!CAN_RUN) throw new Error('Typing into apps needs the Jarvis app.');
+        if (!CAN_RUN) throw new Error('Typing into apps needs the Alfred app.');
         const src = m.at.src, app = t === 'front' || t === 'screen' ? {} : { app: t };
         const steps = src.text != null ? [{ do: 'fill', field: src.text, text: m.text }]
           : src.id != null ? [{ do: 'click', id: m.at.live }, { do: 'type', text: m.text }]
@@ -787,7 +787,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     const voice = (line) => { const v = speak(line); if (v === 'later') later = true; return !!v; };
     // Clicks and hovers in other apps can't be seen here (Wayland): the beats play one after another instead.
     const beats = (args.beats ?? []).map((b) => (POINTER_OK || !b.wait ? b : { ...b, wait: undefined }));
-    if (beats.some((b, i) => b !== (args.beats ?? [])[i])) notes.push("This desktop doesn't let Jarvis see clicks in other apps, so the beats played one after another instead of waiting for clicks.");
+    if (beats.some((b, i) => b !== (args.beats ?? [])[i])) notes.push("This desktop doesn't let Alfred see clicks in other apps, so the beats played one after another instead of waiting for clicks.");
     for (const e of edits) if (e.do !== 'clear' && !parts.has(e.part)) throw new Error(`There's no ${e.part} on screen now${parts.ids.length ? ` (there is: ${parts.describe()})` : ' (nothing is drawn)'}. Draw it again instead.`);
     // A new drawing in a later request replaces the old one (cards too), unless it's editing what's there or keeps
     // the cards (the user asked to keep them up, #113).
@@ -927,7 +927,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     },
     {
       name: 'pin_avatar',
-      description: "Keep Jarvis in one place on the screen instead of letting it follow the cursor and roam: 'stay in the top right' means {corner:'top-right'}. corner: top-left, top-right, bottom-left, bottom-right or center (add margin for the gap from the edge, default 14). Or put it anywhere with x and y in screen pixels. release: true frees it to follow the cursor again. It stays pinned until moved or released, including across restarts.",
+      description: "Keep Alfred in one place on the screen instead of letting it follow the cursor and roam: 'stay in the top right' means {corner:'top-right'}. corner: top-left, top-right, bottom-left, bottom-right or center (add margin for the gap from the edge, default 14). Or put it anywhere with x and y in screen pixels. release: true frees it to follow the cursor again. It stays pinned until moved or released, including across restarts.",
       parameters: z.object({
         corner: z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'center']).optional(),
         x: z.number().optional(), y: z.number().optional(), margin: z.number().optional(), release: z.boolean().optional(),
@@ -936,14 +936,14 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
         if (release) {
           saveAvatarPin(null);
           ui({ kind: 'avatar_pin', release: true });
-          return 'Jarvis is free again: it follows the cursor and roams the screen.';
+          return 'Alfred is free again: it follows the cursor and roams the screen.';
         }
         if (!corner && !Number.isFinite(x) && !Number.isFinite(y)) throw new Error('Give a corner (top-right, bottom-left, ...) or x and y in screen pixels.');
         const pin = { corner: corner ?? null, x: Number.isFinite(x) ? Math.round(x) : null, y: Number.isFinite(y) ? Math.round(y) : null, margin: Number.isFinite(margin) ? Math.round(margin) : null };
         saveAvatarPin(pin);
         ui({ kind: 'avatar_pin', ...pin });
         const where = pin.corner ? pin.corner.replace('-', ' ') : `${pin.x ?? 'the middle'}, ${pin.y ?? 'the middle'}`;
-        return `Pinned Jarvis to ${where}. It stays there until you move or release it.`;
+        return `Pinned Alfred to ${where}. It stays there until you move or release it.`;
       },
     },
     // The hands helper's tools: on macOS always (they explain what's missing), elsewhere when the helper is there.
@@ -1122,7 +1122,7 @@ export function createTools({ allowActions, ui, ask, openUrl, onCommitments, foc
     ] : []),
     {
       name: 'draw',
-      description: `Draw on the user's screen while you talk: your Jarvis becomes a cursor and draws each beat's marks while its line is spoken and captioned. One call holds a whole explanation or walkthrough; up to 12 beats, 40 marks each.
+      description: `Draw on the user's screen while you talk: your Alfred becomes a cursor and draws each beat's marks while its line is spoken and captioned. One call holds a whole explanation or walkthrough; up to 12 beats, 40 marks each.
 beats [{say, marks, wait?}]: say is one line under 20 words, and your reply after draw never repeats or rephrases it (no restating the steps). 1 to 4 marks a beat, in the order you mention them. A mark is a kind plus that kind's fields below.
 Places (at, to, tie), best first: {text}: exact words on screen, in any text, image or canvas, even one character (case-sensitive); it scrolls there, target 'screen' searches every app, every: true marks each place it appears, within {x, y, w, h} keeps to one area. {id} from read_window, for controls without words. {x, y, w, h}: a thing's centre and size in pixels of your latest screenshot, for icons and shapes (a close guess is fitted to what's there).
 Screen: target (a control to click), ring (one thing to notice; r: corner radius), point (a small spot or icon), frame (a region), underline or strike (key or outdated words), check, cross, num (step order), label (text beside something; any mark takes label), connect (at → to; flow: true runs moving dots), trace (points: an odd-shaped group), scroll (dir), spotlight (one thing above all, sparingly), hover (with wait 'hover'), write (text, size: big words).
@@ -1156,7 +1156,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'look_through_camera',
-      description: "Take one photo with the computer's camera (the desk or room in front of the screen) and look at it. For things in the real world, not on screen. purpose: find (where something is: \"where are my keys?\"), what (what something they hold up is: \"what is this?\"), read (read out a letter, receipt, label or page they hold up), save (put a whiteboard or handwritten page into their notes), scan (\"scan this page\": a cleaned-up copy saved as a PDF in Documents, Jarvis scans; needs file edits on). find: the thing, in a few words.",
+      description: "Take one photo with the computer's camera (the desk or room in front of the screen) and look at it. For things in the real world, not on screen. purpose: find (where something is: \"where are my keys?\"), what (what something they hold up is: \"what is this?\"), read (read out a letter, receipt, label or page they hold up), save (put a whiteboard or handwritten page into their notes), scan (\"scan this page\": a cleaned-up copy saved as a PDF in Documents, Alfred scans; needs file edits on). find: the thing, in a few words.",
       parameters: z.object({ purpose: z.enum(CAMERA_PURPOSES).optional(), find: z.string().max(80).optional() }),
       execute: async ({ purpose, find }) => {
         if (!camera?.on?.()) return CAMERA_OFF;
@@ -1195,7 +1195,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
       description: 'Hand tracking: the user draws, moves shapes, steers the mouse, types, plays piano and drums or builds 3D shapes with their hands in the air, seen by the camera (worked out on this computer; no picture leaves it). '
         + 'action: start (mode draw | mouse | 3d | gestures: thumbs up/down answers Allow prompts, palm stops you or pauses music, swipe switches desktops, pinch and move up/down for volume, fist and move to scroll, custom gestures set with gesture_shortcuts | keys: an air keyboard (tap keys, or glide across letters for a word) | write: write words in the air and they are typed | spell: sign-language letters typed | piano | drums; also switches mode while it runs), stop, '
         + 'tidy ("clean it up"), clear, undo, make3d (drawn shapes into 3D solids), add (a 3D solid, shape), describe (what is drawn, kinds and boxes), look (the drawing as a picture you see: for "turn my sketch into a diagram" (then draw a neat version with draw), guessing what they drew, or reading handwriting; works just after it stops too), '
-        + 'save (the drawing as a PNG in Pictures, Jarvis drawings; to notes: their notes folder), save_pdf (every whiteboard page as one PDF in Documents, Jarvis whiteboards), save3d (the 3D shapes as a .obj 3D model file in Documents, Jarvis 3D), '
+        + 'save (the drawing as a PNG in Pictures, Alfred drawings; to notes: their notes folder), save_pdf (every whiteboard page as one PDF in Documents, Alfred whiteboards), save3d (the 3D shapes as a .obj 3D model file in Documents, Alfred 3D), '
         + 'style (pen colour, width and/or pen: pen | highlighter | glow | rainbow | eraser | fill; to last or all recolours what is drawn: "make it red" is to last), label (text under the newest shape), fill (colour inside the newest closed shape, to all: every one), '
         + 'totext ("turn my writing into text": look first, read the handwriting, then totext with text exactly as written), type (text typed into the app in front, Windows), page (to next | prev | new: whiteboard pages), physics (on true/false: 3D shapes fall, pile up and can be thrown), copy (the newest 3D shape), '
         + 'point_look ("what is this?" while they point at a real object in front of the camera: the camera picture with where they point marked; starts hand tracking if needed), '
@@ -1207,7 +1207,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'gesture_shortcuts',
-      description: `What each hand gesture does in Gestures mode of hand tracking, and changing it ("make the peace sign mute", "rock sign takes a screenshot"). action list, set (gesture + does) or reset (all back to the defaults). Gestures: ${GESTURES.map((g) => `${g} (${GESTURE_WORDS[g]})`).join(', ')}. Actions: ${GESTURE_ACTIONS.join(', ')} (stop_or_pause: stop you talking, else play/pause music; screenshot: saved in Pictures, Jarvis screenshots; show_list: their list on screen). Thumbs up and down still answer an Allow prompt first when one is showing.`,
+      description: `What each hand gesture does in Gestures mode of hand tracking, and changing it ("make the peace sign mute", "rock sign takes a screenshot"). action list, set (gesture + does) or reset (all back to the defaults). Gestures: ${GESTURES.map((g) => `${g} (${GESTURE_WORDS[g]})`).join(', ')}. Actions: ${GESTURE_ACTIONS.join(', ')} (stop_or_pause: stop you talking, else play/pause music; screenshot: saved in Pictures, Alfred screenshots; show_list: their list on screen). Thumbs up and down still answer an Allow prompt first when one is showing.`,
       parameters: z.object({ action: z.enum(['list', 'set', 'reset']), gesture: z.enum(GESTURES).optional(), does: z.enum(GESTURE_ACTIONS).optional() }),
       execute: async ({ action, gesture, does }) => {
         if (!air?.gestures) return 'Gesture shortcuts are not available here.';
@@ -1353,13 +1353,13 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'set_wake_word',
-      description: 'Change the wake word\'s name: "Hey <name>" instead of "Hey Jarvis" ("call yourself Friday", "change the wake word to Nova"). One word of 4 to 20 letters; "Jarvis" puts it back. Your own name and look stay the same.',
+      description: 'Change the wake word\'s name: "Hey <name>" instead of "Hey Alfred" ("call yourself Friday", "change the wake word to Nova"). One word of 4 to 20 letters; "Alfred" puts it back. Your own name and look stay the same.',
       parameters: z.object({ name: z.string().max(40) }),
       execute: async ({ name }) => (kit?.wakeWord ? kit.wakeWord(name) : 'The wake word can\'t be changed here.'),
     },
     {
       name: 'misheard_words',
-      description: 'Words the speech recognition keeps getting wrong when they talk ("you keep hearing Travis when I say Jarvis", "it writes Claude as cloud"): add (heard: what it writes, meant: what they said) and it is fixed in everything they say from then on, list, or remove (heard). Whole words, any case.',
+      description: 'Words the speech recognition keeps getting wrong when they talk ("you keep hearing Travis when I say Alfred", "it writes Claude as cloud"): add (heard: what it writes, meant: what they said) and it is fixed in everything they say from then on, list, or remove (heard). Whole words, any case.',
       parameters: z.object({ action: z.enum(['add', 'list', 'remove']), heard: z.string().max(60).optional(), meant: z.string().max(60).optional() }),
       execute: async ({ action, heard, meant }) => {
         if (!kit?.fixes) return 'Not available here.';
@@ -1391,7 +1391,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'meeting_notes',
-      description: 'Meeting notes: records the microphone and writes out what is said, on this computer, into a markdown file (their notes folder\'s Meetings folder, or Documents, Jarvis meetings). action start (title optional), status, stop (returns the transcript: then sum it up for them, decisions and action items with who and when, and save that with action summary), or summary (text: your summary, put at the top of the notes). Only what the mic hears: in a video call, the other side is heard only through speakers, not headphones.',
+      description: 'Meeting notes: records the microphone and writes out what is said, on this computer, into a markdown file (their notes folder\'s Meetings folder, or Documents, Alfred meetings). action start (title optional), status, stop (returns the transcript: then sum it up for them, decisions and action items with who and when, and save that with action summary), or summary (text: your summary, put at the top of the notes). Only what the mic hears: in a video call, the other side is heard only through speakers, not headphones.',
       parameters: z.object({ action: z.enum(['start', 'stop', 'status', 'summary']), title: z.string().max(60).optional(), text: z.string().max(20_000).optional() }), executionMode: 'sequential',
       execute: async ({ action, title, text }) => {
         if (!kit?.meeting) return 'Meeting notes are not available here.';
@@ -1477,7 +1477,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'settings_backup',
-      description: 'Back up their Jarvis settings to a file (Documents, Jarvis backups; never keys, tokens or the phone pairing), or restore from one (the newest backup unless they give a path). Restoring changes settings, so it asks first.',
+      description: 'Back up their Alfred settings to a file (Documents, Alfred backups; never keys, tokens or the phone pairing), or restore from one (the newest backup unless they give a path). Restoring changes settings, so it asks first.',
       parameters: z.object({ action: z.enum(['backup', 'restore']), path: z.string().optional() }), executionMode: 'sequential',
       execute: async ({ action, path: p }, ctx) => {
         if (!kit?.backup) return 'Backups are not available here.';
@@ -1518,7 +1518,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'health_check',
-      description: `Check every part of Jarvis (sign-in, voice and mic, camera, phone link, internet, disk, helpers) when ${userName} asks if everything works, or something seems broken. Returns what's wrong and how to fix it; tell them the problems first, briefly.`,
+      description: `Check every part of Alfred (sign-in, voice and mic, camera, phone link, internet, disk, helpers) when ${userName} asks if everything works, or something seems broken. Returns what's wrong and how to fix it; tell them the problems first, briefly.`,
       parameters: z.object({}),
       execute: async () => (desk?.health ? desk.health() : 'The health check is not available here.'),
     },

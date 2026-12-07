@@ -15,7 +15,7 @@ const msg = (who, text, extra = {}) => ({ chat: who.chat, user: who.user, name: 
 function fakeTransport() {
   const sent = [];
   const t = { name: 'fake', max: 4000, sent, opened: 0, closed: 0, handlers: null,
-    check: async (tok) => { if (tok !== 'good') throw new Error('bad token'); return { username: 'My Jarvis', id: '99' }; },
+    check: async (tok) => { if (tok !== 'good') throw new Error('bad token'); return { username: 'My Alfred', id: '99' }; },
     send: async (tok, chat, text) => { sent.push({ tok, chat, text }); },
     open(h) { t.opened++; t.handlers = h; return { close: () => { t.closed++; } }; } };
   return t;
@@ -99,7 +99,7 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
   assert.equal(s.tr.sent.at(-1).chat, 'dm-42');
   assert.equal(await s.phone.ended({ id: 'ag2', state: 'done', result: {} }), false, 'answered once');
   assert.equal(await s.phone.ended({ id: 'other', state: 'done', result: {} }), false, "not the phone's");
-  // Old messages (sent while Jarvis was closed) aren't acted on.
+  // Old messages (sent while Alfred was closed) aren't acted on.
   const before = s.started.length;
   await s.phone.start();
   await s.phone.handle(msg(OWNER, 'stale', { date: Date.now() - 3600_000 }));
@@ -129,7 +129,7 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
   assert.equal(c.phone.state().error, null);
   c.tr.handlers.onError(TOKEN_GONE, true);
   assert.equal(c.phone.state().on, false);
-  assert.equal(await c.phone.check('good').then((r) => r.username), 'My Jarvis');
+  assert.equal(await c.phone.check('good').then((r) => r.username), 'My Alfred');
 }
 
 // Discord: the token is checked, the gateway is told who we are with direct messages only, beats, reconnects,
@@ -139,7 +139,7 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
   const fetchImpl = async (url, o) => {
     calls.push({ url, o });
     if (url.endsWith('/users/@me')) return o.headers.authorization === 'Bot aaaaaaaaaaaaaaaaaaaaaaaa.bbbbbb.cccccccccccccccccccccccccccc'
-      ? { status: 200, json: async () => ({ id: '555', username: 'My Jarvis', bot: true }) } : { status: 401, json: async () => ({ message: '401: Unauthorized' }) };
+      ? { status: 200, json: async () => ({ id: '555', username: 'My Alfred', bot: true }) } : { status: 401, json: async () => ({ message: '401: Unauthorized' }) };
     return { status: 200, json: async () => ({ id: 'm1' }) };
   };
   const sockets = [];
@@ -149,7 +149,7 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
   const TOKEN = 'aaaaaaaaaaaaaaaaaaaaaaaa.bbbbbb.cccccccccccccccccccccccccccc';
   await assert.rejects(d.check('nope'), /doesn't look like a Discord bot token/);
   await assert.rejects(d.check('zzzzzzzzzzzzzzzzzzzzzzzz.bbbbbb.cccccccccccccccccccccccccccc'), (e) => /didn't accept/.test(e.message) && !e.message.includes('zzzz'));
-  assert.deepEqual(await d.check(TOKEN), { username: 'My Jarvis', id: '555' });
+  assert.deepEqual(await d.check(TOKEN), { username: 'My Alfred', id: '555' });
   assert.equal(discordInvite('555'), 'https://discord.com/oauth2/authorize?client_id=555&scope=bot&permissions=0');
   const got = [], errors = [];
   let ok = 0;
@@ -270,7 +270,7 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
 {
   const b = phoneBrief('yes', 'Dee', true, [{ who: 'you', text: 'type hi in notepad' }, { who: 'jarvis', text: 'Typed. Save it?' }]);
   assert.match(b, /"""\nyes\n"""/);
-  assert.match(b, /Dee: type hi in notepad\nJarvis: Typed\. Save it\?/);
+  assert.match(b, /Dee: type hi in notepad\nAlfred: Typed\. Save it\?/);
   assert.match(b, /do exactly what it says/);
   assert.doesNotMatch(phoneBrief('hi'), /Earlier in this phone chat/);
 }

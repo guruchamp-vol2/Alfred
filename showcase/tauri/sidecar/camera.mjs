@@ -4,17 +4,17 @@
 // message and the page answers with a camera_frame message carrying a JPEG.
 //   ui({kind:'camera_snap', id, device?})  → page
 //   {type:'camera_frame', id, ok, data?, w?, h?, error?}  ← page   (data: base64 JPEG; error: denied | none | busy | other)
-// Nothing is kept unless they ask: the frame goes to the model the user picked (like a screenshot) and, when Jarvis
+// Nothing is kept unless they ask: the frame goes to the model the user picked (like a screenshot) and, when Alfred
 // shows where a thing is, onto a photo card. It reaches disk only when they ask to save it into their notes
 // (save_photo, through the same write checks as write_file); camera memory keeps words, never pictures.
 
 export const CAMERA_TIMEOUT = 20_000;
-export const CAMERA_OFF = 'The camera is switched off. Tell the user to turn on "Use the camera" on the Camera & hands page of the Jarvis panel if they want you to look; it stays off until they do.';
+export const CAMERA_OFF = 'The camera is switched off. Tell the user to turn on "Use the camera" on the Camera & hands page of the Alfred panel if they want you to look; it stays off until they do.';
 
 /** Plain words for a failed photo, by the page's error code. */
 export function cameraError(code, message = '') {
   switch (code) {
-    case 'denied': return "I'm not allowed to use the camera. Allow camera access for Jarvis (Windows: Settings > Privacy & security > Camera, with \"Let desktop apps access your camera\" on; Mac: System Settings > Privacy & Security > Camera), then try again.";
+    case 'denied': return "I'm not allowed to use the camera. Allow camera access for Alfred (Windows: Settings > Privacy & security > Camera, with \"Let desktop apps access your camera\" on; Mac: System Settings > Privacy & Security > Camera), then try again.";
     case 'none': return "I can't find a camera on this computer.";
     case 'busy': return 'The camera is busy in another app (a video call?). Try again when it is free.';
     case 'timeout': return 'The camera took too long to answer.';
@@ -103,10 +103,10 @@ export function ago(ms) {
 // ---------- camera memory ----------
 // "Where did I last see my keys?": with "Remember where things are" on (off by default, and only with the camera on),
 // each find leaves one line of text, the thing and where it was. Never the picture. Kept 30 days, at most 60 lines,
-// in ~/Jarvis/Data/sightings.json; turning the setting off forgets them all.
+// in ~/Alfred/Data/sightings.json; turning the setting off forgets them all.
 export const SIGHT_KEEP_MS = 30 * 24 * 3600_000;
 export const SIGHT_MAX = 60;
-export const MEMORY_OFF = 'Camera memory is off, so nothing about where things were is kept. Tell the user they can turn on "Remember where things are" on the Camera & hands page of the Jarvis panel (with the camera on); then look through the camera instead.';
+export const MEMORY_OFF = 'Camera memory is off, so nothing about where things were is kept. Tell the user they can turn on "Remember where things are" on the Camera & hands page of the Alfred panel (with the camera on); then look through the camera instead.';
 const FILLER = new Set(['my', 'the', 'a', 'an', 'our', 'his', 'her', 'their', 'your', 'of', 'pair', 'set', 'some']);
 /** The words that name a thing, without "my", "the" and plurals: "My car keys" → ["car", "key"]. */
 export function thingWords(s) {

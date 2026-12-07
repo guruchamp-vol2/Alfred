@@ -184,7 +184,7 @@ assert.deepEqual(describe('camera_memory', { thing: 'keys', seen_where: 'here' }
   assert.match(panel, /toggle\('Use the camera'/);
   assert.match(host, /if \(m\.kind === 'camera_snap'\) \{ snapCamera\(m\); return; \}/);
   assert.match(host, /for \(const t of stream\?\.getTracks\(\) \?\? \[\]\) t\.stop\(\);/, 'the camera is closed after every photo');
-  const plist = src('../../src-tauri/Info.plist'), ent = src('../../src-tauri/Jarvis.entitlements');
+  const plist = src('../../src-tauri/Info.plist'), ent = src('../../src-tauri/Alfred.entitlements');
   assert.match(plist, /NSCameraUsageDescription/);
   assert.match(ent, /com\.apple\.security\.device\.camera/);
 }

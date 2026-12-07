@@ -17,7 +17,7 @@
 // The air mouse moves the real pointer through the shell (air_mouse), keys and typing go through air_key and air_type
 // (Windows only for now). Gestures and the arithmetic live in airgesture.js; sounds for piano and drums in airmusic.js.
 (() => {
-  const R = window.Jarvis;
+  const R = window.Alfred;
   if (!R || typeof document === 'undefined' || !R.airGesture) return;
   const G = R.airGesture;
   const invoke = window.__TAURI__?.core?.invoke;
@@ -94,7 +94,7 @@
     const real = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const u = typeof input === 'string' ? input : input?.url ?? String(input);
-      if (/^https?:\/\/odml\.pa\.googleapis\.com\//i.test(u)) return Promise.reject(new TypeError('blocked by Jarvis'));
+      if (/^https?:\/\/odml\.pa\.googleapis\.com\//i.test(u)) return Promise.reject(new TypeError('blocked by Alfred'));
       return real(input, init);
     };
   }
@@ -674,7 +674,7 @@
     send({ type: 'air_gesture', gesture: name, action: a }); // the sidecar's actions (open an app, take a screenshot, …)
     status(`${SHAPE_ICONS[name] ?? name} → ${a.replace(/_/g, ' ')}`, 2);
   }
-  // Gestures mode: an open palm held still stops Jarvis talking (or plays/pauses media); a swipe switches desktops.
+  // Gestures mode: an open palm held still stops Alfred talking (or plays/pauses media); a swipe switches desktops.
   const volDial = G.dialWatch({ step: 40 }), scrollDial = G.dialWatch({ step: 28 });
   function gestureStep(s, list, t) {
     const h = list[0];

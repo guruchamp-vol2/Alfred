@@ -1,6 +1,6 @@
 // Your day: alarms (loud, snoozed by voice), cooking timers (several, named, on screen), habits (a daily goal, a
 // reminder now and then, a streak), birthdays, and strong passwords. Kept in Data/alarms.json, habits.json and
-// birthdays.json; timers live only while Jarvis runs.
+// birthdays.json; timers live only while Alfred runs.
 import { randomInt } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';

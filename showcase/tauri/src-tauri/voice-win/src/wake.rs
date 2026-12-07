@@ -1,18 +1,18 @@
-// The wake phrase, "Hey Jarvis": a port of WakeWord in voice/main.swift (keep the two in step). A greeting, then the
+// The wake phrase, "Hey Alfred": a port of WakeWord in voice/main.swift (keep the two in step). A greeting, then the
 // name, at the start of something said (the text's start or after a sentence end). Near-misses the recogniser writes
-// count too ("Jervis", "Jarvis's", "Jar vis"). The name can be the user's own ("Hey Friday"); the greeting stays, so
+// count too ("Jervis", "Alfred's", "Jar vis"). The name can be the user's own ("Hey Friday"); the greeting stays, so
 // the name alone in a sentence never wakes it.
 
 const GREETINGS: [&str; 5] = ["hey", "hi", "hay", "heya", "hiya"];
-// Sensitivity High and Max: more ways the recogniser writes the greeting ("A Jarvis", "Hei Jarvis", "Okay Jarvis").
+// Sensitivity High and Max: more ways the recogniser writes the greeting ("A Alfred", "Hei Alfred", "Okay Alfred").
 const MORE_GREETINGS: [&str; 10] = ["hei", "hai", "he", "a", "ok", "okay", "yo", "hello", "high", "eh"];
-const DEFAULT_NAMES: [&str; 1] = ["jarvis"];
-// Sensitivity Max, the default name only: what the recogniser often writes for a quick or quiet "Jarvis".
-const SOUNDALIKES: [&str; 12] = ["travis", "service", "jervis", "javis", "jarvas", "garvis", "charvis", "davis", "jarves", "jervice", "jarbis", "harvis"];
+const DEFAULT_NAMES: [&str; 1] = ["alfred"];
+// Sensitivity Max, the default name only: what the recogniser often writes for a quick or quiet "Alfred".
+const SOUNDALIKES: [&str; 12] = ["alfie", "alford", "alfredo", "elfred", "alfrid", "offred", "olfred", "alfried", "allfred", "elford", "alfreds", "alfread"];
 
 pub struct WakeWord {
     names: Vec<String>,
-    /// The chosen name ("Friday"); None for the default, Jarvis.
+    /// The chosen name ("Friday"); None for the default, Alfred.
     custom: Option<String>,
     /// Sensitivity: 0 normal, 1 high, 2 max (more near-misses count, and at max the name alone wakes it).
     level: u8,
@@ -24,7 +24,7 @@ impl Default for WakeWord {
     }
 }
 
-/// A word of the text, lowercased without apostrophes ("Jarvis's" -> "jarviss"), and where it sits (byte offsets).
+/// A word of the text, lowercased without apostrophes ("Alfred's" -> "jarviss"), and where it sits (byte offsets).
 pub struct Token {
     pub word: String,
     pub start: usize,
@@ -41,7 +41,7 @@ impl WakeWord {
         self.custom.as_deref()
     }
 
-    /// Sets the name after the greeting; None, "" or Jarvis goes back to Jarvis. Letters only, 4 to 20 of them (the
+    /// Sets the name after the greeting; None, "" or Alfred goes back to Alfred. Letters only, 4 to 20 of them (the
     /// rule in sidecar/wakename.mjs); anything else is refused (returns false) and the name stays as it was.
     pub fn set_name(&mut self, raw: Option<&str>) -> bool {
         let w: String = raw.unwrap_or("").to_lowercase().chars().filter(|c| c.is_alphabetic()).collect();
@@ -69,7 +69,7 @@ impl WakeWord {
     }
 
     /// Whether a heard word (within the allowed edits) is shaped like the name: the same first letter, and at most
-    /// one letter short. The default, Jarvis, follows the same rule as a name of the user's own.
+    /// one letter short. The default, Alfred, follows the same rule as a name of the user's own.
     fn plausible(&self, heard: &str) -> bool {
         self.names.first().is_some_and(|n| heard.chars().next() == n.chars().next() && heard.chars().count() + 1 >= n.chars().count())
     }
@@ -80,7 +80,7 @@ impl WakeWord {
     }
 
     /// Edits allowed for the next word (one fewer for two words joined). A short name must be heard exactly ("Nova"
-    /// mustn't take "Nora"); 6 or 7 letters (Jarvis) allow one edit, longer ones two. High and max allow one more
+    /// mustn't take "Nora"); 6 or 7 letters (Alfred) allow one edit, longer ones two. High and max allow one more
     /// (a name under 6 letters still gets at most one).
     fn allowed_edits(&self) -> i64 {
         let n = self.names.first().map_or(0, |n| n.chars().count());
@@ -115,7 +115,7 @@ impl WakeWord {
     pub fn scan(&self, text: &str) -> Scan {
         let words = tokens(text);
         let mut closest: Option<usize> = None;
-        // Max: the name alone, as the first word or two of something said ("Jarvis, what's the time?").
+        // Max: the name alone, as the first word or two of something said ("Alfred, what's the time?").
         if self.level >= 2 {
             for (i, w) in words.iter().enumerate().take(2) {
                 if let Some(d) = self.name_match(&w.word, self.allowed_edits()) {
@@ -136,7 +136,7 @@ impl WakeWord {
             // Up to two stray words may come first ("um", "okay", a cough heard as "the"); live text rarely has a full stop.
             // High allows four; max finds the phrase anywhere.
             let at_start = self.level >= 2 || i <= if self.level >= 1 { 4 } else { 2 } || before.contains(['.', '?', '!']);
-            // Only spaces or a comma between greeting and name ("Hey, Jarvis").
+            // Only spaces or a comma between greeting and name ("Hey, Alfred").
             if !text[w.end..words[i + 1].start].chars().all(|c| c == ' ' || c == ',') {
                 continue;
             }
@@ -229,32 +229,32 @@ mod tests {
     fn the_phrase_and_its_near_misses() {
         let w = WakeWord::default();
         for (text, want) in [
-            ("Hey Jarvis", Some("")),
-            ("Hey Jarvis, open Safari.", Some("open Safari.")),
-            ("hey jarvis open safari", Some("open safari")),
-            ("Hey, Jarvis.", Some("")),
-            ("Hi Jarvis what time is it?", Some("what time is it?")),
-            ("Hey Jervis, open Notes", Some("open Notes")),
-            ("Hey Jarvis's, open Notes", Some("open Notes")),
-            ("Hey Jarvi", Some("")),
-            ("Hey Jar vis, hello", Some("hello")),
-            ("Hey Jars", None),
-            ("That's it. Hey Jarvis, open Mail", Some("open Mail")),
-            ("HEY JARVIS! What's on today?", Some("What's on today?")),
-            ("Hey Jarvis\u{2019} open notes", Some("open notes")),
-            ("Hey Travis", None),
-            ("Hey Service", None),
+            ("Hey Alfred", Some("")),
+            ("Hey Alfred, open Safari.", Some("open Safari.")),
+            ("hey alfred open safari", Some("open safari")),
+            ("Hey, Alfred.", Some("")),
+            ("Hi Alfred what time is it?", Some("what time is it?")),
+            ("Hey Alfrid, open Notes", Some("open Notes")),
+            ("Hey Alfred's, open Notes", Some("open Notes")),
+            ("Hey Alfre", Some("")),
+            ("Hey Al fred, hello", Some("hello")),
+            ("Hey Alf", None),
+            ("That's it. Hey Alfred, open Mail", Some("open Mail")),
+            ("HEY ALFRED! What's on today?", Some("What's on today?")),
+            ("Hey Alfred\u{2019} open notes", Some("open notes")),
+            ("Hey Elford", None),
+            ("Hey Offred", None),
             ("Hey Harvey", None),
-            ("Hey jars is ready", None),
-            ("Jarvis is great", None),
-            ("I told him hey Jarvis", None),
-            ("Um hey Jarvis, open Mail", Some("open Mail")),
-            ("Okay, hi Jarvis", Some("")),
-            ("The hey Jervis what time is it", Some("what time is it")),
-            ("So I said hey Jarvis", None),
+            ("Hey alf is ready", None),
+            ("Alfred is great", None),
+            ("I told him hey Alfred", None),
+            ("Um hey Alfred, open Mail", Some("open Mail")),
+            ("Okay, hi Alfred", Some("")),
+            ("The hey Alfrid what time is it", Some("what time is it")),
+            ("So I said hey Alfred", None),
             ("Hey there", None),
             ("Hey", None),
-            ("Hey. Jarvis", None),
+            ("Hey. Alfred", None),
             ("", None),
         ] {
             check(&w, text, want);
@@ -283,7 +283,7 @@ mod tests {
             ("Hey Fryday, open Notes", Some("open Notes")),
             ("Hey Fri day, hello", Some("hello")),
             ("Hey Monday", None),
-            ("Hey Jarvis", None),
+            ("Hey Alfred", None),
             ("Friday is great", None),
             ("I told him hey Friday", None),
         ] {
@@ -292,11 +292,11 @@ mod tests {
         assert!(w.set_name(Some("Nova")));
         check(&w, "Hey Nova, play music", Some("play music"));
         check(&w, "Hey Nora", None);
-        assert!(w.set_name(Some("Jarvis")), "the default's own name");
+        assert!(w.set_name(Some("Alfred")), "the default's own name");
         assert_eq!(w.custom(), None);
         assert!(w.set_name(Some("")));
         assert_eq!(w.custom(), None);
-        check(&w, "Hey Jarvis, open Mail", Some("open Mail"));
+        check(&w, "Hey Alfred, open Mail", Some("open Mail"));
         check(&w, "Hey Friday", None);
         assert!(w.set_name(None));
     }
@@ -305,34 +305,34 @@ mod tests {
     fn sensitivity() {
         let mut w = WakeWord::default();
         // Normal: the strict rules above.
-        for t in ["A Jarvis", "Okay Jarvis", "Jarvis, open Mail", "Hey Travis", "Hey Jarbas"] {
+        for t in ["A Alfred", "Okay Alfred", "Alfred, open Mail", "Hey Elford", "Hey Alvrid"] {
             check(&w, t, None);
         }
         // High: more greetings, one more edit, the phrase a little later.
         w.set_level(1);
-        check(&w, "A Jarvis, open Mail", Some("open Mail"));
-        check(&w, "Okay Jarvis", Some(""));
-        check(&w, "Hey Jarbas", Some(""));
-        check(&w, "um so like hey Jarvis", Some(""));
-        check(&w, "Jarvis, open Mail", None);
-        check(&w, "Hey Travis", None);
+        check(&w, "A Alfred, open Mail", Some("open Mail"));
+        check(&w, "Okay Alfred", Some(""));
+        check(&w, "Hey Alvrid", Some(""));
+        check(&w, "um so like hey Alfred", Some(""));
+        check(&w, "Alfred, open Mail", None);
+        check(&w, "Hey Elford", None);
         // Max: the name alone at the start, the usual mishearings, the phrase anywhere.
         w.set_level(9);
         assert_eq!(w.level(), 2);
-        check(&w, "Jarvis, open Mail", Some("open Mail"));
-        check(&w, "Um Jarvis what time is it", Some("what time is it"));
-        check(&w, "Hey Travis, open Mail", Some("open Mail"));
-        check(&w, "Service, what's up", Some("what's up"));
-        check(&w, "So I said hey Jarvis", Some(""));
-        check(&w, "Hey Jarvis", Some(""));
+        check(&w, "Alfred, open Mail", Some("open Mail"));
+        check(&w, "Um Alfred what time is it", Some("what time is it"));
+        check(&w, "Hey Elford, open Mail", Some("open Mail"));
+        check(&w, "Alfie, what's up", Some("what's up"));
+        check(&w, "So I said hey Alfred", Some(""));
+        check(&w, "Hey Alfred", Some(""));
         // Still not just anything.
         check(&w, "Hey there", None);
         check(&w, "Open the mail app", None);
         check(&w, "I like Harvard", None);
-        // A name of their own keeps the level, and gets no soundalikes of Jarvis.
+        // A name of their own keeps the level, and gets no soundalikes of Alfred.
         assert!(w.set_name(Some("Friday")));
         check(&w, "Friday, lights", Some("lights"));
-        check(&w, "Travis, lights", None);
+        check(&w, "Elford, lights", None);
         assert!(w.set_name(None));
         assert_eq!(w.level(), 2, "the level stays when the name changes");
     }

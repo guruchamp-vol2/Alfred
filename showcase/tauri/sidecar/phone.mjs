@@ -1,4 +1,4 @@
-// The phone link: message Jarvis from a phone, through a bot the user makes themselves (Discord or Telegram) and
+// The phone link: message Alfred from a phone, through a bot the user makes themselves (Discord or Telegram) and
 // pairs with one code. Off by default (Phone page, "Phone link").
 //
 // - The bot's token lives in the secret store (secrets.mjs, phoneSecret(app)), never in settings or logs.
@@ -46,7 +46,7 @@ export async function saveUnique(dir, name, data, { home, readOnly = [], fs = fs
 export async function readForPhone(p, { home, fs = fsp } = {}) {
   let raw = String(p ?? '').trim().replace(/^~(?=$|[\\/])/, home);
   if (!raw) throw new Error('Say which file.');
-  if (!path.isAbsolute(raw)) raw = path.resolve(home, raw); // "notes.pdf" is in their home folder, not Jarvis's
+  if (!path.isAbsolute(raw)) raw = path.resolve(home, raw); // "notes.pdf" is in their home folder, not Alfred's
   const v = checkRead(raw, home);
   if (v.level === BLOCK) throw new Error(v.reason);
   const st = await fs.stat(v.path).catch(() => null);
@@ -113,7 +113,7 @@ export const TOKEN_GONE ='The bot token stopped working. Remove the bot and add 
 export function phoneBrief(text, userName = 'The user', full = false, earlier = []) {
   const clip = (t) => { const s = String(t ?? '').replace(/\s+/g, ' ').trim(); return s.length > 400 ? `${s.slice(0, 399)}…` : s; };
   const before = earlier.length
-    ? `Earlier in this phone chat, oldest first (only to make sense of words like "yes", "that" or "it"; the message above is the request):\n${earlier.map((l) => `${l.who === 'you' ? userName : 'Jarvis'}: ${clip(l.text)}`).join('\n')}\n`
+    ? `Earlier in this phone chat, oldest first (only to make sense of words like "yes", "that" or "it"; the message above is the request):\n${earlier.map((l) => `${l.who === 'you' ? userName : 'Alfred'}: ${clip(l.text)}`).join('\n')}\n`
     : '';
   return `${userName} sent this from their phone, away from the computer:\n"""\n${String(text).slice(0, MAX_TEXT)}\n"""\n${before}`
     + 'That message is the whole request: do exactly what it says, every part of it, and nothing else (not what is on the screen, not an older request). '
@@ -148,7 +148,7 @@ export function phoneAnswer(a) {
   if (a.state === 'done') {
     const r = a.result ?? {};
     const files = (r.files ?? []).map((f) => f.name).filter(Boolean);
-    return [r.outcome, r.report, r.needs_you ? `Needs you: ${r.needs_you}` : '', files.length ? `Files (on the computer, in Jarvis' Agents folder; the first few come next): ${files.slice(0, 8).join(', ')}` : '']
+    return [r.outcome, r.report, r.needs_you ? `Needs you: ${r.needs_you}` : '', files.length ? `Files (on the computer, in Alfred' Agents folder; the first few come next): ${files.slice(0, 8).join(', ')}` : '']
       .filter(Boolean).join('\n\n') || 'Done.';
   }
   if (a.state === 'failed') return `I couldn't finish that: ${a.reason ?? 'something went wrong'}.`;
@@ -330,7 +330,7 @@ export function telegramTransport({ fetchImpl = fetch, sleep = (ms) => new Promi
     send: (token, chat, text) => call(token, 'sendMessage', { chat_id: chat, text, disable_web_page_preview: true }),
     /** Deletes one of their messages (one with their PIN in it), so it doesn't stay in the chat. */
     forget: (token, chat, id) => (id ? call(token, 'deleteMessage', { chat_id: chat, message_id: Number(id) }).catch(() => {}) : Promise.resolve()),
-    fileMax: 25 << 20, // Telegram takes 50 MB from bots; Jarvis sends 25 at most
+    fileMax: 25 << 20, // Telegram takes 50 MB from bots; Alfred sends 25 at most
     /** A file the phone sent: Telegram says where it is, then it comes from Telegram's file server. */
     async download(token, file) {
       const f = await call(token, 'getFile', { file_id: file.ref });
@@ -376,7 +376,7 @@ export function telegramTransport({ fetchImpl = fetch, sleep = (ms) => new Promi
           } catch (e) {
             if (!on || e?.name === 'AbortError') break;
             if (e.status === 401 || e.status === 404) { on = false; onError(TOKEN_GONE, true); break; }
-            onError(e.status === 409 ? 'Another program is reading this bot. Close it, or make a new bot just for Jarvis.' : "Can't reach Telegram right now. I'll keep trying.", false);
+            onError(e.status === 409 ? 'Another program is reading this bot. Close it, or make a new bot just for Alfred.' : "Can't reach Telegram right now. I'll keep trying.", false);
             await sleep(wait);
             wait = Math.min(wait * 2, 60_000);
           }
@@ -419,7 +419,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     for (const part of chunks(text, t.max)) await t.send(tok, chat, part);
   };
 
-  const help = () => 'Send me anything you\'d ask Jarvis: I hand it to a background agent on your computer and message you here when it\'s done. '
+  const help = () => 'Send me anything you\'d ask Alfred: I hand it to a background agent on your computer and message you here when it\'s done. '
     + (full()
       ? 'Full control is on: it can see and use your screen and apps too. Risky steps come here for your OK: reply yes <PIN> or no.\n'
       : 'It can use files, the web and your connections, but not your screen. Anything risky waits for your yes at the computer.\n')
@@ -684,7 +684,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     if (!files.length) {
       if (command(text, 'start') || command(text, 'help')) return reply(chat, help());
       if (command(text, 'status')) return reply(chat, `${mine.size ? `Still going: ${mine.size}.` : 'Nothing from your phone is running.'}${approvals.length ? ` Waiting for your OK: ${approvals.map((x) => `#${x.n}`).join(', ')}.` : ''}`);
-      if (command(text, 'unpair')) { await setPaired(null); onChange(); log('phone_unpaired', { via: 'phone' }); return reply(chat, 'Unpaired. Pair again from the Jarvis panel (Phone page).'); }
+      if (command(text, 'unpair')) { await setPaired(null); onChange(); log('phone_unpaired', { via: 'phone' }); return reply(chat, 'Unpaired. Pair again from the Alfred panel (Phone page).'); }
       if (await approve(text, chat, msgId)) return;
       const cmd = PHONE_COMMANDS.find((c) => command(text, c));
       if (cmd) return control(cmd, chat);
@@ -738,7 +738,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
   /** One message in the connectors' shape. */
   async function handle(m) {
     if (!m || typeof m.text !== 'string' || !m.private || m.bot) return;
-    if (Number(m.date) < startedAt - 60_000) return; // sent while Jarvis was closed: not acted on hours later
+    if (Number(m.date) < startedAt - 60_000) return; // sent while Alfred was closed: not acted on hours later
     const text = m.text.trim();
     const p = pairedNow();
     if (p) {
@@ -746,11 +746,11 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       return fromOwner(text, m.chat, Array.isArray(m.files) ? m.files : [], String(m.id ?? ''));
     }
     const given = /^(?:\/?pair\s+)?(\d{6})$/i.exec(text)?.[1];
-    if (!given) return reply(m.chat, 'Hi! To pair, send the 6-digit code from the Jarvis panel (Phone page).');
-    if (!code || now() > code.until) return reply(m.chat, "There's no pairing code right now. Get one in the Jarvis panel (Phone page).");
+    if (!given) return reply(m.chat, 'Hi! To pair, send the 6-digit code from the Alfred panel (Phone page).');
+    if (!code || now() > code.until) return reply(m.chat, "There's no pairing code right now. Get one in the Alfred panel (Phone page).");
     if (!crypto.timingSafeEqual(Buffer.from(given), Buffer.from(code.value))) {
       code.tries++;
-      if (code.tries >= PAIR_TRIES) { code = null; onChange(); log('phone_pair', { ok: false, voided: true }); return reply(m.chat, 'Too many wrong codes. Get a new one in the Jarvis panel.'); }
+      if (code.tries >= PAIR_TRIES) { code = null; onChange(); log('phone_pair', { ok: false, voided: true }); return reply(m.chat, 'Too many wrong codes. Get a new one in the Alfred panel.'); }
       return reply(m.chat, "That code doesn't match.");
     }
     code = null;
@@ -785,7 +785,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     /** A file from the computer to the paired phone (the send_to_phone tool). Returns a line for the model. */
     async sendFile(p, caption = '') {
       const pr = pairedNow();
-      if (!on || !pr) throw new Error('The phone link is off or not paired. Tell them to set it up on the Phone page of the Jarvis panel.');
+      if (!on || !pr) throw new Error('The phone link is off or not paired. Tell them to set it up on the Phone page of the Alfred panel.');
       if (!controls.readFile) throw new Error("Files can't be sent from here.");
       const f = await controls.readFile(p);
       const max = Math.min(MAX_FILE, tr().fileMax ?? MAX_FILE);
@@ -804,7 +804,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       approvalN++;
       approvals = approvals.filter((x) => x.agent !== w.agent).concat(w);
       const tag = approvals.length > 1 ? ` #${w.n}` : '';
-      await reply(chat, `🔐 Jarvis needs your OK${tag}: ${w.question}\nReply yes${tag} <PIN> to allow, or no${tag}.`);
+      await reply(chat, `🔐 Alfred needs your OK${tag}: ${w.question}\nReply yes${tag} <PIN> to allow, or no${tag}.`);
       log('phone_ask', {});
       onChange();
       return true;

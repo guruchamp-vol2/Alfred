@@ -188,5 +188,5 @@
     return null;
   }
   const api = { blocks, inline, flat, text: flatText, BOLD, CODE, ITAL, LINK };
-  (globalThis.Jarvis ??= {}).md = api;
+  (globalThis.Alfred ??= {}).md = api;
 })();

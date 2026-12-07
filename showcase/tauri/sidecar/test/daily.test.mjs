@@ -182,7 +182,7 @@ const tmp = (n) => fs.mkdtempSync(path.join(os.tmpdir(), `jarvis-${n}-`));
   assert.match(hw, /"ocr-text" =>/); assert.match(hw, /"ocr-file" =>/);
   const host = read('../../../jarvis/host.js');
   assert.match(host, /m\.kind === 'captions' \|\| m\.kind === 'qr' \|\| m\.kind === 'timers' \|\| m\.kind === 'ambience'/);
-  assert.match(host, /if \(m\.type === 'caption'\) \{ Jarvis\.extras\?\.caption\(m\.text\)/);
+  assert.match(host, /if \(m\.type === 'caption'\) \{ Alfred\.extras\?\.caption\(m\.text\)/);
   const html = read('../../../desktop.html');
   assert.ok(html.indexOf('jarvis/qr.js') < html.indexOf('jarvis/extras.js') && html.indexOf('jarvis/extras.js') < html.indexOf('jarvis/host.js'));
   const side = read('../sidekick.mjs');

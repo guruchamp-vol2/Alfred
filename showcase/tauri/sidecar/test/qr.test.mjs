@@ -7,7 +7,7 @@ import vm from 'node:vm';
 
 const sandbox = { window: {}, TextEncoder, Math, Array };
 vm.runInNewContext(fs.readFileSync(new URL('../../../jarvis/qr.js', import.meta.url), 'utf8'), sandbox);
-const qr = sandbox.window.Jarvis.qr;
+const qr = sandbox.window.Alfred.qr;
 
 // ---- an independent reader
 const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26], BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];

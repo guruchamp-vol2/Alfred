@@ -1,4 +1,4 @@
-// Making Jarvis smarter, the parts that are plain logic (sidekick.mjs and agents.mjs wire them in):
+// Making Alfred smarter, the parts that are plain logic (sidekick.mjs and agents.mjs wire them in):
 // learning about them during a conversation (not only when it ends), a daily recap, choosing a model by how hard a
 // request is, seeing the screen when they say "this", project memory, routine ideas from their screen time, and
 // nudging a background agent that has gone quiet. No model calls here, so test/smarts.test.mjs checks it all.

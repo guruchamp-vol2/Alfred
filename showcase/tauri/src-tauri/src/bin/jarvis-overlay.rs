@@ -1,4 +1,4 @@
-// A GTK layer-shell host for the Jarvis desktop page.
+// A GTK layer-shell host for the Alfred desktop page.
 //
 // The Tauri app runs under XWayland for window placement and pointer access, and Hyprland
 // deliberately ignores input regions on toplevels, so a Tauri overlay cannot be click-through.

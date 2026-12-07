@@ -147,8 +147,8 @@ jobs:
         if: runner.os == 'Windows'
         run: src-tauri/binaries/jarvis-hands-x86_64-pc-windows-msvc.exe --smoke
 
-      # The debug app starts under a virtual X screen, moves the old-layout sidekick.json into Jarvis/Data, starts its
-      # sidecar (its "start" log line, in Jarvis/Data/logs) and keeps running; a
+      # The debug app starts under a virtual X screen, moves the old-layout sidekick.json into Alfred/Data, starts its
+      # sidecar (its "start" log line, in Alfred/Data/logs) and keeps running; a
       # second launch with --summon reaches it (single instance over D-Bus) and the overlay reports its click areas.
       - name: Smoke test the Linux app
         if: runner.os == 'Linux'
@@ -164,7 +164,7 @@ jobs:
           for _ in $(seq 60); do
             sleep 1
             kill -0 $pid 2>/dev/null || break
-            if grep -qs ' start ' "$JARVIS_DATA_DIR"/Jarvis/Data/logs/*.log; then started=true; break; fi
+            if grep -qs ' start ' "$JARVIS_DATA_DIR"/Alfred/Data/logs/*.log; then started=true; break; fi
           done
           shaped=false
           if $started; then
@@ -179,17 +179,17 @@ jobs:
           alive=false; kill -0 $pid 2>/dev/null && alive=true
           kill $pid 2>/dev/null
           if ! { $started && $alive && $shaped; }; then
-            tail -40 "$RUNNER_TEMP/app.log"; tail -40 "$HOME/Jarvis/Data/logs/sidekick.log" "$JARVIS_DATA_DIR"/Jarvis/Data/logs/*.log 2>/dev/null
-            echo "Jarvis didn't start properly (sidecar started: $started, still running: $alive, Jarvis on screen: $shaped)"; exit 1
+            tail -40 "$RUNNER_TEMP/app.log"; tail -40 "$HOME/Alfred/Data/logs/sidekick.log" "$JARVIS_DATA_DIR"/Alfred/Data/logs/*.log 2>/dev/null
+            echo "Alfred didn't start properly (sidecar started: $started, still running: $alive, Alfred on screen: $shaped)"; exit 1
           fi
-          echo "Jarvis started its sidecar and showed Jarvis (pid $pid)"
+          echo "Alfred started its sidecar and showed Alfred (pid $pid)"
           SH
           dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash "$RUNNER_TEMP/smoke.sh"
 
       # Under GNOME's window manager (Mutter, X11) the overlay must not end up maximized: Mutter auto-maximizes a new
       # resizable window covering most of the screen, and a maximized window above a fullscreen app keeps GNOME's top
       # bar and dock up (#78). Mutter 46 (Ubuntu 24.04's; newer ones have no X11 session) runs in a container on the
-      # same virtual screen. The overlay is the biggest Jarvis window kept above the others.
+      # same virtual screen. The overlay is the biggest Alfred window kept above the others.
       - name: Check the Linux overlay under Mutter
         if: runner.os == 'Linux'
         run: |
@@ -222,7 +222,7 @@ jobs:
           overlay='' area=0
           for _ in $(seq 60); do
             sleep 1
-            for id in $(xdotool search --onlyvisible --name '^Jarvis$' 2>/dev/null); do
+            for id in $(xdotool search --onlyvisible --name '^Alfred$' 2>/dev/null); do
               xprop -id "$id" _NET_WM_STATE | grep -q _NET_WM_STATE_ABOVE || continue
               a=$(xwininfo -id "$id" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w * h}')
               if [ "$a" -gt "$area" ]; then overlay=$id area=$a; fi
@@ -230,7 +230,7 @@ jobs:
             [ "$area" -gt 1000000 ] && break
           done
           sleep 3
-          for id in $(xdotool search --onlyvisible --name '^Jarvis$' 2>/dev/null); do
+          for id in $(xdotool search --onlyvisible --name '^Alfred$' 2>/dev/null); do
             echo "window $id ($(xwininfo -id "$id" | awk '/Width:/{w=$2} /Height:/{h=$2} END{print w "x" h}')): $(xprop -id "$id" _NET_WM_STATE)"
           done
           if [ "$area" -le 1000000 ]; then
@@ -253,7 +253,7 @@ jobs:
           $data = Join-Path $env:RUNNER_TEMP 'jarvis-data'
           $env:JARVIS_DATA_DIR = $data
           $p = Start-Process -FilePath src-tauri/target/debug/jarvis.exe -PassThru
-          $logs = Join-Path $data 'Jarvis/Data/logs'
+          $logs = Join-Path $data 'Alfred/Data/logs'
           $started = $false
           for ($i = 0; $i -lt 60; $i++) {
             Start-Sleep -Seconds 1
@@ -263,7 +263,7 @@ jobs:
           $alive = -not $p.HasExited
           if ($alive) { taskkill /PID $p.Id /T /F | Out-Null }
           if (-not ($started -and $alive)) {
-            Get-Content (Join-Path $env:USERPROFILE 'Jarvis/Data/logs/sidekick.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
-            throw "Jarvis didn't start its sidecar (started: $started, still running: $alive)"
+            Get-Content (Join-Path $env:USERPROFILE 'Alfred/Data/logs/sidekick.log') -ErrorAction SilentlyContinue | Select-Object -Last 40
+            throw "Alfred didn't start its sidecar (started: $started, still running: $alive)"
           }
-          "Jarvis started its sidecar (pid $($p.Id))"
+          "Alfred started its sidecar (pid $($p.Id))"

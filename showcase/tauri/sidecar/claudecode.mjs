@@ -1,6 +1,6 @@
 // "Sign in with Claude" runs replies through Claude Code: it drives the model loop with our system prompt, and our
 // tools are served to it as an in-process MCP server. Ported from GG Coder's core/claude-code (loop, events,
-// tool-bridge), cut to what Jarvis uses. ClaudeCodeAgent has the surface sidekick.mjs uses of gg-agent's Agent.
+// tool-bridge), cut to what Alfred uses. ClaudeCodeAgent has the surface sidekick.mjs uses of gg-agent's Agent.
 import { query as sdkQuery, startup as sdkStartup } from '@anthropic-ai/claude-agent-sdk';
 import { AgentStream, argumentHints, capToolResults, unknownToolMessage } from '@kenkaiiii/gg-agent';
 import { environmentSecrets, redactValue, resolveToolSchema } from '@kenkaiiii/gg-ai';
@@ -358,7 +358,7 @@ function sdkOptions(o, resume, link) {
     strictMcpConfig: true,
     mcpServers: { [MCP_SERVER]: bridge.config },
     allowedTools: bridge.allowedTools(),
-    canUseTool: async (name, toolInput) => (name.startsWith(TOOL_PREFIX) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: `${name} is not available in Jarvis.` }),
+    canUseTool: async (name, toolInput) => (name.startsWith(TOOL_PREFIX) ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: `${name} is not available in Alfred.` }),
     includePartialMessages: true,
     pathToClaudeCodeExecutable: o.executable,
     env: { ...(o.env ?? process.env), CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(MAX_TOOL_DESCRIPTION) },
@@ -555,7 +555,7 @@ export function claudeCodeInstaller({ resolve, ensure, log = () => {}, maxTries 
       if (bin) { tries = 0; return bin; }
       const last = running ? null : failed;
       start();
-      if (last && !running) throw new Error(`Claude Code didn't update: ${last?.message ?? last}. Quit and reopen Jarvis to try again.`);
+      if (last && !running) throw new Error(`Claude Code didn't update: ${last?.message ?? last}. Quit and reopen Alfred to try again.`);
       throw new Error(last ? `Claude Code didn't update: ${last?.message ?? last}` : CLAUDE_CODE_UPDATING);
     },
   };

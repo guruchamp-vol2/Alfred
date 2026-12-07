@@ -1,4 +1,4 @@
-// Live conversation: one wake word ("Hey Jarvis") or "let's talk" starts a back-and-forth that needs no keys. After
+// Live conversation: one wake word ("Hey Alfred") or "let's talk" starts a back-and-forth that needs no keys. After
 // every reply the mic opens again by itself; it ends when they say goodbye, press Esc, or stop talking for a while.
 // While it's on, replies are spoken like a conversation rather than read like a transcript (no captions on screen).
 
@@ -15,7 +15,7 @@ export const wantsLive = (text) => START.test(clean(text));
 
 // The whole of what they said is a goodbye: "bye", "ok thanks bye", "that's all for now", "stop talking", "we're done".
 // Not "bye" inside a sentence ("how do I say bye in French").
-const END = /^(?:(?:ok|okay|alright|right|thanks|thank you|cool|great|perfect|awesome|nice|that's it|yeah|yes|no|nope)\s+)*(?:bye|goodbye|good bye|bye bye|see you|see ya|see you later|talk later|talk to you later|later|that's all|that's all for now|that's it for now|that's everything|i'm done|we're done|done for now|end (?:the )?(?:conversation|chat|live mode)|stop (?:talking|listening|live mode)|exit live mode|good night|goodnight|cheers)(?:\s+(?:for now|then|now|thanks|thank you|bye|buddy|jarvis|mate))*$/;
+const END = /^(?:(?:ok|okay|alright|right|thanks|thank you|cool|great|perfect|awesome|nice|that's it|yeah|yes|no|nope)\s+)*(?:bye|goodbye|good bye|bye bye|see you|see ya|see you later|talk later|talk to you later|later|that's all|that's all for now|that's it for now|that's everything|i'm done|we're done|done for now|end (?:the )?(?:conversation|chat|live mode)|stop (?:talking|listening|live mode)|exit live mode|good night|goodnight|cheers)(?:\s+(?:for now|then|now|thanks|thank you|bye|buddy|jarvis|alfred|mate))*$/;
 export const saysGoodbye = (text) => END.test(clean(text));
 
 /** The live-state line while a live conversation is on (empty otherwise). */

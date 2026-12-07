@@ -97,7 +97,7 @@ static TYPING: AtomicBool = AtomicBool::new(false);
 static INK_WAIT: AtomicBool = AtomicBool::new(false);
 /// The type-to-ask pair as tap.rs bits (0: none, as on Wayland): a quick tap of it opens the text field by the cursor.
 static WRITE_CHORD: AtomicU8 = AtomicU8::new(0);
-/// The cursor is over something clickable in an overlay (a card, its buttons): a click there is on Jarvis, not the app below.
+/// The cursor is over something clickable in an overlay (a card, its buttons): a click there is on Alfred, not the app below.
 pub(crate) static OVERLAY_HOT: AtomicBool = AtomicBool::new(false);
 
 fn is_overlay(label: &str) -> bool {
@@ -165,7 +165,7 @@ fn to_onboarding(app: &AppHandle, msg: &Value) {
 
 // ---------- commands called by the page ----------
 
-/// Jarvis came on screen in this overlay (on), or left it: Esc is held only meanwhile.
+/// Alfred came on screen in this overlay (on), or left it: Esc is held only meanwhile.
 #[tauri::command]
 fn esc_watch(app: AppHandle, window: WebviewWindow, on: bool) {
     let label = window.label().to_owned();
@@ -273,7 +273,7 @@ fn other_input_down() -> bool {
     false
 }
 
-/// Windows: leaves an overlay out of every capture, so Jarvis never shows up in its own screenshots, area snaps
+/// Windows: leaves an overlay out of every capture, so Alfred never shows up in its own screenshots, area snaps
 /// or the pictures it reads text from.
 #[cfg(target_os = "windows")]
 fn exclude_from_capture(w: &WebviewWindow) {
@@ -288,7 +288,7 @@ fn exclude_from_capture(w: &WebviewWindow) {
 }
 
 /// Puts an overlay back at the top of the always-on-top windows (`force`), or only if it lost always-on-top. After
-/// sleep or a screen change Windows can leave it under other windows, and Show Jarvis then did nothing (#202).
+/// sleep or a screen change Windows can leave it under other windows, and Show Alfred then did nothing (#202).
 #[cfg(target_os = "windows")]
 fn keep_on_top(w: &WebviewWindow, force: bool) -> bool {
     #[link(name = "user32")]
@@ -313,7 +313,7 @@ fn keep_on_top(w: &WebviewWindow, force: bool) -> bool {
 const WS_EX_TOOLWINDOW: i32 = 0x80;
 /// The overlay's extended style with the tool-window bit. Chromium apps (Chrome, Edge, Teams, Discord) stop drawing
 /// video in a window they think another one fully covers, and only skip click-through and tool windows when deciding.
-/// While Jarvis is hot or dragged the overlay isn't click-through, so it blacked out video calls below it (#187).
+/// While Alfred is hot or dragged the overlay isn't click-through, so it blacked out video calls below it (#187).
 #[cfg(any(target_os = "windows", test))]
 fn overlay_ex_style(ex: i32) -> i32 {
     ex | WS_EX_TOOLWINDOW
@@ -437,7 +437,7 @@ fn set_typing(app: AppHandle, window: WebviewWindow, on: bool) {
         if !linux::unmanaged_overlay() {
             linux::activate(&window);
         }
-        // Opened from a hotkey (e.g. after an area snap), Jarvis isn't the active app and macOS 14+
+        // Opened from a hotkey (e.g. after an area snap), Alfred isn't the active app and macOS 14+
         // ignores plain focus requests, so make the overlay key directly, then ask to activate.
         #[cfg(target_os = "macos")]
         if let Ok(p) = window.ns_window() {
@@ -631,7 +631,7 @@ async fn perm_request(kind: String) -> Value {
 #[tauri::command]
 fn open_settings(pane: String) {
     const PANES: [&str; 6] = ["Privacy_Microphone", "Privacy_SpeechRecognition", "Privacy_ScreenCapture", "Privacy_FilesAndFolders", "Privacy_AllFiles", "Privacy_Accessibility"];
-    // explorer hands ms-settings: links to the Settings app. Taskbar: where Jarvis' tray icon is switched on.
+    // explorer hands ms-settings: links to the Settings app. Taskbar: where Alfred' tray icon is switched on.
     if cfg!(windows) && (pane == "privacy-microphone" || pane == "taskbar") {
         let _ = hide_console(&mut Command::new("explorer")).arg(format!("ms-settings:{pane}")).spawn();
         return;
@@ -664,7 +664,7 @@ async fn screen_check() -> Value {
 }
 
 /// Shows the hands helper's panel under System Settings for one Privacy pane ("accessibility" or
-/// "screen"): Jarvis' icon to drag into the list, in case macOS left it out. Any other kind just
+/// "screen"): Alfred' icon to drag into the list, in case macOS left it out. Any other kind just
 /// closes it. The helper waits for Settings to open and leaves once its stdin (held here) closes.
 #[tauri::command]
 fn perm_guide(app: AppHandle, kind: Option<String>) {
@@ -673,7 +673,7 @@ fn perm_guide(app: AppHandle, kind: Option<String>) {
     {
         let Some(kind) = kind.filter(|k| k == "accessibility" || k == "screen") else { return };
         let Some(bin) = helper_binary("jarvis-hands") else { return };
-        // The Jarvis.app around this binary; a dev build has none, so the panel shows text only.
+        // The Alfred.app around this binary; a dev build has none, so the panel shows text only.
         let bundle = std::env::current_exe()
             .ok()
             .and_then(|e| e.ancestors().find(|p| p.extension().is_some_and(|x| x == "app")).map(|p| p.to_string_lossy().into_owned()))
@@ -928,13 +928,13 @@ fn show_panel(app: &AppHandle, rect: Option<tauri::Rect>, toggle: bool) {
         Some(w) => w,
         None => {
             let b = WebviewWindowBuilder::new(app, PANEL_LABEL, WebviewUrl::App("panel/index.html".into()))
-                .title("Jarvis")
+                .title("Alfred")
                 .inner_size(PANEL_W, PANEL_H)
                 .resizable(false)
                 .maximizable(false)
                 .minimizable(false)
                 .decorations(false)
-                // macOS: the first click acts even while another app is active, instead of only activating Jarvis.
+                // macOS: the first click acts even while another app is active, instead of only activating Alfred.
                 .accept_first_mouse(true)
                 .always_on_top(true)
                 .skip_taskbar(true)
@@ -1059,7 +1059,7 @@ fn set_panel_position(w: &WebviewWindow, x: f64, y: f64, _s: f64) {
 
 // ---------- setup guide window ----------
 
-/// While the setup guide is open Jarvis is a normal app (Dock icon, ⌘Tab), so it's easy to get
+/// While the setup guide is open Alfred is a normal app (Dock icon, ⌘Tab), so it's easy to get
 /// back to after a trip to System Settings. Otherwise it lives only in the menu bar.
 fn set_dock(app: &AppHandle, visible: bool) {
     #[cfg(target_os = "macos")]
@@ -1088,13 +1088,13 @@ fn open_onboarding(app: &AppHandle, mode: Option<&str>) {
     }
     let url = if chat { "onboarding/index.html?mode=chat" } else { "onboarding/index.html" };
     let mut b = WebviewWindowBuilder::new(app, ONBOARDING_LABEL, WebviewUrl::App(url.into()))
-        .title(if chat { "Get to know you" } else { "Welcome to Jarvis" })
+        .title(if chat { "Get to know you" } else { "Welcome to Alfred" })
         .inner_size(780.0, 540.0)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
         .center()
-        // macOS: the first click acts even while another app is active, instead of only activating Jarvis.
+        // macOS: the first click acts even while another app is active, instead of only activating Alfred.
         .accept_first_mouse(true)
         .focused(true)
         .background_color(tauri::window::Color(5, 16, 18, 255));
@@ -1450,7 +1450,7 @@ fn build_overlays(app: &AppHandle) -> tauri::Result<()> {
         #[cfg(not(target_os = "linux"))]
         let unmanaged = false;
         let b = WebviewWindowBuilder::new(app, label, WebviewUrl::App("desktop.html".into()))
-            .title("Jarvis")
+            .title("Alfred")
             .visible(!unmanaged)
             .transparent(true)
             .decorations(false)
@@ -1460,7 +1460,7 @@ fn build_overlays(app: &AppHandle) -> tauri::Result<()> {
             .visible_on_all_workspaces(true)
             .skip_taskbar(true)
             // macOS: a click on its bubbles and buttons (Allow, Don't allow) acts even while another app is active,
-            // instead of only activating Jarvis. It stays unfocusable: set_typing decides when it takes the keyboard.
+            // instead of only activating Alfred. It stays unfocusable: set_typing decides when it takes the keyboard.
             .accept_first_mouse(true)
             .focused(false)
             .focusable(false)
@@ -1724,7 +1724,7 @@ fn screens(monitors: &[tauri::Monitor]) -> Vec<Screen> {
     monitors.iter().map(|m| Screen { pos: (m.position().x, m.position().y), size: (m.size().width, m.size().height), scale: m.scale_factor() }).collect()
 }
 
-/// Why the overlays need building again, or None. `have` overlays are open and `roster` Jarvis want one each, at
+/// Why the overlays need building again, or None. `have` overlays are open and `roster` Alfred want one each, at
 /// most one per screen. Never with no screens: while the only display sleeps macOS lists none (it lists active
 /// displays), and the overlays already made are kept for when it wakes.
 fn overlays_stale(built: &[Screen], now: &[Screen], have: usize, roster: usize) -> Option<&'static str> {
@@ -1740,7 +1740,7 @@ fn overlays_stale(built: &[Screen], now: &[Screen], have: usize, roster: usize) 
 }
 
 /// The overlays were built at launch and when the roster changed, and never again. Started while the only display
-/// slept, Jarvis listed no screens, built no overlay and never showed Jarvis (it still talked); a screen plugged
+/// slept, Alfred listed no screens, built no overlay and never showed Alfred (it still talked); a screen plugged
 /// in or taken away later wasn't followed either. So every 3 s, on the main thread, they're built again when one is
 /// missing or the screens changed.
 fn watch_screens(app: AppHandle) {
@@ -1930,8 +1930,8 @@ fn fallback_menu(app: &AppHandle, status: &str) {
     set_menu(app, &[
         json!({ "id": "status", "label": status, "enabled": false }),
         json!({ "sep": true }),
-        json!({ "id": "restart", "label": "Restart Jarvis" }),
-        json!({ "id": "quit", "label": "Quit Jarvis" }),
+        json!({ "id": "restart", "label": "Restart Alfred" }),
+        json!({ "id": "quit", "label": "Quit Alfred" }),
     ]);
 }
 
@@ -1956,11 +1956,11 @@ fn log_stdio(name: &str) -> Stdio {
         .unwrap_or_else(Stdio::null)
 }
 
-/// The app's folder: ~/Jarvis. Before the rename it was ~/Roamies, which becomes ~/Jarvis the first time it's
-/// needed when there's no ~/Jarvis yet (datadir.mjs does the same, whichever runs first). If that rename fails, the
+/// The app's folder: ~/Alfred. Before the rename it was ~/Roamies, which becomes ~/Alfred the first time it's
+/// needed when there's no ~/Alfred yet (datadir.mjs does the same, whichever runs first). If that rename fails, the
 /// old folder is used this run and the next one tries again.
 fn data_root(home: &std::path::Path) -> PathBuf {
-    let root = home.join("Jarvis");
+    let root = home.join("Alfred");
     let old = home.join("Roamies");
     if root.exists() || !old.is_dir() {
         return root;
@@ -1974,7 +1974,7 @@ fn data_root(home: &std::path::Path) -> PathBuf {
     }
 }
 
-/// Where the app's own logs go: ~/Jarvis/Data/logs. Until the sidecar has moved old data out of ~/.gg (datadir.mjs),
+/// Where the app's own logs go: ~/Alfred/Data/logs. Until the sidecar has moved old data out of ~/.gg (datadir.mjs),
 /// they stay in ~/.gg, so creating the new folder here never makes that move think it's already done.
 fn log_path(home: &std::path::Path, name: &str) -> Option<PathBuf> {
     let data = data_root(home).join("Data");
@@ -2009,7 +2009,7 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
     #[cfg(target_os = "macos")]
     let (supported, on, approval) = {
         use objc2_service_management::{SMAppService, SMAppServiceStatus};
-        let in_apps = exe_s.starts_with("/Applications/") || exe_s.contains("/Applications/Jarvis.app/");
+        let in_apps = exe_s.starts_with("/Applications/") || exe_s.contains("/Applications/Alfred.app/");
         if !objc2::available!(macos = 13.0) || !installed || !in_apps {
             (false, false, false)
         } else {
@@ -2035,8 +2035,8 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
         if !installed {
             (false, false, false)
         } else {
-            let add = || { let v = format!("\"{}\"", exe.display()); reg(&["add", KEY, "/v", "Jarvis", "/t", "REG_SZ", "/d", &v, "/f"]) };
-            // Before the rename the entry was "Roamies", pointing at roamies.exe: it's replaced by "Jarvis" (this exe),
+            let add = || { let v = format!("\"{}\"", exe.display()); reg(&["add", KEY, "/v", "Alfred", "/t", "REG_SZ", "/d", &v, "/f"]) };
+            // Before the rename the entry was "Roamies", pointing at roamies.exe: it's replaced by "Alfred" (this exe),
             // so login never starts the old file.
             if reg(&["query", KEY, "/v", "Roamies"]) {
                 reg(&["delete", KEY, "/v", "Roamies", "/f"]);
@@ -2044,10 +2044,10 @@ fn login_item(app: &AppHandle, set: Option<bool>) {
             }
             match set {
                 Some(true) => { add(); }
-                Some(false) => { reg(&["delete", KEY, "/v", "Jarvis", "/f"]); }
+                Some(false) => { reg(&["delete", KEY, "/v", "Alfred", "/f"]); }
                 None => {}
             }
-            (true, reg(&["query", KEY, "/v", "Jarvis"]), false)
+            (true, reg(&["query", KEY, "/v", "Alfred"]), false)
         }
     };
     #[cfg(target_os = "linux")]
@@ -2203,7 +2203,7 @@ fn handle_sidecar(app: &AppHandle, msg: Value) {
         Some("live_capture") => to_voice(app, &json!({ "cmd": "live_capture", "on": msg.get("on").and_then(Value::as_bool) == Some(true) })),
         // `jarvis --talk` (Linux): start a take, or send the one under way.
         Some("talk_toggle") => to_voice(app, &json!({ "cmd": "toggle" })),
-        // Jarvis is answering or speaking: the wake word waits, so it can't wake itself.
+        // Alfred is answering or speaking: the wake word waits, so it can't wake itself.
         Some("wake_hold") => to_voice(app, &json!({ "cmd": "wake_hold", "on": msg.get("on").and_then(Value::as_bool) == Some(true) })),
         // Esc while it's listening: drop the take.
         Some("listen_cancel") => to_voice(app, &json!({ "cmd": "cancel" })),
@@ -2284,8 +2284,8 @@ fn cli_action(args: &[String]) -> Option<&'static str> {
 }
 
 /// A second launch quit and handed its arguments over (the single-instance plugin). A plain one summons the
-/// Jarvis and, on Windows and Linux, opens the panel: Windows 11 hides a new tray icon behind the ^ arrow and many
-/// Linux desktops show none, so opening Jarvis again from the Start menu or the app list is the way in.
+/// Alfred and, on Windows and Linux, opens the panel: Windows 11 hides a new tray icon behind the ^ arrow and many
+/// Linux desktops show none, so opening Alfred again from the Start menu or the app list is the way in.
 fn second_launch(app: &AppHandle, args: &[String]) {
     match cli_action(args) {
         Some("summon") => to_overlays(app, &json!({ "kind": "summon" })),
@@ -2334,12 +2334,12 @@ fn main() {
                 app.set_menu(Menu::default(app.handle())?)?;
             }
 
-            let starting = MenuItem::with_id(app, "status", "Starting Jarvis…", false, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Jarvis", true, None::<&str>)?;
+            let starting = MenuItem::with_id(app, "status", "Starting Alfred…", false, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit Alfred", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&starting, &quit])?;
             // Left click opens the panel; right click shows the short menu.
             let mut tray = TrayIconBuilder::with_id("jarvis")
-                .tooltip("Jarvis")
+                .tooltip("Alfred")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_tray_icon_event(|tray, e| {
@@ -2377,7 +2377,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("failed to run Jarvis")
+        .expect("failed to run Alfred")
         .run(|_, e| {
             if matches!(e, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
                 sidecar::QUITTING.store(true, Ordering::SeqCst);
@@ -2445,13 +2445,13 @@ mod tests {
         assert!(overlays_stale(&one, &[s(0, 2560)], 1, 1).is_some(), "resolution changed");
         assert!(overlays_stale(&one, &[s(100, 1920)], 1, 1).is_some(), "moved in the arrangement");
         assert!(overlays_stale(&one, &[Screen { scale: 1.0, ..s(0, 1920) }], 1, 1).is_some(), "scale changed");
-        assert_eq!(overlays_stale(&two, &two, 1, 1), None, "two screens and one Jarvis: one overlay is all there is");
-        assert!(overlays_stale(&two, &two, 1, 2).is_some(), "two Jarvis on two screens and one overlay: build");
-        // build_overlays puts every Jarvis on one screen's overlay when there's one screen: counting one overlay per
-        // Jarvis there would rebuild every 3 s, forever.
-        assert_eq!(overlays_stale(&one, &one, 1, 2), None, "two Jarvis on one screen: one overlay holds both");
-        assert!(overlays_stale(&one, &one, 0, 2).is_some(), "two Jarvis on one screen and no overlay: build");
-        assert_eq!(overlays_stale(&one, &one, 0, 0), None, "no Jarvis: no overlay is missing");
+        assert_eq!(overlays_stale(&two, &two, 1, 1), None, "two screens and one Alfred: one overlay is all there is");
+        assert!(overlays_stale(&two, &two, 1, 2).is_some(), "two Alfred on two screens and one overlay: build");
+        // build_overlays puts every Alfred on one screen's overlay when there's one screen: counting one overlay per
+        // Alfred there would rebuild every 3 s, forever.
+        assert_eq!(overlays_stale(&one, &one, 1, 2), None, "two Alfred on one screen: one overlay holds both");
+        assert!(overlays_stale(&one, &one, 0, 2).is_some(), "two Alfred on one screen and no overlay: build");
+        assert_eq!(overlays_stale(&one, &one, 0, 0), None, "no Alfred: no overlay is missing");
     }
 
     #[test]
@@ -2477,14 +2477,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(home.join(".gg").join("sidekick")).unwrap();
         assert_eq!(log_path(&home, "sidekick.log"), Some(home.join(".gg").join("sidekick.log")), "old data not moved yet");
-        assert!(!home.join("Jarvis").exists(), "and Data/ isn't created early");
-        std::fs::create_dir_all(home.join("Jarvis").join("Data")).unwrap();
-        let logs = home.join("Jarvis").join("Data").join("logs");
+        assert!(!home.join("Alfred").exists(), "and Data/ isn't created early");
+        std::fs::create_dir_all(home.join("Alfred").join("Data")).unwrap();
+        let logs = home.join("Alfred").join("Data").join("logs");
         assert_eq!(log_path(&home, "sidekick.log"), Some(logs.join("sidekick.log")), "after the move");
         assert!(logs.is_dir(), "the logs folder is made");
         let fresh = home.join("fresh");
         std::fs::create_dir_all(&fresh).unwrap();
-        assert_eq!(log_path(&fresh, "sidekick-voice.log"), Some(fresh.join("Jarvis").join("Data").join("logs").join("sidekick-voice.log")), "a fresh install");
+        assert_eq!(log_path(&fresh, "sidekick-voice.log"), Some(fresh.join("Alfred").join("Data").join("logs").join("sidekick-voice.log")), "a fresh install");
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -2494,13 +2494,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(home.join("Roamies").join("Data").join("logs")).unwrap();
         std::fs::write(home.join("Roamies").join("Data").join("settings.json"), "{}").unwrap();
-        let logs = home.join("Jarvis").join("Data").join("logs");
+        let logs = home.join("Alfred").join("Data").join("logs");
         assert_eq!(log_path(&home, "sidekick.log"), Some(logs.join("sidekick.log")));
-        assert!(home.join("Jarvis").join("Data").join("settings.json").is_file(), "its data came along");
+        assert!(home.join("Alfred").join("Data").join("settings.json").is_file(), "its data came along");
         assert!(!home.join("Roamies").exists(), "renamed, not copied");
-        // Both there (say, an older copy ran again): ~/Jarvis wins and the old one is left alone.
+        // Both there (say, an older copy ran again): ~/Alfred wins and the old one is left alone.
         std::fs::create_dir_all(home.join("Roamies")).unwrap();
-        assert_eq!(data_root(&home), home.join("Jarvis"));
+        assert_eq!(data_root(&home), home.join("Alfred"));
         assert!(home.join("Roamies").exists());
         let _ = std::fs::remove_dir_all(&home);
     }

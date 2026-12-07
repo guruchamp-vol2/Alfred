@@ -1,5 +1,5 @@
 // Dictation anywhere: while it's on, what they say with the talk keys is typed into the app in front instead of
-// going to Jarvis. Spoken punctuation becomes the mark ("comma", "full stop", "new line"), and saying "stop
+// going to Alfred. Spoken punctuation becomes the mark ("comma", "full stop", "new line"), and saying "stop
 // dictation" ends it. Plain text work, tested in test/study.test.mjs.
 
 const MARKS = [

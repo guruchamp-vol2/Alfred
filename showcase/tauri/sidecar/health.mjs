@@ -1,4 +1,4 @@
-// The health check: one button (or "is everything working?") that looks at each part of Jarvis and says what's
+// The health check: one button (or "is everything working?") that looks at each part of Alfred and says what's
 // wrong and how to fix it. Each probe is a small async function from sidekick.mjs returning
 // { ok: true|false|null, detail, fix? } (null: not used, so not a problem). A probe that throws or hangs is a failure.
 export const HEALTH_TIMEOUT = 8000;

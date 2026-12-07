@@ -15,7 +15,7 @@ import { createTools } from '../tools.mjs';
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const window = {};
 vm.runInNewContext(read('../../../jarvis/airgesture.js'), { window, Math });
-const G = window.Jarvis.airGesture;
+const G = window.Alfred.airGesture;
 
 // ---------------------------------------------------------------- hand shapes for custom gestures
 {
@@ -161,7 +161,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-scan-'));
   assert.match(jpegToPdf(jpg, 1600, 900).toString('latin1'), /\/MediaBox \[0 0 842 473\.\d+\]/, 'landscape page for a wide picture');
   assert.throws(() => jpegToPdf(Buffer.from('not a jpeg'), 10, 10), /not a picture/);
 
-  const dir = path.join(tmp, 'Jarvis scans');
+  const dir = path.join(tmp, 'Alfred scans');
   const now = new Date(2026, 11, 6, 9, 5);
   const a = await saveScan(jpg, { dir, home: tmp, w: 100, h: 140, now });
   const b = await saveScan(jpg, { dir, home: tmp, w: 100, h: 140, now });
@@ -179,7 +179,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-scan-'));
   // The tool: scan saves the PDF and shows the picture; off when file edits are off.
   const base = { allowActions: () => true, ui: () => {}, ask: async () => 'Allow', openUrl: () => {}, onCommitments: () => {}, showList: () => {}, fmtWhen: () => '', commitmentsText: () => '', userName: 'Dee' };
   const saved = [];
-  const camera = { on: () => true, shot: async (o) => ({ mediaType: 'image/jpeg', data: jpg.toString('base64'), w: 100, h: 140, o }), saveScan: async (j, w, h) => { saved.push([j.length, w, h]); return 'C:/Docs/Jarvis scans/Scan.pdf'; } };
+  const camera = { on: () => true, shot: async (o) => ({ mediaType: 'image/jpeg', data: jpg.toString('base64'), w: 100, h: 140, o }), saveScan: async (j, w, h) => { saved.push([j.length, w, h]); return 'C:/Docs/Alfred scans/Scan.pdf'; } };
   const t = createTools({ ...base, camera }).tools.find((x) => x.name === 'look_through_camera');
   const r = await t.execute({ purpose: 'scan' });
   assert.deepEqual(saved, [[jpg.length, 100, 140]]);

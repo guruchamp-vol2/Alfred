@@ -73,7 +73,7 @@ function setup({ full = true, pinSet = true, transcribe, fileTypes } = {}) {
   // A step from an agent that isn't the phone's: not sent there.
   assert.equal(await s.phone.askApproval('other', 'delete everything?'), false);
   assert.equal(await s.phone.askApproval('ag1', 'Click "Play" in Spotify?'), true);
-  assert.match(s.last(), /^🔐 Jarvis needs your OK: Click "Play" in Spotify\?\nReply yes <PIN> to allow, or no\.$/);
+  assert.match(s.last(), /^🔐 Alfred needs your OK: Click "Play" in Spotify\?\nReply yes <PIN> to allow, or no\.$/);
   assert.equal(s.phone.state().waiting, 1);
   // A stranger can't approve, even with the right PIN.
   await s.phone.handle(msg(STRANGER, 'yes 4821'));
@@ -249,7 +249,7 @@ function setup({ full = true, pinSet = true, transcribe, fileTypes } = {}) {
 {
   assert.deepEqual([...POWER_VERBS], ['sleep', 'restart', 'shutdown', 'cancel']);
   assert.equal(POWER_DELAY, 60);
-  assert.deepEqual(powerCommand('restart', 'win32'), ['shutdown.exe', ['/r', '/t', '60', '/c', 'Jarvis: restarting, as asked from your phone. Run "shutdown /a" to cancel.']]);
+  assert.deepEqual(powerCommand('restart', 'win32'), ['shutdown.exe', ['/r', '/t', '60', '/c', 'Alfred: restarting, as asked from your phone. Run "shutdown /a" to cancel.']]);
   assert.deepEqual(powerCommand('cancel', 'win32'), ['shutdown.exe', ['/a']]);
   assert.equal(powerCommand('format', 'win32'), null);
   assert.deepEqual(powerCommand('sleep', 'darwin'), ['pmset', ['sleepnow']]);
@@ -364,7 +364,7 @@ function setup({ full = true, pinSet = true, transcribe, fileTypes } = {}) {
   // The WAV writer makes a valid 16 kHz mono file.
   const window = {};
   (await import('node:vm')).runInNewContext(dec, { window, atob, btoa, Uint8Array, DataView, ArrayBuffer, Math, String });
-  const w = window.Jarvis.decodeAudio.wav(new Float32Array([0, 1, -1, 0.5]));
+  const w = window.Alfred.decodeAudio.wav(new Float32Array([0, 1, -1, 0.5]));
   const b = Buffer.from(w);
   assert.equal(b.toString('ascii', 0, 4), 'RIFF');
   assert.equal(b.readUInt32LE(24), 16000);

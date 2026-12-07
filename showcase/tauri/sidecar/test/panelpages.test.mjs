@@ -28,8 +28,8 @@ for (const f of ['../sidekick.mjs', '../../src-tauri/src/main.rs', '../../../jar
 }
 // Its help links moved to General, and the manual says so.
 assert.match(js, /group\('Help', null, null,[^]*Save diagnostics/);
-const { aboutJarvis } = await import('../about.mjs');
-const man = aboutJarvis({ name: 'R', looks: ['A', 'B'], mac: true, linux: false, snap: true, pointer: true, voice: true, hotkeys: true, wake: true });
+const { aboutAlfred } = await import('../about.mjs');
+const man = aboutAlfred({ name: 'R', looks: ['A', 'B'], mac: true, linux: false, snap: true, pointer: true, voice: true, hotkeys: true, wake: true });
 assert.ok(!/and About \(|in About/.test(man), 'the manual has no About page');
 assert.match(man, /Second brain \(/);
 

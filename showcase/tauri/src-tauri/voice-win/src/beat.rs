@@ -1,4 +1,4 @@
-// The beat of whatever is playing, so Jarvis can dance to it: the speakers' sound (Windows lets an app listen to
+// The beat of whatever is playing, so Alfred can dance to it: the speakers' sound (Windows lets an app listen to
 // its own output, "loopback"), low notes only (the kick drum and bass carry the beat), and a beat whenever that
 // gets suddenly louder than the last second's average. Only {"type":"beat","s":strength} leaves this helper; the
 // sound itself is never kept or sent. BeatWatch is plain arithmetic, so it's tested anywhere.

@@ -3,7 +3,7 @@
 // when (it knows the idle time); this only draws.
 //   ui({kind:'ambient', on, next?})   → page   (next: "Call Sam · 3:00 PM", or '')
 (() => {
-  const R = window.Jarvis;
+  const R = window.Alfred;
   if (!R || typeof document === 'undefined') return;
   let el = null, timer = 0;
 

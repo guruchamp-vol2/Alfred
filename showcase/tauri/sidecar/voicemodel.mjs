@@ -2,7 +2,7 @@
 // huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx), pinned to one commit and checked by SHA-256.
 // Downloaded once into the user's local app data; interrupted downloads resume where they stopped.
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -22,7 +22,12 @@ export const totalBytes = (model = MODEL) => model.files.reduce((n, f) => n + f.
 export const sizeLabel = (model = MODEL) => `${Math.round(totalBytes(model) / 1e6)} MB`;
 
 export function modelDir(model = MODEL) {
-  const root = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Jarvis') : dataPaths().dir;
+  const root = process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'Alfred') : dataPaths().dir;
+  // Downloaded while the app was called Jarvis: moved across once, so the speech model isn't fetched again.
+  if (process.env.LOCALAPPDATA) {
+    const was = path.join(process.env.LOCALAPPDATA, 'Jarvis', 'models'), now = path.join(root, 'models');
+    try { if (!existsSync(now) && existsSync(was)) { mkdirSync(root, { recursive: true }); renameSync(was, now); } } catch { /* in use: fetched again if need be */ }
+  }
   return path.join(root, 'models', model.id);
 }
 

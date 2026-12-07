@@ -12,7 +12,7 @@ const quiet = (v) => (Array.isArray(v) ? v.map(quiet) : v && typeof v === 'objec
 export const leanSchema = (schema) => quiet(z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }));
 
 // Some models send null for a field they leave out. The agents strip those and check again, except for a tool with its
-// own model-facing schema, so the check here does it first (no Jarvis field takes null).
+// own model-facing schema, so the check here does it first (no Alfred field takes null).
 export function stripNulls(v) {
   if (Array.isArray(v)) return v.map(stripNulls);
   if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null).map(([k, x]) => [k, stripNulls(x)]));

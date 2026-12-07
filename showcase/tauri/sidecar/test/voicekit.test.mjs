@@ -15,9 +15,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-voicekit-'));
 
 // ---------------------------------------------------------------- words it mishears
 {
-  assert.equal(applyFixes('hey travis what time is it', [{ heard: 'Travis', meant: 'Jarvis' }]), 'hey Jarvis what time is it');
-  assert.equal(applyFixes('Travis, Travis!', [{ heard: 'travis', meant: 'Jarvis' }]), 'Jarvis, Jarvis!', 'any case, every time');
-  assert.equal(applyFixes('travisty', [{ heard: 'travis', meant: 'Jarvis' }]), 'travisty', 'whole words only');
+  assert.equal(applyFixes('hey travis what time is it', [{ heard: 'Travis', meant: 'Alfred' }]), 'hey Alfred what time is it');
+  assert.equal(applyFixes('Travis, Travis!', [{ heard: 'travis', meant: 'Alfred' }]), 'Alfred, Alfred!', 'any case, every time');
+  assert.equal(applyFixes('travisty', [{ heard: 'travis', meant: 'Alfred' }]), 'travisty', 'whole words only');
   assert.equal(applyFixes('open the cloud code app', [{ heard: 'cloud', meant: 'Claude' }, { heard: 'cloud code', meant: 'Claude Code' }]), 'open the Claude Code app', 'longest first');
   assert.equal(applyFixes('cost $5 (a+b)', [{ heard: '$5 (a+b)', meant: 'five' }]), 'cost five', 'regex characters are plain text');
   assert.equal(applyFixes('café ok', [{ heard: 'café', meant: 'coffee' }]), 'coffee ok');
@@ -26,15 +26,15 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-voicekit-'));
   const fx = createWordFixes({ file });
   await fx.ready();
   assert.equal(fx.size(), 0);
-  assert.match(await fx.add('Travis', 'Jarvis'), /"Travis" becomes "Jarvis"/);
-  await fx.add('travis', 'JARVIS'); // the same word again replaces it
-  assert.deepEqual(await fx.list(), [{ heard: 'travis', meant: 'JARVIS' }]);
-  assert.equal(fx.apply('hi travis'), 'hi JARVIS', 'apply works at once (the voice path can\'t wait)');
+  assert.match(await fx.add('Travis', 'Alfred'), /"Travis" becomes "Alfred"/);
+  await fx.add('travis', 'ALFRED'); // the same word again replaces it
+  assert.deepEqual(await fx.list(), [{ heard: 'travis', meant: 'ALFRED' }]);
+  assert.equal(fx.apply('hi travis'), 'hi ALFRED', 'apply works at once (the voice path can\'t wait)');
   await assert.rejects(fx.add('', 'x'), /what it hears/);
   await assert.rejects(fx.add('same', 'SAME'), /the same/);
   const again = createWordFixes({ file });
   await again.ready();
-  assert.equal(again.apply('travis'), 'JARVIS', 'kept in a file');
+  assert.equal(again.apply('travis'), 'ALFRED', 'kept in a file');
   assert.equal(await fx.remove('TRAVIS'), true);
   assert.equal(await fx.remove('nope'), false);
   for (let i = 0; i < MAX_FIXES; i++) await fx.add(`w${i}`, `x${i}`);
@@ -121,7 +121,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-voicekit-'));
   let whisper = 'off', lang = '', state = { on: false };
   const kit = {
     wakeWord: (n) => { calls.push(['wake', n]); return `Done: Hey ${n}`; },
-    fixes: { list: async () => [{ heard: 'travis', meant: 'Jarvis' }], add: async (h, m) => `${h}→${m}`, remove: async (h) => h === 'travis' },
+    fixes: { list: async () => [{ heard: 'travis', meant: 'Alfred' }], add: async (h, m) => `${h}→${m}`, remove: async (h) => h === 'travis' },
     whisper: { get: () => whisper, set: (m) => { whisper = m; } },
     translate: { get: () => lang, set: (t) => (lang = /off/i.test(t) ? '' : t) },
     meeting: { start: async () => { state = { on: true, file: 'M.md', started: 0, lines: 0 }; return { file: 'M.md' }; }, stop: async () => ({ file: 'M.md', text: '[00:00] hello', minutes: 3 }), state: () => state, summary: async () => 'M.md' },
@@ -129,7 +129,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-voicekit-'));
   const t = (n) => createTools({ ...base, kit }).tools.find((x) => x.name === n);
   assert.equal(await t('set_wake_word').execute({ name: 'Friday' }), 'Done: Hey Friday');
   assert.equal(await t('misheard_words').execute({ action: 'add', heard: 'cloud', meant: 'Claude' }), 'cloud→Claude');
-  assert.match(await t('misheard_words').execute({ action: 'list' }), /"travis" → "Jarvis"/);
+  assert.match(await t('misheard_words').execute({ action: 'list' }), /"travis" → "Alfred"/);
   assert.match(await t('misheard_words').execute({ action: 'remove', heard: 'nope' }), /isn't on the list/);
   assert.match(await t('whisper_mode').execute({ mode: 'night' }), /10 pm to 7 am/);
   assert.equal(whisper, 'night');

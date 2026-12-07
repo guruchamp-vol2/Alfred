@@ -3,7 +3,7 @@
 // 1 to 10 (up to 213 bytes), and of the eight masks the one with the fewest bad patterns. The standard algorithm
 // (ISO/IEC 18004), written out plainly; test/qr.test.mjs reads the codes back.
 (() => {
-  const R = typeof window !== 'undefined' ? (window.Jarvis || (window.Jarvis = {})) : globalThis;
+  const R = typeof window !== 'undefined' ? (window.Alfred || (window.Alfred = {})) : globalThis;
   // Level M: error correction codewords per block, and blocks, for versions 1..10.
   const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
   const BLOCKS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];

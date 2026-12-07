@@ -4,7 +4,7 @@
 //   ui({kind:'decode_audio', id, data})   → page (data: the file, base64)
 //   {type:'audio_wav', id, wav?, error?}  ← page (wav: base64)
 (() => {
-  const R = (window.Jarvis = window.Jarvis || {});
+  const R = (window.Alfred = window.Alfred || {});
   const RATE = 16000, MAX_SECONDS = 600;
   const invoke = window.__TAURI__?.core?.invoke;
   const send = (msg) => invoke?.('sidecar_send', { msg }).catch(() => {});

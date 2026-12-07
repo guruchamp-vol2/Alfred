@@ -105,13 +105,13 @@ export function backupOf(config) {
   }
   return out;
 }
-/** Writes "Jarvis settings <date>.json" in dir (a new file each time). Returns its path. */
+/** Writes "Alfred settings <date>.json" in dir (a new file each time). Returns its path. */
 export async function saveBackup(config, { dir, home, now = new Date(), fs = fsp, readOnly = [], version = '' } = {}) {
   const two = (n) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}`;
   const body = JSON.stringify({ jarvisBackup: 1, version, saved: now.toISOString(), settings: backupOf(config) }, null, 2);
   for (let i = 1; i <= 50; i++) {
-    const f = path.join(dir, `Jarvis settings ${stamp}${i > 1 ? ` (${i})` : ''}.json`);
+    const f = path.join(dir, `Alfred settings ${stamp}${i > 1 ? ` (${i})` : ''}.json`);
     const v = checkWrite(f, home, { exists: false, readOnly });
     if (v.level !== SAFE) throw new Error(v.reason);
     await fs.mkdir(dir, { recursive: true });
@@ -121,13 +121,13 @@ export async function saveBackup(config, { dir, home, now = new Date(), fs = fsp
 }
 /** The newest backup in dir, or null. */
 export async function latestBackup(dir, { fs = fsp } = {}) {
-  const names = (await fs.readdir(dir).catch(() => [])).filter((n) => /^Jarvis settings .*\.json$/.test(n)).sort();
+  const names = (await fs.readdir(dir).catch(() => [])).filter((n) => /^Alfred settings .*\.json$/.test(n)).sort();
   return names.length ? path.join(dir, names[names.length - 1]) : null;
 }
 /** Reads a backup: → the settings to apply over the current ones (only known keys, only same-type values). */
 export async function readBackup(file, current, { fs = fsp } = {}) {
   const data = JSON.parse(await fs.readFile(file, 'utf8'));
-  if (data?.jarvisBackup !== 1 || typeof data.settings !== 'object' || !data.settings) throw new Error("That isn't a Jarvis settings backup.");
+  if (data?.jarvisBackup !== 1 || typeof data.settings !== 'object' || !data.settings) throw new Error("That isn't a Alfred settings backup.");
   const clean = backupOf(data.settings), out = {};
   for (const [k, v] of Object.entries(clean)) {
     if (!(k in current)) continue; // a setting this version doesn't know
@@ -139,7 +139,7 @@ export async function readBackup(file, current, { fs = fsp } = {}) {
 }
 
 // ---------------------------------------------------------------- a fun fact or joke a day
-// Said once a day, the first time Jarvis starts (no model call: it's instant and free). Picked by the date, so the
+// Said once a day, the first time Alfred starts (no model call: it's instant and free). Picked by the date, so the
 // same day gives the same one and every day a different one, going round the list.
 export const FACTS = [
   'Honey never spoils: pots thousands of years old from Egyptian tombs were still good to eat.',
@@ -192,7 +192,7 @@ export function factOfDay(day, list = FACTS) {
 }
 
 // ---------------------------------------------------------------- pet mode
-// Jarvis as a little pet: food and fun that run down while it's running (a full belly lasts most of a day), moods
+// Alfred as a little pet: food and fun that run down while it's running (a full belly lasts most of a day), moods
 // when they get low (hungry, bored), and feeding and playing to fill them up. Kept in Data/pet.json.
 export const PET = { foodPerHour: 6, funPerHour: 9, low: 25, feed: 40, play: 35 };
 /** The pet after `hours` (food and fun run down), and its mood. */
@@ -206,7 +206,7 @@ export function createPet({ file, fs = fsp, now = () => Date.now() }) {
   const load = async () => { if (!p) p = await fs.readFile(file, 'utf8').then(JSON.parse, () => ({ food: 80, fun: 80, at: now(), fed: 0, played: 0 })); return p; };
   const save = async () => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(p)); };
   return {
-    /** Time passes (only while Jarvis runs; at most 12 hours at once, so a weekend off isn't a starved pet). */
+    /** Time passes (only while Alfred runs; at most 12 hours at once, so a weekend off isn't a starved pet). */
     async tick() { await load(); const h = Math.min(12, Math.max(0, (now() - p.at) / 3600_000)); p = { ...petAfter(p, h), at: now() }; await save(); return { ...p }; },
     async feed(food) { await this.tick(); p.food = Math.min(100, p.food + PET.feed); p.fed++; p.mood = petAfter(p, 0).mood; await save(); return { ...p, food_name: food || PET_FOODS[p.fed % PET_FOODS.length] }; },
     async play() { await this.tick(); p.fun = Math.min(100, p.fun + PET.play); p.played++; p.mood = petAfter(p, 0).mood; await save(); return { ...p }; },
