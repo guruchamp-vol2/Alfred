@@ -80,6 +80,13 @@ Each provider's own privacy policy applies to what is sent to it.
 - **See "this" (on by default; Abilities › Routines › Smarter):** when you say something like "what's wrong with this?" or
   "summarise this page", Jarvis takes a screenshot of the window in front and sends it with your request to the AI
   service, the same as when you ask it to look. It isn't saved. Turn it off and Jarvis only looks when asked.
+- **Calendar and email (off until you add them):** the calendar's private link and the email app password are kept
+  with your other keys, never in a settings file. The calendar is downloaded from that link (at most every 10
+  minutes) and read on your computer. Mail is read straight from your mail server (opened read-only; nothing is
+  marked read) only when you ask, and what Jarvis reads goes to the AI service to answer you, as any request does.
+  The one change it can make is saving a draft in your Drafts folder; it never sends email.
+- **Is my computer slow?** reads process names, processor and memory use, disk space, startup app counts and the
+  battery report on your computer; the findings go to the AI service only to explain them to you.
 - **Daily recap (off by default):** at the time you pick, Jarvis sums up your day from what you asked it today,
   your list and screen time (if on), and sends that summary to your paired phone chat too.
 - **Hand tracking (off by default, needs the camera):** while it runs, the camera stays on (its light too) and each

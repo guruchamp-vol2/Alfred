@@ -404,6 +404,7 @@
         tile('🌙', 'Recap my day', 'What you did today, what is open and due', 'q-recap', () => act('recapnow')),
         tile('📸', 'Screenshot', 'Saved in Pictures › Jarvis screenshots', 'q-shot', () => act('quickshot')),
         tile('🩺', 'Health check', 'Check that every part of Jarvis works', 'q-health', () => act('healthcheck')),
+        tile('🐢', 'Why so slow?', 'Check your computer: processor, memory, disk, battery', 'q-doctor', () => act('pcdoctor')),
         tile('📱', 'Phone', state.phone?.paired ? 'Your phone is linked' : 'Control Jarvis from your phone', 'q-phone', () => show('phone', true))));
   }
   // Tokens used over time: today's input, output and cache hits, the last week as bars, and the 7- and 30-day
@@ -1093,6 +1094,19 @@
           el('span', {}, 'Briefing weather', el('small', { textContent: state.desk.briefCity ? `Weather for ${state.desk.briefCity}` : 'Type your city to hear the weather in the briefing.' })),
           link(ui.key === 'briefcity' ? 'Cancel' : state.desk.briefCity ? 'Change' : 'Set city', () => toggleKey('briefcity'), { k: 'addkey:briefcity', aria: 'Set the briefing city' })) : null,
         state.desk && state.brief?.on ? cityForm() : null),
+      state.inbox ? group('Calendar and email', 'Read your calendar and mail. I never send email: replies wait in your Drafts.', null,
+        el('div', { className: 'setting' },
+          el('span', {}, 'Calendar', el('small', { className: 'wrap', textContent: state.inbox.calendar ? 'Linked. Ask “what’s on today?” or “when is my next meeting?”' : 'Paste your calendar’s private iCal link. Google Calendar: Settings › your calendar › “Secret address in iCal format”. Outlook: Settings › Calendar › Shared calendars › Publish (ICS).' })),
+          state.inbox.calendar ? armed('Unlink', 'Confirm', 'calendarunlink', 'calendarunlink', 'Unlink the calendar') : link(ui.key === 'calendar' ? 'Cancel' : 'Add link', () => toggleKey('calendar'), { k: 'addkey:calendar', aria: 'Add your calendar link' })),
+        !state.inbox.calendar ? keyForm('calendar', 'Calendar link', (key) => send({ type: 'panel_calendar', link: key })) : null,
+        state.inbox.calendar ? toggle('Meeting alerts', 'A word 10 minutes before each meeting, with its join link. On your phone too.', state.inbox.meetingAlerts, () => act('meetingalerts'), 'meetingalerts') : null,
+        el('div', { className: 'setting' },
+          el('span', {}, 'Email', el('small', { className: 'wrap', textContent: state.inbox.mail ? `Linked: ${state.inbox.mail}. Ask “any new email?” or “draft a reply to Sam”.` : 'Gmail, Yahoo, iCloud and most others, with an app password (Gmail: myaccount.google.com/apppasswords). Not Outlook.com.' })),
+          state.inbox.mail ? armed('Unlink', 'Confirm', 'mailunlink', 'mailunlink', 'Unlink the email account') : link(ui.key === 'mail' ? 'Cancel' : 'Add account', () => toggleKey('mail'), { k: 'addkey:mail', aria: 'Add your email account' })),
+        !state.inbox.mail ? mailForm() : null,
+        el('div', { className: 'setting' },
+          el('span', {}, 'Is my computer slow?', el('small', { className: 'wrap', textContent: 'I check the processor, memory, disk, restarts, startup apps and battery health, and say what to fix.' })),
+          link('Check my computer', () => act('pcdoctor'), { k: 'pcdoctor' }))) : null,
       state.smart ? group('Smarter', 'How I think, plan and learn.', null,
         picks('Daily recap', state.smart.recapTimes.map((t) => [t, t === 'off' ? 'Off' : t]), state.smart.recapAt, (x) => act(`recap_${x}`), 'recap',
           { off: 'No recap.' }),
@@ -1112,6 +1126,14 @@
           link('Check everything', () => act('healthcheck'), { k: 'healthcheck', aria: 'Check that every part of Jarvis works' }))) : null,
       jobGroup(),
     ] };
+  }
+  // The email login: the address and an app password (kept in the secret store, never shown again).
+  function mailForm() {
+    const user = el('input', { type: 'email', id: 'key-mail', autocomplete: 'off', placeholder: 'you@gmail.com', 'aria-label': 'Email address', maxLength: 200 });
+    const pass = el('input', { type: 'password', id: 'key-mailpass', autocomplete: 'off', placeholder: 'App password', 'aria-label': 'App password', maxLength: 200 });
+    const save = () => { if (!user.value.trim()) return user.focus(); if (!pass.value.trim()) return pass.focus(); send({ type: 'panel_mail', user: user.value.trim(), pass: pass.value }); pass.value = ''; closeKey(); };
+    for (const i of [user, pass]) i.addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); else if (e.key === 'Escape') { e.stopPropagation(); closeKey(); } });
+    return el('div', { className: 'keyform', hidden: ui.key !== 'mail', 'data-anim': 'key-mail' }, el('span', { className: 'px field' }, user), el('span', { className: 'px field' }, pass), btn('Save', save, { k: 'save:mail' }));
   }
   function cityForm() {
     const input = el('input', { type: 'text', id: 'key-briefcity', autocomplete: 'off', placeholder: 'City', 'aria-label': 'Briefing city', maxLength: 60, value: state.desk?.briefCity ?? '' });

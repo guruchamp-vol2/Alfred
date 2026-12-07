@@ -224,6 +224,21 @@ On the panel's **Abilities** page, under **Routines › Smarter**:
 - **Routine ideas** (needs Screen time): now and then, an idea from your habits, like opening your morning apps
   when you say "start my day"
 
+## Calendar, email and a slow computer
+
+On **Abilities › Routines › Calendar and email**:
+
+- **Calendar:** paste your calendar's private iCal link (Google Calendar: Settings › your calendar › "Secret address in
+  iCal format"; Outlook: Settings › Calendar › Shared calendars › Publish, the ICS link). Then ask "what's on today?",
+  "when's my next meeting?" or "am I free Friday?". **Meeting alerts** give you a word 10 minutes before each meeting,
+  with its join link (Meet, Zoom, Teams…), on your phone too. Tomorrow's events are in the daily recap. Read only
+- **Email:** your address and an app password (Gmail: myaccount.google.com/apppasswords; Yahoo, iCloud, Fastmail and
+  most others work too; Outlook.com doesn't allow app passwords any more). Ask "any new email?", "find the email from
+  Sam" or "draft a reply saying Friday works". Nothing is marked read, and Jarvis never sends: replies are saved in
+  your Drafts for you to check and send
+- **Is my computer slow?** (also a tile on Home): Jarvis checks the processor and memory and what's using them, free
+  disk space, days since a restart, apps that start with Windows and the battery's health, and tells you what to fix
+
 ## Your desk
 
 These live on the panel's **Abilities** page, under **Routines**. Each one is off until you turn it on, and

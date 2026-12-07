@@ -4,6 +4,9 @@
       "version": "0.3.0",
       "date": "2026-12-06",
       "items": [
+        { "kind": "new", "title": "Your calendar", "text": "Link your calendar and ask what's on. A heads-up 10 minutes before meetings." },
+        { "kind": "new", "title": "Your email", "text": "Read new mail and draft replies (saved in Drafts, never sent). Gmail and more." },
+        { "kind": "new", "title": "Why so slow?", "text": "I check your computer and say what's slowing it down, and how to fix it." },
         { "kind": "new", "title": "Knows your voice", "text": "Teach me your voice (and your family's) and I know who's asking. Windows and Linux." },
         { "kind": "new", "title": "Only my voice", "text": "Other voices can chat with me but can't make changes, if you turn it on." },
         { "kind": "new", "title": "Your language", "text": "Speak Spanish, French, German and more, and I answer in the same language." },

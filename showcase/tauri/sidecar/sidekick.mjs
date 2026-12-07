@@ -52,6 +52,9 @@ import { createCamera, createSightings } from './camera.mjs';
 import { FEEL_SWITCHES, GESTURES, GESTURE_ACTIONS, GESTURE_DEFAULTS, TYPING_MODES, airFeel, createAir, feelPatch, gestureMap, saveDrawing } from './air.mjs';
 import { saveModel } from './air3d.mjs';
 import { createVoices, langOf } from './voiceprint.mjs';
+import { calendarText, cleanCalendarLink, createCalendar, dueSoon, meetingLink } from './calendar.mjs';
+import { createMail, imapHost, mailText } from './mail.mjs';
+import { diagnose, doctorText, gather } from './doctor.mjs';
 import { RECAP_TIMES, createProjects, dayOf, difficulty, memoryDue, projectLine, recapData, recapDue, routineIdea, wantsScreen } from './smarts.mjs';
 import { savePages, saveScan } from './scan.mjs';
 import { OUTFITS, createDrawingGame, createQuiz, latestBackup, readBackup, saveBackup } from './fun.mjs';
@@ -820,6 +823,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   skills: { changed: () => panel(), used: (s) => { skillsUsed.add(s.slug); } },
   saveAvatarPin: (pin) => { if (pin) config.avatarPin = pin; else delete config.avatarPin; saveConfig(); },
   camera: { on: () => !!config.camera, shot: (o) => camera.shot(o), memory: () => !!config.camera && !!config.cameraMemory, sightings, saveScan: (jpeg, w, h) => saveScan(jpeg, { dir: SCANS, home: HOME, w, h, readOnly: rawDirs() }) },
+  calendar: { run: (a, q) => calendarKit.run(a, q) }, mail: { run: (x) => mailKit.run(x) }, doctor: () => doctorNow(), // looked up when used: they're made further down
   voices: { learn: (n, o) => voices.learn(n, o).then((r) => { panel(); return r; }), cancel: () => { const r = voices.cancel(); panel(); return r; }, people: () => voices.people(), forget: (n) => voices.forget(n).then((r) => { refreshVoices(); voices.owner().then((o) => { voiceOwner = o; }); return r; }), lock: (on) => { config.voiceLock = !!on; saveConfig(); menu(); }, ok: VOICE_OK, userName },
   planFirst: () => !!config.planFirst, projects: { current: () => projects.current(), list: () => projects.list(), ensure: (n, k) => projects.ensure(n, k), note: (n, t) => projects.note(n, t), forgetNote: (n, t) => projects.forgetNote(n, t), remove: (n) => projects.remove(n), switchTo: (n) => projects.switchTo(n) },
   kit: { wakeWord: (n) => voiceKit.wakeWord(n), fixes: { list: () => voiceKit.fixes.list(), add: (h, m) => voiceKit.fixes.add(h, m), remove: (h) => voiceKit.fixes.remove(h) }, whisper: { get: () => voiceKit.whisper.get(), set: (m) => voiceKit.whisper.set(m) }, translate: { get: () => voiceKit.translate.get(), set: (t) => voiceKit.translate.set(t) }, meeting: { start: (t) => voiceKit.meeting.start(t), stop: () => voiceKit.meeting.stop(), state: () => voiceKit.meeting.state(), summary: (t) => meeting.summary(t) }, get quiz() { return funKit.quiz; }, get drawGame() { return funKit.drawGame; }, outfit: { get: () => funKit.outfit.get(), set: (o) => funKit.outfit.set(o) }, ambient: { get: () => funKit.ambient.get(), set: (on) => funKit.ambient.set(on) }, backup: { save: () => funKit.backup.save(), latest: () => funKit.backup.latest(), read: (f) => funKit.backup.read(f), apply: (c) => funKit.backup.apply(c) }, music: { media: (v) => funKit.music.media(v), press: (k) => funKit.music.press(k) } },
@@ -999,6 +1003,58 @@ const projects = createProjects({ file: path.join(DATA_DIR, 'projects.json') });
 let projectNow = null, projectAuto = false;
 let memTurns = 0, lastMemAt = Date.now(), lastTurnAt = 0;
 let askedToday = { day: '', list: [] };
+// ---------- calendar (calendar.mjs), email (mail.mjs) and the PC doctor (doctor.mjs) ----------
+const CAL_SECRET = 'calendar-ics', MAIL_SECRET = 'mail-password';
+const cal = createCalendar({ link: () => secrets.get(CAL_SECRET) });
+const mailbox = createMail({ creds: async () => ({ user: config.mailUser, pass: await secrets.get(MAIL_SECRET) }) });
+const dayStart = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const calendarKit = {
+  async run(action, query) {
+    if (!config.calendarOn) return 'No calendar is linked yet. Tell them: in Google Calendar, Settings › their calendar › "Secret address in iCal format" (or Outlook › Settings › Calendar › Shared calendars › Publish, the ICS link), then paste it on the Routines page under Calendar and email.';
+    const now = Date.now(), t0 = dayStart(now);
+    try {
+      if (action === 'today') return `Today:\n${calendarText(await cal.between(now - 3600_000, t0 + 864e5))}`;
+      if (action === 'tomorrow') return `Tomorrow:\n${calendarText(await cal.between(t0 + 864e5, t0 + 2 * 864e5))}`;
+      if (action === 'week') return `The next 7 days:\n${calendarText(await cal.between(now, t0 + 8 * 864e5), { fmt: (ms) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })}`;
+      if (action === 'next') { const n = (await cal.between(now, now + 30 * 864e5)).find((e) => !e.allDay || e.start >= t0 + 864e5); return n ? `Next: ${calendarText([n], { fmt: (ms) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) })}${meetingLink(n) ? `\nJoin link: ${meetingLink(n)}` : ''}` : 'Nothing on the calendar in the next 30 days.'; }
+      if (action === 'search') { const q = String(query ?? '').toLowerCase(); const l = (await cal.between(now, now + 60 * 864e5)).filter((e) => `${e.summary} ${e.location ?? ''}`.toLowerCase().includes(q)); return calendarText(l, { fmt: (ms) => new Date(ms).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) }); }
+    } catch (e) { return `I couldn't read the calendar: ${e.message}`; }
+    return 'Unknown action.';
+  },
+};
+const mailKit = {
+  async run({ action, query, uid, reply, to, subject, body }) {
+    if (!config.mailUser) return 'No email account is linked yet. Tell them to add it on the Routines page (Calendar and email): their address and an app password (Gmail: myaccount.google.com/apppasswords, with 2-Step Verification on).';
+    try {
+      if (action === 'unread') { const r = await mailbox.unread(8); return r.total ? `${r.total} unread; the newest:\n\n${mailText(r.mails)}` : 'No unread mail.'; }
+      if (action === 'search') { const r = await mailbox.search(query, 8); return r.total ? `${r.total} found in the last 30 days; the newest:\n\n${mailText(r.mails)}` : 'Nothing found in the last 30 days.'; }
+      if (action === 'read') { if (uid == null) return 'Say which message (uid).'; const m = await mailbox.read(uid); return mailText([{ ...m, text: m.text }]); }
+      if (action === 'draft') { const d = await mailbox.draft({ to, subject, body, reply }); logLine('mail_draft', {}); return `Saved a draft to ${d.to} ("${d.subject}") in ${d.box}. It isn't sent: they check it and press Send.`; }
+    } catch (e) { return `The email didn't work: ${e.message}`; }
+    return 'Unknown action.';
+  },
+};
+async function doctorNow() {
+  const f = diagnose(await gather({ tmpDir: os.tmpdir() }));
+  logLine('pc_doctor', { bad: f.filter((x) => x.level === 'bad').length, warn: f.filter((x) => x.level === 'warn').length });
+  return doctorText(f);
+}
+// Meetings: a word 10 minutes before each one with a time (and its join link), here and on the phone.
+const meetingsSaid = new Set();
+async function meetingTick() {
+  if (!config.calendarOn || config.meetingAlerts === false) return;
+  const now = Date.now();
+  const soon = dueSoon(await cal.between(now, now + 15 * 60_000), now, meetingsSaid);
+  for (const e of soon) {
+    meetingsSaid.add(`${e.uid}@${e.start}`);
+    const mins = Math.max(1, Math.round((e.start - now) / 60_000)), link = meetingLink(e);
+    logLine('meeting_soon', { link: !!link });
+    enqueue(`(System, not ${userName}: "${e.summary || 'a meeting'}" starts in ${mins} minutes${link ? `; its join link is ${link}` : ''}. Tell them in one short sentence, in character${link ? ', and offer to open the link (the open tool) when they say so' : ''}. Start with the [remind] tag.)`);
+    phone.notify(`📅 ${e.summary || 'A meeting'} in ${mins} min${link ? `\n${link}` : ''}`).catch(() => {});
+  }
+  if (meetingsSaid.size > 200) meetingsSaid.clear();
+}
+setInterval(() => { meetingTick().catch(() => {}); }, 60_000).unref?.();
 // Whose voice (voiceprint.mjs) and which language the request is in.
 const voices = createVoices({ file: path.join(DATA_DIR, 'voices.json') });
 let voicesPanel = { people: [] };
@@ -1022,6 +1078,7 @@ async function recapNow() {
   const open = commitmentsText().split('\n').filter(Boolean).map((l) => l.replace(/^- \w+: /, ''));
   const done = doneTodayText().split('\n').filter(Boolean).map((l) => l.replace(/^- \w+: /, ''));
   const tomorrow = openCommitments().filter((c) => c.due && dayOf(c.due) === dayOf(Date.now() + 864e5)).map((c) => c.text);
+  if (config.calendarOn) { try { const t0 = dayStart(Date.now()); for (const e of await cal.between(t0 + 864e5, t0 + 2 * 864e5)) tomorrow.push(`${e.allDay ? 'all day' : new Date(e.start).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}: ${e.summary || '(no title)'}`); } catch { /* the recap goes on without it */ } }
   const screen = config.screenTime ? await screenTime.report('today').catch(() => '') : '';
   return recapData({ asked: askedToday.day === dayOf(Date.now()) ? askedToday.list : [], screen, done, open, tomorrow });
 }
@@ -3020,7 +3077,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures), feel: { ...airFeel(config.airFeel), box: !!airFeel(config.airFeel).box, pinch: !!airFeel(config.airFeel).pinch } }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, outfit: config.outfit || 'none', outfits: OUTFITS }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, voices: VOICE_OK ? { people: [], ...voicesPanel, learning: voices.learning, lock: !!config.voiceLock, matchLang: config.matchLanguage !== false } : null, smart: { recapAt: RECAP_TIMES.includes(config.recapAt) ? config.recapAt : 'off', recapTimes: RECAP_TIMES, planFirst: !!config.planFirst, byDifficulty: config.byDifficulty !== false, hybrid: !!config.hybrid, seeThis: config.seeThis !== false, routineTips: config.routineTips !== false }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures), feel: { ...airFeel(config.airFeel), box: !!airFeel(config.airFeel).box, pinch: !!airFeel(config.airFeel).pinch } }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, outfit: config.outfit || 'none', outfits: OUTFITS }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, voices: VOICE_OK ? { people: [], ...voicesPanel, learning: voices.learning, lock: !!config.voiceLock, matchLang: config.matchLanguage !== false } : null, inbox: { calendar: !!config.calendarOn, mail: config.mailUser || '', meetingAlerts: config.meetingAlerts !== false }, smart: { recapAt: RECAP_TIMES.includes(config.recapAt) ? config.recapAt : 'off', recapTimes: RECAP_TIMES, planFirst: !!config.planFirst, byDifficulty: config.byDifficulty !== false, hybrid: !!config.hybrid, seeThis: config.seeThis !== false, routineTips: config.routineTips !== false }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -3475,6 +3532,14 @@ async function onMenu(id, via) {
     air.run({ action: { aircalibrate: 'calibrate', airpinch: 'learn_pinch', airpractice: 'practice', airtester: 'tester' }[id] });
   } else if (id === 'airfeelreset') {
     config.airFeel = airFeel({}); saveConfig(); air.feelChanged(); menu();
+  } else if (id === 'calendarunlink') {
+    secrets.set(CAL_SECRET, '').then(() => { config.calendarOn = false; cal.forget(); saveConfig(); menu(); });
+  } else if (id === 'mailunlink') {
+    secrets.set(MAIL_SECRET, '').then(() => { config.mailUser = ''; saveConfig(); menu(); });
+  } else if (id === 'meetingalerts') {
+    config.meetingAlerts = config.meetingAlerts === false; saveConfig(); menu();
+  } else if (id === 'pcdoctor') {
+    enqueue('(System, not ' + userName + ': they pressed Check my computer. Use pc_doctor, then explain the worst one or two findings in plain words and offer the fix.)', { interrupt: true });
   } else if (id === 'voicelearn') {
     voices.learn(userName, { owner: true }).then(() => { panel(); say(`Talk to me normally and I'll learn your voice from the next ${5} things you say.`, 'happy'); }).catch((e) => say(e.message, 'concerned'));
   } else if (id === 'voicelearncancel') {
@@ -3850,6 +3915,20 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     addServer({ label: m.label.slice(0, 200), baseUrl: m.baseUrl.slice(0, 500), key: typeof m.key === 'string' ? m.key.trim().slice(0, 1000) : '', images: m.images === true }).catch((e) => console.error('add server', e));
   } else if (m.type === 'panel_fishvoice' && typeof m.id === 'string') setFishVoice(m.id.slice(0, 300));
   else if (m.type === 'panel_phonekey' && typeof m.key === 'string') phoneKey(m.key.slice(0, 200));
+  else if (m.type === 'panel_calendar' && typeof m.link === 'string') {
+    const c = cleanCalendarLink(m.link.slice(0, 2000));
+    if (c.why) panelNote(c.why, true);
+    else secrets.set(CAL_SECRET, c.link).then(async () => { cal.forget(); try { const n = (await cal.events()).length; config.calendarOn = true; saveConfig(); panelNote(`Calendar linked: ${n} events.`); } catch (e) { await secrets.set(CAL_SECRET, ''); panelNote(e.message, true); } panel(); }).catch((e) => panelNote(e.message, true));
+  }
+  else if (m.type === 'panel_mail' && typeof m.user === 'string' && typeof m.pass === 'string') {
+    const user = m.user.trim().slice(0, 200), h = imapHost(user);
+    if (h.why) panelNote(h.why, true);
+    else secrets.set(MAIL_SECRET, m.pass.replace(/\s+/g, '').slice(0, 200)).then(async () => {
+      const was = config.mailUser; config.mailUser = user;
+      try { const r = await mailbox.unread(1); saveConfig(); panelNote(`Email linked: ${r.total} unread.`); } catch (e) { config.mailUser = was ?? ''; await secrets.set(MAIL_SECRET, ''); panelNote(e.message, true); }
+      panel();
+    }).catch((e) => panelNote(e.message, true));
+  }
   else if (m.type === 'panel_briefcity' && typeof m.city === 'string') { config.briefCity = m.city.replace(/[^\p{L}\p{N} ,.'-]/gu, '').trim().slice(0, 60); saveConfig(); panel(); }
   else if (m.type === 'panel_phonepin' && typeof m.pin === 'string') {
     const pin = m.pin.trim();
