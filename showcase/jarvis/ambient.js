@@ -14,7 +14,7 @@
       position: 'fixed', top: '9vh', left: '50%', transform: 'translateX(-50%)', textAlign: 'center', pointerEvents: 'none',
       zIndex: '2147482800', color: '#dcfff6', fontFamily: '"Martian Mono", ui-monospace, monospace', opacity: '0',
       transition: 'opacity 1.2s ease', textShadow: '0 0 24px rgba(120,255,226,0.45), 0 2px 8px rgba(0,0,0,0.6)',
-    });
+    }); window.AlfredTheme?.restyle(el); // theme.js
     el.innerHTML = '<div data-t style="font-size:min(13vw,148px);font-weight:300;letter-spacing:0.04em;line-height:1"></div>'
       + '<div data-d style="font-size:20px;opacity:0.8;margin-top:10px"></div><div data-n style="font-size:16px;opacity:0.7;margin-top:14px"></div>';
     document.body.appendChild(el);

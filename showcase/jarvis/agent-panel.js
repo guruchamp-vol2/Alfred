@@ -73,7 +73,7 @@
 @media (prefers-reduced-motion: reduce) { .rp { transform: none; transition: opacity .1s linear; } .rp.busy .rp-dot, .rp-caret { animation: none; } }
 `;
   const style = document.createElement('style');
-  style.textContent = css;
+  style.textContent = window.AlfredTheme?.tint(css) ?? css; // theme.js: noir or classic
   document.head.appendChild(style);
 
   // Model text → DOM through markdown.js, safely: elements and textContent only, never HTML.

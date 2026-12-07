@@ -812,7 +812,9 @@
         [link('Pick a picture', pickSkin, { k: 'skinpick', aria: 'Pick a picture for my look' }), state.fun.skin ? link('Back to usual', () => act('skinclear'), { k: 'skinclear' }) : null]),
       state.fun.danceOk ? toggle('Dance to music', 'I bounce to the beat of whatever plays on your computer. I only hear the beat, nothing is recorded. Needs voice control on.', state.fun.dance, () => act('dance'), 'dance') : null) : null;
     return [head, tabPanel('look-panel', t, t === 'look'
-      ? [group(null, 'Each look has its own name and voice.', null, lookTiles()), outfit]
+      ? [group('Theme', 'Noir butler: black, ivory and brass. Classic: the cyan LED look.', null,
+          picks('Theme', [['noir', 'Noir butler'], ['classic', 'Classic cyan']], state.theme ?? 'noir', (x) => act(`theme_${x}`), 'theme')),
+        group(null, 'Each look has its own name and voice.', null, lookTiles()), outfit]
       : group(null, 'How big I am on your screen.', null, picks('Size', state.sizes, state.size, (x) => act(`size:${x}`), 'size', SIZE_TIPS)))];
   }
   // The looks as live tiles: each one's character, playing, at the size picked below. Kept between renders (a state update mustn't restart
@@ -1811,6 +1813,9 @@
 
   window.__panel = (m) => {
     if (m.kind === 'state') {
+      // The theme (theme.js) is read when the page loads: in a different one, save it and reload in it.
+      const T = window.AlfredTheme;
+      if (T && T.THEMES.includes(m.state?.theme) && m.state.theme !== T.name) { try { localStorage.setItem(T.KEY, m.state.theme); } catch { /* no storage */ } location.reload(); return; }
       const first = !state; state = m.state;
       if (m.state.mtab === 'facts' || m.state.mtab === 'commits') ui.mtab = m.state.mtab;
       if (ui.arm && !document.querySelector(`[data-k="${CSS.escape(ui.arm)}"]`)) ui.arm = null;

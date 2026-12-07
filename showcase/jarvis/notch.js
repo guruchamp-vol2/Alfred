@@ -240,7 +240,7 @@
 @media (forced-colors: active) { .nc { border: 2px solid CanvasText; } }
 `;
   const style = document.createElement('style');
-  style.textContent = css;
+  style.textContent = window.AlfredTheme?.tint(css) ?? css; // theme.js: noir or classic
   document.head.appendChild(style);
 
   const el = document.createElement('div');

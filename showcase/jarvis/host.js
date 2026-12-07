@@ -625,7 +625,7 @@
     box.setAttribute('role', 'alert');
     Object.assign(box.style, { position: 'fixed', inset: '0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '18px', background: 'rgba(3, 20, 22, 0.82)', color: '#e6fffa', font: '700 42px system-ui, sans-serif', textAlign: 'center', zIndex: '2147483000', pointerEvents: 'none', padding: '40px' });
     box.append(Object.assign(document.createElement('div'), { textContent: '📱 Found me!' }), Object.assign(document.createElement('div'), { textContent: m.text || 'Someone is looking for this computer from their phone.', style: 'font-size:24px;font-weight:500;max-width:900px' }), Object.assign(document.createElement('div'), { textContent: 'Send stop from your phone, or pick Stop Ringing in the Alfred tray menu.', style: 'font-size:15px;font-weight:400;opacity:.75' }));
-    document.body.appendChild(box);
+    window.AlfredTheme?.restyle(box); document.body.appendChild(box);
     ring = { ac, box, timer: setInterval(beep, 1200) };
   }
   async function phoneRemote(m) {
@@ -727,6 +727,12 @@
     if (m.kind === 'captions' || m.kind === 'qr' || m.kind === 'timers' || m.kind === 'ambience') { Alfred.extras?.handle(m); return; } // extras.js // find my PC, from the phone
     if (m.kind === 'saver') { Alfred.saver = !!m.on; return; } // battery saver: lighter animation and camera checks
     if (m.kind === 'pet') { for (const t of Alfred.tiles ?? []) t.creature.pet?.(m.mood); return; }
+    // The theme (theme.js) is read when a page loads: a different one is saved and the overlay reloads in it.
+    if (m.kind === 'theme') {
+      const T = window.AlfredTheme;
+      if (T && T.THEMES.includes(m.theme) && m.theme !== T.name) { try { localStorage.setItem(T.KEY, m.theme); } catch { /* no storage */ } location.reload(); }
+      return;
+    }
     if (m.kind === 'outfit') { for (const t of Alfred.tiles ?? []) { if (Array.isArray(m.outfits)) t.creature.setOutfits?.(m.outfits); else t.creature.setOutfit?.(m.outfit); } return; } // avatar_outfit
     if (m.kind === 'ambient') { Alfred.ambient?.handle(m); return; } // the idle clock (ambient.js)
     if (m.kind === 'look') {

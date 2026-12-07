@@ -5,7 +5,7 @@
 (() => {
   const R = window.Alfred;
   if (!R || typeof document === 'undefined') return;
-  const css = (el, s) => Object.assign(el.style, s);
+  const css = (el, s) => Object.assign(el.style, window.AlfredTheme?.styles(s) ?? s); // theme.js: noir or classic
   const layer = () => { const d = document.createElement('div'); css(d, { position: 'fixed', pointerEvents: 'none', zIndex: '2147482950' }); document.body.appendChild(d); return d; };
 
   // ---------------------------------------------------------------- live captions

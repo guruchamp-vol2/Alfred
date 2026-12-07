@@ -21,11 +21,11 @@
   Alfred.ditherKit = (o) => ({
     id: o.id,
     label: o.label,
-    bg: o.bg ?? `rgb(${o.pal[0].join(',')})`,
+    bg: window.AlfredTheme?.tint(o.bg ?? `rgb(${o.pal[0].join(',')})`) ?? o.bg ?? `rgb(${o.pal[0].join(',')})`,
     create(env) {
       const { clamp, rand } = Alfred;
       const S = (n) => Alfred.sfx?.play(n);
-      const PAL = o.pal, L = PAL.length - 1;
+      const PAL = window.AlfredTheme?.pal(o.pal) ?? o.pal, L = PAL.length - 1; // theme.js: noir or classic
       const { n: PN, t: PT } = PATTERNS[o.pattern ?? 'bayer4'], PM = PN - 1;
       // The dither pattern is pinned to the screen, or to the body while it follows the cursor (tox, toy: its cell),
       // so the shading doesn't crawl across it as it moves.

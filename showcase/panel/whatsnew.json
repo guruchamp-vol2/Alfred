@@ -4,6 +4,8 @@
       "version": "0.3.0",
       "date": "2026-12-06",
       "items": [
+        { "kind": "new", "title": "Noir butler", "text": "A new look for everything: black, ivory and brass. Classic cyan is in Appearance." },
+        { "kind": "improved", "title": "Faster tasks", "text": "Clicking around apps no longer sits through needless waits. Windows." },
         { "kind": "fixed", "title": "Replies work again", "text": "Every request stopped with E20 after the last update. Fixed." },
         { "kind": "improved", "title": "Outfits, mixed", "text": "Wear a few at once: one hat plus glasses, a bow tie, headphones and a halo." },
         { "kind": "new", "title": "Live captions", "text": "Subtitles for anything playing on your computer, made right here. Windows." },

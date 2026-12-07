@@ -58,6 +58,9 @@ cd showcase/tauri
 
 ## The panel and tray menu
 
+- **Noir butler theme** (the default): everything in black, ivory and brass, and ALFRED drops the odd film-noir line.
+  **Classic cyan** is under Appearance → Theme. The colours live in `showcase/jarvis/theme.js`, which turns every teal
+  colour noir as it's used (stylesheets, canvas drawing, the LED palette), so new code needs nothing of its own
 - **Search settings:** type in the box at the top of the panel's sidebar ("drums", "phone", "recap") and only the
   matching settings show, from every page, each with **Open page**
 - **Quick actions** on Home: one click for hand tracking, air drums and piano, practice, a recap of your day, a

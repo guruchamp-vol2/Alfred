@@ -134,7 +134,7 @@
 }
 `;
   const style = document.createElement('style');
-  style.textContent = css;
+  style.textContent = window.AlfredTheme?.tint(css) ?? css; // theme.js: noir or classic
   document.head.appendChild(style);
 
   const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };

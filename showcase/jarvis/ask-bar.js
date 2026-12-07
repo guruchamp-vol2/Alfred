@@ -50,7 +50,7 @@
 @media (forced-colors: active) { .ab { clip-path: none; padding: 0; border: 2px solid CanvasText; } .ab-in { clip-path: none; } .ab-mark { background: CanvasText; box-shadow: none; } }
 `;
   const style = document.createElement('style');
-  style.textContent = css;
+  style.textContent = window.AlfredTheme?.tint(css) ?? css; // theme.js: noir or classic
   document.head.appendChild(style);
 
   let el = null, ta = null, on = false, draft = '', pick = false, at = [0, 0], size = [320, 38], cursor = null, openedAt = 0, cb = {};
