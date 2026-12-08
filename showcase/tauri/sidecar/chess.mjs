@@ -699,8 +699,6 @@ export function chessCommand(game, input, { rand = Math.random } = {}) {
   }
   if (!words || /^help$/.test(lower)) return out(g.mode ? `${status()}\n\n${HELP}` : HELP);
   if (/^(?:stop|quit|end) chess$/i.test(raw) || /^(?:stop|quit|end)$/.test(lower)) { g = { ...empty(), ...keep(g) }; return out('OK, chess put away. Send chess new when you want another game.'); }
-  if (!g.mode) return out(`There's no game going. ${HELP}`);
-  if (/^(?:show )?board$/.test(lower)) return out(status());
   const lv = /^level\s+(\w+)$/.exec(lower);
   if (lv) {
     if (!LEVELS[lv[1]]) return out('Levels: easy, medium or hard.');
@@ -708,6 +706,8 @@ export function chessCommand(game, input, { rand = Math.random } = {}) {
     g = { ...g, level: lv[1] };
     return out(`I'll play ${lv[1]} from now on.`);
   }
+  if (!g.mode) return out(`There's no game going. ${HELP}`);
+  if (/^(?:show )?board$/.test(lower)) return out(status());
 
   const { s, keys } = replay(g);
   const legal = legalMoves(s);
@@ -827,6 +827,33 @@ export function pgnMoves(g) {
   });
   return out.trim();
 }
+
+/**
+ * The board for the panel's clickable one: { board (64 squares, a8 first), you, turn, mode, over, legal (their moves
+ * as [from, to, promotes] square names, only when it's their move), last ([from, to]), check (the king's square),
+ * status (one line), diag (the diagnostic game's number, or 0), level, moves (numbered), lesson (its title) }.
+ */
+export function chessView(g0) {
+  const g = { ...empty(), ...(g0 ?? {}) };
+  const { s, keys, lastMove } = replay(g);
+  const end = g.mode === 'game' ? g.over ?? gameOver(s, keys) : null;
+  const theirs = !!g.mode && !end && s.turn === g.you;
+  const seen = new Set(), legal = [];
+  if (theirs) for (const m of legalMoves(s)) { const k = `${m.from}-${m.to}`; if (!seen.has(k)) { seen.add(k); legal.push([sqName(m.from), sqName(m.to), !!m.promo]); } }
+  const status = !g.mode ? 'No game yet: start one below, or a lesson.'
+    : g.mode === 'puzzle' ? LESSONS[g.lesson].puzzle.goal
+      : end ? `Game over: ${end.why}.`
+        : `${g.diagOn ? `Diagnostic game ${g.diag.length + 1} of ${DIAG_GAMES}. ` : ''}${s.turn === g.you ? `Your move (${side(g.you)}).` : `${side(s.turn)} to move.`}`;
+  return {
+    board: s.b.slice(), you: g.you, turn: s.turn, mode: g.mode, over: !!end, legal,
+    last: lastMove && g.mode === 'game' ? [sqName(lastMove.from), sqName(lastMove.to)] : null,
+    check: inCheck(s) ? sqName(kingSq(s.b, s.turn)) : null,
+    status, diag: g.diagOn ? g.diag.length + 1 : 0, diagLeft: Math.max(0, DIAG_GAMES - g.diag.length), level: g.level,
+    moves: g.mode === 'game' ? pgnMoves(g) : '', lesson: g.mode === 'puzzle' ? `Lesson ${g.lesson + 1}: ${LESSONS[g.lesson].title}` : '',
+  };
+}
+/** A reply without its text board, for where the real board shows. */
+export const withoutBoard = (text) => String(text ?? '').replace(/\n?```\n[\s\S]*?\n```\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 
 // ---------------------------------------------------------------- saving
 export const chessFile = (dir) => path.join(dir, 'chess.json');

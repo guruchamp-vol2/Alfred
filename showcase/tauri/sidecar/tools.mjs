@@ -20,7 +20,7 @@ import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, creat
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
 import { DIR, addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
-import { chessFile, playChess } from './chess.mjs';
+import { chessFile, playChess, withoutBoard } from './chess.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
@@ -1437,12 +1437,18 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'chess',
-      description: 'Chess with a coach, on one saved game shared with their phone and the terminal. command is what they\'d type: new (new black hard, new random easy), a move in any notation (e4, Nf3, O-O, e7e8q), hint, undo, board, moves, resign, level easy|medium|hard, lessons, lesson 3, next, solution, stop, or terminal (opens it in a terminal window). Lessons start with 3 diagnostic games (next game for the next; chess diagnostic redoes them): don\'t coach during those, just pass their moves through; the last one ends with a report and their lesson plan. Never work out moves, replies or verdicts yourself: the result has the real board, the coach\'s verdict and your reply move. Teach from it: why the move was good or bad, the idea behind a hint, in a sentence or two. Show the board block unchanged.',
+      description: 'Chess with a coach, on one saved game shared with their phone and the terminal. command is what they\'d type: new (new black hard, new random easy), a move in any notation (e4, Nf3, O-O, e7e8q), hint, undo, board, moves, resign, level easy|medium|hard, lessons, lesson 3, next, solution, stop, or terminal (opens it in a terminal window). Lessons start with 3 diagnostic games (next game for the next; chess diagnostic redoes them): don\'t coach during those, just pass their moves through; the last one ends with a report and their lesson plan. Never work out moves, replies or verdicts yourself: the result has the real board, the coach\'s verdict and your reply move. Teach from it: why the move was good or bad, the idea behind a hint, in a sentence or two. Any chess request at the computer brings up a board in the panel they can click to move; elsewhere, show the board block unchanged.',
       parameters: z.object({ command: z.string().max(80) }),
       execute: async ({ command }) => {
         const c = String(command).trim();
         if (/^terminal$/i.test(c)) return kit?.chessTerminal ? kit.chessTerminal() : 'The terminal only opens from the computer itself.';
-        try { return playChess(kit?.chessFile ?? chessFile(DIR), /^(chess|play chess|new game|teach me chess)\b/i.test(c) ? c : `chess ${c}`).text; } catch (e) { return `Chess failed: ${e.message}`; }
+        try {
+          const r = playChess(kit?.chessFile ?? chessFile(DIR), /^(chess|play chess|new game|next game|teach me chess)\b/i.test(c) ? c : `chess ${c}`);
+          // At the computer the real board comes up in the panel: the text one isn't repeated in the reply.
+          if (!kit?.chessShown) return r.text;
+          kit.chessShown(r);
+          return `${withoutBoard(r.text)}\n(The board is up in the Alfred panel, where they can click their moves. Don't draw it in your reply.)`;
+        } catch (e) { return `Chess failed: ${e.message}`; }
       },
     },
     {

@@ -405,6 +405,7 @@
         state.study?.dictateOk ? tile(state.study.dictating ? '⏹️' : '🎙️', state.study.dictating ? 'Stop dictating' : 'Dictate', 'Type into any app by talking (hold your talk keys)', 'q-dictate', () => act('dictate')) : null,
         state.study?.ringing ? tile('🔕', 'Stop ringing', 'Your phone made the computer ring', 'q-ring', () => act('ringstop')) : null,
         state.everyday?.captionsOk ? tile(state.everyday.captions ? '💬' : '💬', state.everyday.captions ? 'Captions off' : 'Live captions', 'Subtitles for anything playing on your computer', 'q-captions', () => act('captions')) : null,
+        tile('♟️', 'Chess', 'Play or learn chess on a board, with a coach', 'q-chess', () => show('chess', true)),
         tile('⌨️', 'Typing trainer', 'Practise your typing speed and accuracy', 'q-typing', () => show('typing', true)),
         tile('🌧️', 'Rain sounds', 'Background sounds for focus (say "play ocean sounds" for others)', 'q-rain', () => act('rainsounds')),
         tile('🌙', 'Recap my day', 'What you did today, what is open and due', 'q-recap', () => act('recapnow')),
@@ -1452,6 +1453,73 @@
     return [group('Typing trainer', typing.done ? null : `${st.wpm} wpm · ${st.acc}% right`, null, show2, el('span', { className: 'px field' }, input), line,
       el('div', { className: 'links' }, link(typing.done ? 'Next sentence' : 'Skip', next, { k: 'typing-next' }), link('Back home', () => show('home', true), { k: 'typing-home' })))];
   }
+  // Chess (the sidecar's chess.mjs): a board to click, the coach's words under it, and its commands as buttons. The
+  // sidecar sends the board ({kind:'chess', view, text}) after every change, made here, in the chat or from the phone.
+  const GLYPH = { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' };
+  const PIECE = { K: 'king', Q: 'queen', R: 'rook', B: 'bishop', N: 'knight', P: 'pawn' };
+  const chess = { view: null, text: '', pick: null, promo: null, busy: false, asked: false };
+  const chessSend = (command) => { chess.busy = true; chess.pick = null; chess.promo = null; send({ type: 'chess', command }); render(); };
+  function chessClick(sq, target) {
+    const v = chess.view;
+    if (target && chess.pick) {
+      if (target[1]) { chess.promo = { from: chess.pick, to: sq }; return render(); }
+      return chessSend(chess.pick + sq);
+    }
+    chess.pick = chess.pick !== sq && v.legal.some(([f]) => f === sq) ? sq : null;
+    chess.promo = null;
+    render(`sq-${sq}`);
+  }
+  function chessPage() {
+    if (!chess.view) {
+      if (!chess.asked) { chess.asked = true; send({ type: 'chess', command: 'view' }); }
+      return [group('Chess', 'Setting up the board…', null)];
+    }
+    const v = chess.view, files = 'abcdefgh', flip = v.you === 'b';
+    const targets = chess.pick ? v.legal.filter(([f]) => f === chess.pick).map(([, t, p]) => [t, p]) : [];
+    const cells = [];
+    for (let k = 0; k < 64; k++) {
+      const r = flip ? 7 - Math.floor(k / 8) : Math.floor(k / 8), f = flip ? 7 - (k % 8) : k % 8;
+      const sq = files[f] + (8 - r), p = v.board[r * 8 + f] || '', white = p && p === p.toUpperCase();
+      const target = targets.find(([t]) => t === sq);
+      const cls = ['sq', (r + f) % 2 ? 'dark' : 'light', v.last?.includes(sq) ? 'last' : '', v.check === sq ? 'check' : '', chess.pick === sq ? 'picked' : '',
+        target ? (p ? 'hit' : 'dot') : '', v.legal.some(([from]) => from === sq) ? 'mine' : ''].filter(Boolean).join(' ');
+      cells.push(el('button', {
+        type: 'button', className: cls, 'data-k': `sq-${sq}`, disabled: chess.busy,
+        'aria-label': `${sq}${p ? `, ${white ? 'white' : 'black'} ${PIECE[p.toUpperCase()]}` : ''}${target ? ', move here' : ''}`,
+        on: { click: () => chessClick(sq, target) },
+      },
+      p ? el('span', { className: `pc ${white ? 'w' : 'b'}`, textContent: `${GLYPH[p.toUpperCase()]}︎` }) : null,
+      k % 8 === 0 ? el('i', { className: 'cr', textContent: String(8 - r) }) : null,
+      k >= 56 ? el('i', { className: 'cf', textContent: files[f] }) : null));
+    }
+    const board = el('div', { className: `chessboard${chess.busy ? ' busy' : ''}`, role: 'grid', 'aria-label': 'Chess board' }, cells);
+    const promo = chess.promo ? el('div', { className: 'links' }, el('span', { className: 'sub', textContent: 'Promote to:' }),
+      ...[['q', 'Queen'], ['r', 'Rook'], ['b', 'Bishop'], ['n', 'Knight']].map(([x, name]) => btn(name, () => chessSend(chess.promo.from + chess.promo.to + x), { k: `promo-${x}` }))) : null;
+    const playing = v.mode === 'game' && !v.over, diag = v.diag > 0;
+    const lessonsLabel = v.diagLeft ? `Lessons (${v.diagLeft} diagnostic game${v.diagLeft === 1 ? '' : 's'} first)` : 'Lessons';
+    const actions = el('div', { className: 'links' },
+      playing && !diag ? btn('Hint', () => chessSend('hint'), { k: 'chess-hint' }) : null,
+      playing && !diag ? btn('Undo', () => chessSend('undo'), { k: 'chess-undo' }) : null,
+      playing ? btn('Resign', () => chessSend('resign'), { k: 'chess-resign' }) : null,
+      v.mode === 'puzzle' ? btn('Hint', () => chessSend('hint'), { k: 'chess-phint' }) : null,
+      v.mode === 'puzzle' ? btn('Solution', () => chessSend('solution'), { k: 'chess-sol' }) : null,
+      v.mode === 'puzzle' ? btn('Next lesson', () => chessSend('next lesson'), { k: 'chess-next' }) : null,
+      !playing && v.diagLeft && v.diagLeft < 3 ? btn('Next diagnostic game', () => chessSend('next game'), { k: 'chess-nextgame', kind: 'primary' }) : null);
+    const start = el('div', { className: 'links' },
+      btn('New game as White', () => chessSend('chess new white'), { k: 'chess-white' }),
+      btn('As Black', () => chessSend('chess new black'), { k: 'chess-black' }),
+      v.mode !== 'puzzle' ? btn(lessonsLabel, () => chessSend(v.diagLeft ? 'chess lessons' : 'chess lesson'), { k: 'chess-lessons' }) : null);
+    return [
+      group('Chess', v.lesson || (diag ? 'Diagnostic game: no coaching until all three are played.' : 'Click a piece, then where it goes. The coach explains every move.'), null,
+        el('p', { className: 'chess-status', role: 'status', textContent: chess.busy ? 'Thinking…' : v.status }),
+        board, promo, actions,
+        chess.text ? el('p', { className: 'chess-said', textContent: chess.text }) : null,
+        v.moves ? el('small', { className: 'wrap chess-moves', textContent: v.moves }) : null),
+      group('New', null, null, start,
+        picks('My level', [['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']], v.level, (x) => chessSend(`level ${x}`), 'chess-level'),
+        el('small', { className: 'wrap', textContent: 'The same game carries on from your phone (send chess) and in a terminal (alfred-chess).' })),
+    ];
+  }
   function generalPage() {
     return [
       group('General', 'What I may do, and when I start.', null,
@@ -1642,7 +1710,7 @@
   }
 
   // ---------------------------------------------------------------- render
-  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, camera: cameraPage, phone: phonePage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage, search: searchPage, typing: typingPage };
+  const PANES = { home, memory, abilities: abilitiesPage, model: modelPage, appearance: appearancePage, speaking: speakingPage, listening: listeningPage, camera: cameraPage, phone: phonePage, shortcuts: shortcutsPage, general: generalPage, secondbrain: secondBrainPage, whatsnew: whatsNewPage, search: searchPage, typing: typingPage, chess: chessPage };
   // Pages by tab name, in a Map so no name can reach an object's built-in methods.
   const PAGES = new Map(Object.entries(PANES));
   // focusKey: what to focus after (a data-k, or an element id); otherwise whatever had focus keeps it.
@@ -1696,7 +1764,7 @@
   }
 
   // ---------------------------------------------------------------- sidebar and keys
-  const TABS = Object.keys(PANES).filter((t) => t !== 'search' && t !== 'typing');
+  const TABS = Object.keys(PANES).filter((t) => t !== 'search' && t !== 'typing' && t !== 'chess');
   const navi = (t) => $(`nav-${t}`);
   function show(name, focus = false) {
     // Pages that became Abilities tabs (and Memory's old Skills tab) open that tab.
@@ -1705,8 +1773,9 @@
     const changed = name !== tab;
     if (!changed && !focus) return;
     tab = name;
+    if (name === 'chess' && changed) send({ type: 'chess', command: 'view' }); // the board as it is now (it may have moved while shut)
     disarm(); ui.key = null; ui.rec = null;
-    for (const t of [...TABS, 'search', 'typing']) {
+    for (const t of [...TABS, 'search', 'typing', 'chess']) {
       const b = navi(t);
       if (b) { if (t === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
       $(`pane-${t}`).hidden = t !== name;
@@ -1822,6 +1891,7 @@
       render(null, first);
       if (m.state.tab) show(m.state.tab, true); // opened for a reason (asked with nothing signed in: the Model page)
     }
+    else if (m.kind === 'chess') { chess.view = m.view; chess.text = m.text ?? ''; chess.busy = false; if (tab === 'chess') render(); }
     else if (m.kind === 'note') note(m.text, m.bad, m.copy);
     else if (m.kind === 'brain') onBrain(m);
     else if (m.kind === 'copied' && m.which === 'problem') note(m.ok ? 'Copied the error details. Paste them into your report.' : "Couldn't copy the error details. Try Save diagnostics.", !m.ok);
@@ -1954,6 +2024,9 @@
       console.log('[preview] would send', JSON.stringify(args.msg));
       // A look change comes back as new state, as from the sidecar, so Alfred's reaction can be seen.
       if (args.msg?.type === 'copy_problem') setTimeout(() => window.__panel({ kind: 'copied', which: 'problem', ok: q.get('copy') !== 'fail' }), 150);
+      // Chess: a sample game (the Two Knights), the same board whatever is clicked.
+      const CHESS_SAMPLE = {"board":["r","","b","q","k","b","","r","p","p","p","p","","p","p","p","","","n","","","n","","","","","","","p","","","","","","B","","P","","","","","","","","","N","","","P","P","P","P","","P","P","P","R","N","B","Q","K","","","R"],"you":"w","turn":"w","mode":"game","over":false,"legal":[["c4","d3",false],["c4","e2",false],["c4","f1",false],["c4","d5",false],["c4","e6",false],["c4","f7",false],["c4","b3",false],["c4","b5",false],["c4","a6",false],["f3","g1",false],["f3","h4",false],["f3","g5",false],["f3","e5",false],["f3","d4",false],["a2","a3",false],["a2","a4",false],["b2","b3",false],["b2","b4",false],["c2","c3",false],["d2","d3",false],["d2","d4",false],["g2","g3",false],["g2","g4",false],["h2","h3",false],["h2","h4",false],["b1","c3",false],["b1","a3",false],["d1","e2",false],["e1","f1",false],["e1","e2",false],["e1","g1",false],["h1","g1",false],["h1","f1",false]],"last":["g8","f6"],"check":null,"status":"Your move (White).","diag":0,"diagLeft":3,"level":"medium","moves":"1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6","lesson":""};
+      if (args.msg?.type === 'chess') setTimeout(() => window.__panel({ kind: 'chess', view: CHESS_SAMPLE, text: '👍 Good move: Bc4 develops the bishop.\nI play Nf6: it develops the knight.' }), 80);
       const id = args.msg?.id ?? '';
       if (id.startsWith('size:')) { s.size = id.slice(5); setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }
       if (id.startsWith('tts:')) { s.tts = id.slice(4); s.studio = s.tts === 'voicestudio' ? STUDIO[q.get('studio')] ?? STUDIO.on : null; setTimeout(() => window.__panel({ kind: 'state', state: s }), 120); }

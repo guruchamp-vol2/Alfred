@@ -325,7 +325,8 @@ everything stays on your computer.
 - **Quiz:** "quiz me on capitals" or "quiz me from my notes". Alfred asks, you answer, and it keeps the score
 - **Drawing game:** "give me something to draw" (Alfred picks a word and times you while you draw in the air, then
   scores it), or "guess what I'm drawing"
-- **Chess:** "play chess" or "teach me chess". A coach rates every move (great, mistake, blunder), says why ("your
+- **Chess:** "play chess" or "teach me chess", and a board comes up in the panel (or tap Chess on Home): click a
+  piece, then where it goes. A coach rates every move (great, mistake, blunder), says why ("your
   knight on e5 can be taken for free") and what was better; "hint" and "undo" too. Eight short lessons end in a
   puzzle each. Before the first lesson you play 3 diagnostic games, uncoached ("next game" for the next; each stops
   after 30 of your moves); a report then sets the level and orders the lessons weakest first ("chess diagnostic"

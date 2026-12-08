@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  DIAG_MOVES, LESSONS, START_FEN, boardText, chessCommand, diagLevel, diagReport, chessFile, empty, engineMove, gameOver, hintFor, isChess, legalMoves, loadGame, makeMove,
+  DIAG_MOVES, LESSONS, START_FEN, boardText, chessCommand, chessView, diagLevel, diagReport, withoutBoard, chessFile, empty, engineMove, gameOver, hintFor, isChess, legalMoves, loadGame, makeMove,
   parseFen, parseMove, pgnMoves, playChess, replay, reviewMove, san, saveGame, solves, toFen,
 } from '../chess.mjs';
 import { createPhone } from '../phone.mjs';
@@ -220,6 +220,52 @@ for (const [i, L] of LESSONS.entries()) {
   assert.equal(g.plan.length, 8, 'the plan outlasts other games');
   assert.match(run('chess diagnostic'), /Diagnostic game 1 of 3/, 'and the diagnostic can be played again');
   assert.equal(g.diag.length, 0);
+}
+
+// ---------------------------------------------------------------- the panel's board
+{
+  const none = chessView(empty());
+  assert.equal(none.mode, null);
+  assert.deepEqual(none.legal, [], 'nothing to click without a game');
+  assert.match(none.status, /No game yet/);
+  const g = chessCommand(empty(), 'chess new', { rand: fixed }).game;
+  const v = chessView(g);
+  assert.equal(v.board.length, 64);
+  assert.equal(v.board[60], 'K');
+  assert.equal(v.legal.length, 20, 'the 20 opening moves, as from and to squares');
+  assert.ok(v.legal.some(([f, t, p]) => f === 'e2' && t === 'e4' && p === false));
+  assert.match(v.status, /Your move \(White\)/);
+  // A promotion is one square pair, marked.
+  const promo = chessView({ ...empty(), mode: 'game', start: '8/4P1k1/8/8/8/8/8/4K3 w - - 0 1' });
+  assert.deepEqual(promo.legal.filter(([f]) => f === 'e7'), [['e7', 'e8', true]]);
+  // After a move: the last one, check, and the reply waiting on nobody.
+  const after = chessCommand(g, 'e2e4', { rand: fixed }).game;
+  const va = chessView(after);
+  assert.ok(va.last && va.last.length === 2);
+  assert.match(va.moves, /^1\. e4 /);
+  const mated = chessView({ ...empty(), mode: 'game', moves: ['f3', 'e5', 'g4', 'Qh4'] });
+  assert.equal(mated.check, 'e1');
+  assert.ok(mated.over);
+  assert.deepEqual(mated.legal, []);
+  assert.match(mated.status, /Game over: checkmate/);
+  assert.equal(chessView({ ...g, diagOn: true }).diag, 1);
+  assert.equal(chessView({ ...empty(), diag: DONE }).diagLeft, 0);
+  // The reply without its text board, for where the real one shows.
+  assert.equal(withoutBoard('✅ Great move: e4.\n```\n  a b\n8 r 8\n```\nYour move.'), '✅ Great move: e4.\nYour move.');
+  // Level works before a game, too (the panel's picker).
+  assert.match(chessCommand(empty(), 'chess level hard').text, /hard from now on/);
+  // The wiring: the page, its tile, the sidecar's handler, and the chat bringing the board up.
+  const panel = read('../../../panel/panel.js'), html = read('../../../panel/index.html'), css = read('../../../panel/panel.css'), side = read('../sidekick.mjs'), tools = read('../tools.mjs');
+  assert.match(panel, /typing: typingPage, chess: chessPage \}/);
+  assert.match(panel, /tile\('♟️', 'Chess'/);
+  assert.match(panel, /m\.kind === 'chess'\) \{ chess\.view = m\.view;/);
+  assert.match(panel, /send\(\{ type: 'chess', command \}\)/);
+  assert.match(html, /id="pane-chess"/);
+  assert.match(css, /\.chessboard \{ display: grid; grid-template-columns: repeat\(8, 1fr\)/);
+  assert.match(side, /m\.type === 'chess' && typeof m\.command === 'string'\) chessFromPanel\(m\.command\)/);
+  assert.match(side, /function chessShown\(r\) \{\n\s+openPanel\('chess'\);/);
+  assert.match(side, /chessPush\(r\.text, r\.game\); \/\/ an open board follows the phone's moves/);
+  assert.match(tools, /kit\.chessShown\(r\);/);
 }
 
 // ---------------------------------------------------------------- what counts as chess (the phone asks before it answers)
