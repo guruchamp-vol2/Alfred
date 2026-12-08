@@ -761,6 +761,8 @@
     sound('done');
   }
   /** Text typed key by key ("\b" deletes, " " is a space, "\n" Enter). */
+  let typeChain = Promise.resolve();
+  const KEY_GAP_MS = 12; // between keys, as hands-win's typing waits (act.rs type_text)
   function typeText(text) { for (const c of String(text)) typeKey(c === ' ' ? 'space' : c === '\b' ? 'backspace' : c === '\n' ? 'enter' : c); }
   function typeKey(k) {
     const kb = S?.kb;
@@ -773,7 +775,9 @@
       if (k === 'space' || k === 'enter') R.airWords?.learn(kb.typed.trim().split(/\s/).pop());
     }
     sound('key', 0.9 + Math.random() * 0.2);
-    invoke?.('air_type', { key: k }).catch((e) => {
+    // One key at a time, in order: calls fired together can reach the shell out of order, and apps garble keys
+    // that land in one burst (text typed from the phone came out scrambled). The next key waits for this one.
+    typeChain = typeChain.then(() => invoke?.('air_type', { key: k })).then(() => new Promise((r) => setTimeout(r, KEY_GAP_MS)), (e) => {
       if (!S || S.kb.broken) return;
       S.kb.broken = true;
       status(String(e).includes('not here') ? 'Typing from the air works on Windows only for now.' : "I couldn't type that.", 4);

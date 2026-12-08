@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {
   DISCORD_GATEWAY, MAX_RUNNING, PAIR_TRIES, PER_HOUR, TOKEN_GONE, chunks, createPhone, discordInvite, discordTransport,
-  fromTelegram, phoneAnswer, phoneBrief, phoneSecret, telegramTransport, GRID, WHOLE, ZOOM_GRID, cellOf, liveSeconds, middle, parseTap,
+  fromTelegram, phoneAnswer, phoneBrief, phoneSecret, telegramTransport, GRID, WHOLE, ZOOM_GRID, cellOf, liveSeconds, middle, parseTap, typedEnter,
 } from '../phone.mjs';
 import { SCREEN_TOOLS } from '../agents.mjs';
 
@@ -323,6 +323,15 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
   assert.match(files.at(-1).caption, /^Double-clicked. Here's your screen now/, 'then the screen again');
   await phone.handle(msg('type hello there'));
   assert.deepEqual(typed, ['hello there']);
+  // "… and click enter" at the end: Enter after the text, in the same queue of keys (a new line), not typed out.
+  await phone.handle(msg('type make it teach me chess and click enter'));
+  assert.equal(typed.at(-1), 'make it teach me chess\n');
+  assert.match(last(), /Typed 22 characters and pressed Enter/);
+  for (const [t, want] of [['hi, press enter', ['hi', true]], ['hello then hit enter.', ['hello', true]], ['ok tap enter', ['ok', true]],
+    ['enter the room', ['enter the room', false]], ['press enter', ['press enter', false]], ['click entertainment', ['click entertainment', false]]]) {
+    const r = typedEnter(t);
+    assert.deepEqual([r.text, r.enter], want, t);
+  }
   await phone.handle(msg('scroll down'));
   assert.deepEqual(keys, ['scroll_down', 'scroll_down']);
   assert.ok(!files.some((f) => f.caption?.includes('tok')), 'no token in anything sent');

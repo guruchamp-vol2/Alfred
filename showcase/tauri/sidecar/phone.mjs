@@ -87,6 +87,12 @@ export const PHONE_COMMANDS = ['screenshot', 'lock', 'pause', 'play', 'next', 'p
 export const GRID = { cols: 8, rows: 6 }, ZOOM_GRID = { cols: 4, rows: 4 };
 export const WHOLE = { x0: 0, y0: 0, x1: 1, y1: 1 };
 /** "C4", "click c4", "double C4", "right C4", "zoom C4" → { action, col, row } (0-based), or null. */
+/** "type hello and click enter": the text, and whether Enter goes after it (click, press or hit enter, at the end). */
+export function typedEnter(text) {
+  const t = String(text ?? '');
+  const m = /[\s,]*(?:\b(?:and|then)\s+)?\b(?:click|press|hit|tap)\s+enter[.!]?\s*$/i.exec(t);
+  return m && m.index > 0 ? { text: t.slice(0, m.index), enter: true } : { text: t, enter: false };
+}
 export function parseTap(text) {
   const m = /^\/?(?:(click|tap|double|double[- ]?click|right|right[- ]?click|zoom)\s+)?([a-h])\s*([1-6])$/i.exec(String(text ?? '').trim());
   if (!m) return null;
@@ -427,7 +433,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     + 'Send a photo, file or voice message and it\'s saved on your computer (voice is written out); add a question to a photo ("what is this?") and I look at it.\n'
     + 'send <file>: get a file from your computer (like send ~/Documents/notes.pdf)\n'
     + 'screenshot: see your screen · live (or live 120): your screen updating for a minute · stop live\n'
-    + (full() ? 'tap: your screen with a grid; then reply C4 to click there (double C4, right C4, zoom C4 for a closer grid) · type <text> · scroll up / scroll down\n' : '')
+    + (full() ? 'tap: your screen with a grid; then reply C4 to click there (double C4, right C4, zoom C4 for a closer grid) · type <text> (end with "and press enter" to send it) · scroll up / scroll down\n' : '')
     + 'lock: lock the computer · pause, play, next, previous: your music\n'
     + 'clip: what\'s on your clipboard · copy: <text>: put text on it\n'
     + 'files <words>: find a file by name (like files essay last week), then send 1 · find my pc: ring it loudly, stop when found\n'
@@ -600,7 +606,14 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
         await sendShot(chat, WHOLE, GRID, 'Reply with a cell to click it: C4. Also double C4, right C4, zoom C4 (a closer grid).');
         return true;
       }
-      if (typed) { await controls.type(typed[1]); log('phone_control', { cmd: 'type', chars: typed[1].length }); await reply(chat, `⌨️ Typed ${typed[1].length} character${typed[1].length === 1 ? '' : 's'}.`); return true; }
+      if (typed) {
+        // "… and click enter" at the end: Enter is pressed after the text (a new line, in the same queue of keys).
+        const { text: words, enter } = typedEnter(typed[1]);
+        await controls.type(enter ? `${words}\n` : words);
+        log('phone_control', { cmd: 'type', chars: words.length, enter });
+        await reply(chat, `⌨️ Typed ${words.length} character${words.length === 1 ? '' : 's'}${enter ? ' and pressed Enter' : ''}.`);
+        return true;
+      }
       if (sc) { await controls.key(sc[1] === 'up' ? 'scroll_up' : 'scroll_down'); await controls.key(sc[1] === 'up' ? 'scroll_up' : 'scroll_down'); await reply(chat, `Scrolled ${sc[1]}.`); return true; }
       if (!grid || now() - grid.at > 5 * 60_000) { await reply(chat, 'Send tap first: I send your screen with a grid, then you name a cell.'); return true; }
       const c = cellOf(grid.view, grid.g, cell.col, cell.row);

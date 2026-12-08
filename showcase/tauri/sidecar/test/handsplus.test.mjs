@@ -201,6 +201,9 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-scan-'));
 {
   const page = read('../../../jarvis/air.js');
   assert.match(page, /invoke\?\.\('air_type'/, 'the air keyboard types through the shell');
+  // One key at a time, in order, with a gap: keys fired together arrived scrambled (text typed from the phone).
+  assert.match(page, /typeChain = typeChain\.then\(\(\) => invoke\?\.\('air_type', \{ key: k \}\)\)\.then\(\(\) => new Promise\(\(r\) => setTimeout\(r, KEY_GAP_MS\)\)/);
+  assert.doesNotMatch(page, /^\s+invoke\?\.\('air_type'/m, 'no key is sent outside the queue');
   assert.match(page, /function preview\(/, 'a camera picture while it runs');
   assert.match(page, /function sheet\(/, 'a cheat sheet');
   assert.match(page, /function modeBar\(/, 'a mode bar you point at');

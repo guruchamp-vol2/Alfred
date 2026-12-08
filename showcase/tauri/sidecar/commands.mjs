@@ -7,7 +7,7 @@ export const PHONE_SECTION = (full) => [
   '📱 FROM YOUR PHONE (type these here)',
   'help · commands (this guide) · status · unpair',
   'screenshot · live / live 120 / stop live: your screen, updating',
-  ...(full ? ['tap: screen with a grid → reply C4 to click (double C4, right C4, zoom C4) · type <text> · scroll up / scroll down'] : ['(Turn on Full control at the computer for tap, type, scroll, sleep, restart and shutdown)']),
+  ...(full ? ['tap: screen with a grid → reply C4 to click (double C4, right C4, zoom C4) · type <text> (add "and press enter" to send) · scroll up / scroll down'] : ['(Turn on Full control at the computer for tap, type, scroll, sleep, restart and shutdown)']),
   'lock · pause · play · next · previous',
   'send <file>: get a file (send ~/Documents/notes.pdf) · files <words>: find one by name, then send 2',
   'find my pc: ring it loudly · stop / found it',
