@@ -432,6 +432,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     + 'clip: what\'s on your clipboard · copy: <text>: put text on it\n'
     + 'files <words>: find a file by name (like files essay last week), then send 1 · find my pc: ring it loudly, stop when found\n'
     + 'battery · awake / awake off: keep the computer from sleeping · wake: how to wake it from sleep\n'
+    + 'chess new · chess lessons: play or learn chess with a coach (moves like e4, hint, undo)\n'
     + (full() ? 'sleep <PIN> · restart <PIN> · shutdown <PIN> · cancel: stop a restart or shutdown\n' : '')
     + 'alert battery 20 · alert charged 90 · alert download · alert closed <app> · alerts · alerts off\n'
     + 'status: what\'s still going · commands: the full list of everything you can ask\nunpair: stop listening to this chat';
@@ -691,6 +692,12 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       if (await approve(text, chat, msgId)) return;
       const cmd = PHONE_COMMANDS.find((c) => command(text, c));
       if (cmd) return control(cmd, chat);
+      // Chess (chess.mjs): moves and game words are answered at once, with no model. After the commands above, so
+      // next and play stay the music's (a lesson's is "next lesson"). Kept in the chat lines, so a "why?" has the board.
+      // Just after a tap grid, "C4" is its cell, not a pawn move.
+      const gridCell = full() && grid && now() - grid.at < 5 * 60_000 && parseTap(text);
+      const chess = gridCell ? null : await controls.chess?.(text);
+      if (chess) { said('you', text); said('jarvis', chess); return reply(chat, chess); }
       if (await remote(text, chat)) return;
       if (await device(text, chat, msgId)) return;
       const want = wantedFile(text);

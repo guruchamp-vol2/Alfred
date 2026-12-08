@@ -60,6 +60,7 @@ export function describe(name, args = {}) {
     case 'health_check': return ['Checking everything', 'Checked everything'];
     case 'play_game': return [`Playing ${{ coin: 'heads or tails', dice: 'dice', number: 'a number game', pick: 'pick one', rps: 'rock paper scissors' }[args.game] ?? 'a game'}`, `Played ${{ coin: 'heads or tails', dice: 'dice', number: 'a number game', pick: 'pick one', rps: 'rock paper scissors' }[args.game] ?? 'a game'}`];
     case 'quiz': return args.action === 'start' ? [`Starting a quiz${args.topic ? ` on ${short(args.topic)}` : ''}`, 'Started a quiz'] : ['Keeping score', 'Kept score'];
+    case 'chess': return /^\s*terminal\s*$/i.test(String(args.command ?? '')) ? ['Opening chess in a terminal', 'Opened chess in a terminal'] : ['Playing chess', 'Played chess'];
     case 'drawing_game': return args.action === 'challenge' ? ['Picking a word to draw', 'Picked a word to draw'] : ['Looking at your drawing', 'Looked at your drawing'];
     case 'avatar_outfit': return args.outfit === 'none' ? ['Changing back', 'Changed back'] : ['Dressing up', 'Dressed up'];
     case 'ambient_mode': return [args.on ? 'Turning on ambient mode' : 'Turning off ambient mode', args.on ? 'Ambient mode on' : 'Ambient mode off'];

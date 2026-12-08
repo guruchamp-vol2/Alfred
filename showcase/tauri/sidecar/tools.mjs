@@ -19,7 +19,8 @@ import { AIR_ACTIONS, AIR_COLORS, AIR_MODES, AIR_OFF, AIR_PENS, AIR_SOLIDS, AIR_
 import { CARDS, DrawArgs, drawModelSchema, LIMITS, checkDraw, createLists, createParts, createPhotos, describeParts, faviconFor, pickTextMatch, quizNote, readSecs, resolveTargets, unjson, wholeLines } from './draw.mjs';
 import { plain } from './intro.mjs';
 import { linuxSession, seesPointer } from './platform.mjs';
-import { addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
+import { DIR, addCommitment, forgetFact, getCommitment, parseDue, parseRepeat, repeatLabel, updateCommitment } from './store.mjs';
+import { chessFile, playChess } from './chess.mjs';
 import { snoozeTarget, snoozeUntil } from './snooze.mjs';
 import { addJob, getJob, jobsText, removeJob, updateJob } from './jobs.mjs';
 import { deleteSkill, fetchSkills, installSkill, listSkills, readSkill, readSkillFile, saveSkill, screenSkill, skillFiles } from './skills.mjs';
@@ -1432,6 +1433,16 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
         if (action === 'start') return kit.quiz.start(topic, total);
         if (action === 'answer') return kit.quiz.answer(!!correct);
         return action === 'score' ? kit.quiz.score() : kit.quiz.end();
+      },
+    },
+    {
+      name: 'chess',
+      description: 'Chess with a coach, on one saved game shared with their phone and the terminal. command is what they\'d type: new (new black hard, new random easy), a move in any notation (e4, Nf3, O-O, e7e8q), hint, undo, board, moves, resign, level easy|medium|hard, lessons, lesson 3, next, solution, stop, or terminal (opens it in a terminal window). Never work out moves, replies or verdicts yourself: the result has the real board, the coach\'s verdict and your reply move. Teach from it: why the move was good or bad, the idea behind a hint, in a sentence or two. Show the board block unchanged.',
+      parameters: z.object({ command: z.string().max(80) }),
+      execute: async ({ command }) => {
+        const c = String(command).trim();
+        if (/^terminal$/i.test(c)) return kit?.chessTerminal ? kit.chessTerminal() : 'The terminal only opens from the computer itself.';
+        try { return playChess(kit?.chessFile ?? chessFile(DIR), /^(chess|play chess|new game|teach me chess)\b/i.test(c) ? c : `chess ${c}`).text; } catch (e) { return `Chess failed: ${e.message}`; }
       },
     },
     {

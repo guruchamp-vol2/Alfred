@@ -17,11 +17,11 @@ import {
   getModelsForProvider, getSupportedThinkingLevels, loginChatGPT, ollamaServedContext, parseLocalModelId, pointScale, registerRuntimeModels, resolveClaudeCodeBinary, revokeChatGPTSignIn, signInWithClaudeCode,
   signOutOfClaudeCode, storageKeyProvider,
 } from '@kenkaiiii/gg-core';
-import { execFile, execFileSync, fork } from 'node:child_process';
+import { execFile, execFileSync, fork, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
@@ -68,6 +68,7 @@ import { diagnose, doctorText, gather } from './doctor.mjs';
 import { SAVER_MODES, saverOn, RECAP_TIMES, createProjects, dayOf, difficulty, memoryDue, projectLine, recapData, recapDue, routineIdea, wantsScreen } from './smarts.mjs';
 import { savePages, saveScan } from './scan.mjs';
 import { OUTFITS, outfitList, outfitWords, takeOff, wear, createDrawingGame, createQuiz, createPet, factOfDay, latestBackup, readBackup, saveBackup } from './fun.mjs';
+import { chessFile, isChess, loadGame, playChess } from './chess.mjs';
 import { WHISPER_MODES, cleanLanguage, createMeeting, createWordFixes, speakVolume, translateLine, whisperLine, whisperNow } from './voicekit.mjs';
 import { AWAY_ACTIONS, BREAK_MINUTES, GUARD_ACTIONS, createPresence, presenceSettings } from './presence.mjs';
 import { media } from './media.mjs';
@@ -848,7 +849,7 @@ const { tools, hands, whereNow, frontNow: frontData, frontBounds, ink, nextTurn 
   calendar: { run: (a, q) => calendarKit.run(a, q) }, mail: { run: (x) => mailKit.run(x) }, doctor: () => doctorNow(), // looked up when used: they're made further down
   voices: { learn: (n, o) => voices.learn(n, o).then((r) => { panel(); return r; }), cancel: () => { const r = voices.cancel(); panel(); return r; }, people: () => voices.people(), forget: (n) => voices.forget(n).then((r) => { refreshVoices(); voices.owner().then((o) => { voiceOwner = o; }); return r; }), lock: (on) => { config.voiceLock = !!on; saveConfig(); menu(); }, ok: VOICE_OK, userName },
   planFirst: () => !!config.planFirst, projects: { current: () => projects.current(), list: () => projects.list(), ensure: (n, k) => projects.ensure(n, k), note: (n, t) => projects.note(n, t), forgetNote: (n, t) => projects.forgetNote(n, t), remove: (n) => projects.remove(n), switchTo: (n) => projects.switchTo(n) },
-  kit: { wakeWord: (n) => voiceKit.wakeWord(n), fixes: { list: () => voiceKit.fixes.list(), add: (h, m) => voiceKit.fixes.add(h, m), remove: (h) => voiceKit.fixes.remove(h) }, whisper: { get: () => voiceKit.whisper.get(), set: (m) => voiceKit.whisper.set(m) }, translate: { get: () => voiceKit.translate.get(), set: (t) => voiceKit.translate.set(t) }, meeting: { start: (t) => voiceKit.meeting.start(t), stop: () => voiceKit.meeting.stop(), state: () => voiceKit.meeting.state(), summary: (t) => meeting.summary(t) }, get quiz() { return funKit.quiz; }, get drawGame() { return funKit.drawGame; }, outfit: { get: () => funKit.outfit.get(), set: (l) => funKit.outfit.set(l), wear: (o) => funKit.outfit.wear(o), takeOff: (o) => funKit.outfit.takeOff(o), words: (l) => outfitWords(l) }, ambient: { get: () => funKit.ambient.get(), set: (on) => funKit.ambient.set(on) }, backup: { save: () => funKit.backup.save(), latest: () => funKit.backup.latest(), read: (f) => funKit.backup.read(f), apply: (c) => funKit.backup.apply(c) }, music: { media: (v) => funKit.music.media(v), press: (k) => funKit.music.press(k) } },
+  kit: { chessTerminal: () => chessTerminal(), wakeWord: (n) => voiceKit.wakeWord(n), fixes: { list: () => voiceKit.fixes.list(), add: (h, m) => voiceKit.fixes.add(h, m), remove: (h) => voiceKit.fixes.remove(h) }, whisper: { get: () => voiceKit.whisper.get(), set: (m) => voiceKit.whisper.set(m) }, translate: { get: () => voiceKit.translate.get(), set: (t) => voiceKit.translate.set(t) }, meeting: { start: (t) => voiceKit.meeting.start(t), stop: () => voiceKit.meeting.stop(), state: () => voiceKit.meeting.state(), summary: (t) => meeting.summary(t) }, get quiz() { return funKit.quiz; }, get drawGame() { return funKit.drawGame; }, outfit: { get: () => funKit.outfit.get(), set: (l) => funKit.outfit.set(l), wear: (o) => funKit.outfit.wear(o), takeOff: (o) => funKit.outfit.takeOff(o), words: (l) => outfitWords(l) }, ambient: { get: () => funKit.ambient.get(), set: (on) => funKit.ambient.set(on) }, backup: { save: () => funKit.backup.save(), latest: () => funKit.backup.latest(), read: (f) => funKit.backup.read(f), apply: (c) => funKit.backup.apply(c) }, music: { media: (v) => funKit.music.media(v), press: (k) => funKit.music.press(k) } },
   air: { on: airOn, run: (a) => air.run(a), pose: () => air.pose(), gestures: { get: () => gestureMap(config.gestures), set: (g, a) => setGesture(g, a), reset: () => { config.gestures = { ...GESTURE_DEFAULTS }; saveConfig(); air.gesturesChanged(); panel(); } } },
   phone: { sendFile: (p, c) => phone.sendFile(p, c), alert: (k, v) => alerts.add(k, v), notify: (t) => phone.notify(t) },
   desk: { health: () => deskKit.health(), screenTime: { on: () => deskKit.screenTime.on(), report: (r) => deskKit.screenTime.report(r) }, triggers: { add: (t) => deskKit.triggers.add(t), list: () => deskKit.triggers.list(), cancel: (id) => deskKit.triggers.cancel(id) }, clip: { on: () => deskKit.clip.on(), list: (q, n) => deskKit.clip.list(q, n), copy: (t) => deskKit.clip.copy(t) }, tidy: { downloads: () => deskKit.tidy.downloads(), plan: (d) => deskKit.tidy.plan(d), text: (m) => deskKit.tidy.text(m), apply: (d, m) => deskKit.tidy.apply(d, m), undo: (d) => deskKit.tidy.undo(d) } },
@@ -966,6 +967,11 @@ const phone = createPhone({
     alerts,
     transcribe: (p) => transcribeFile(p),
     ring: (on, text) => ringPc(on, text), ringing: () => !!ringing,
+    chess: (text) => {
+      if (!isChess(loadGame(CHESS_FILE), text)) return null;
+      logLine('phone_chess', {});
+      return playChess(CHESS_FILE, text.replace(/^\/+/, '')).text;
+    },
     findFiles: async (q) => { const r = await findFiles(q, { roots: FIND_ROOTS(), home: HOME }); logLine('phone_files_search', { hits: r.hits.length }); return { hits: r.hits, text: hitsText(r.hits, HOME) }; },
     // Full control's clicks, keys and typing (phone.mjs remote), done by the overlay page.
     tap: async (fx, fy, how) => { const r = await remoteAsk({ action: 'tap', fx, fy, how }); if (!r?.ok) throw new Error(r?.error || 'the click did not go through'); },
@@ -1536,6 +1542,34 @@ function ambientTick(idle) {
   }
 }
 function ambientHide() { ambientShown = false; clearInterval(ambientFast); ambientFast = null; ui({ kind: 'ambient', on: false }); }
+// Chess (chess.mjs): one saved game for the chat, the phone and the terminal.
+const CHESS_FILE = chessFile(STORE_DIR);
+// The terminal version (chess-cli.mjs, beside this file in dist/) in a new window, and an alfred-chess command for
+// next time: on Windows in %LOCALAPPDATA%\Microsoft\WindowsApps, a folder that's already on PATH.
+const CHESS_CLI = fileURLToPath(new URL('./chess-cli.mjs', import.meta.url));
+function chessTerminal() {
+  if (!existsSync(CHESS_CLI)) return 'The terminal version isn\'t part of this build.';
+  const node = process.execPath, q = (s) => `"${s}"`;
+  let next = '';
+  try {
+    if (process.platform === 'win32') {
+      const dir = path.join(process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local'), 'Microsoft', 'WindowsApps');
+      if (existsSync(dir)) {
+        writeFileSync(path.join(dir, 'alfred-chess.cmd'), `@echo off\r\n${q(node)} ${q(CHESS_CLI)} %*\r\n`);
+        next = ' Next time they can type alfred-chess in any terminal.';
+      }
+      // start opens a console of its own; cmd itself is detached, so no window flashes.
+      spawn('cmd.exe', ['/c', 'start', 'Alfred Chess', node, CHESS_CLI], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    } else if (process.platform === 'darwin') {
+      const line = `${q(node)} ${q(CHESS_CLI)}`.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      spawn('osascript', ['-e', `tell application "Terminal" to do script "${line}"`, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    } else {
+      spawn('x-terminal-emulator', ['-e', node, CHESS_CLI], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+    }
+  } catch (e) { return `Couldn't open a terminal: ${e.message}`; }
+  logLine('chess_terminal', {});
+  return `Opened chess in a terminal window (the same saved game).${next}`;
+}
 const funKit = {
   quiz, drawGame,
   // What it wears: a list, one per slot (fun.mjs). config.outfit (one, from before) is read once and replaced.

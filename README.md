@@ -325,6 +325,12 @@ everything stays on your computer.
 - **Quiz:** "quiz me on capitals" or "quiz me from my notes". Alfred asks, you answer, and it keeps the score
 - **Drawing game:** "give me something to draw" (Alfred picks a word and times you while you draw in the air, then
   scores it), or "guess what I'm drawing"
+- **Chess:** "play chess" or "teach me chess". A coach rates every move (great, mistake, blunder), says why ("your
+  knight on e5 can be taken for free") and what was better; "hint" and "undo" too. Eight short lessons end in a
+  puzzle each. The rules and moves come from a built-in engine, not the model. The same saved game works from your
+  phone (send `chess new`, then moves like `e4`, answered at once) and in a terminal: "play chess in a terminal"
+  opens one and adds an `alfred-chess` command (on Windows, in `%LOCALAPPDATA%\Microsoft\WindowsApps`, which is on
+  PATH). From the repo: `node showcase/tauri/sidecar/chess-cli.mjs`
 - **Outfits:** "put on a crown and glasses". One hat (crown, top hat, party hat, Santa hat or cap) plus glasses, a
   bow tie, headphones and a halo, all at once; "take off the hat" or "take it all off". Or tap them on
   the Appearance page
