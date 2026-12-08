@@ -4,6 +4,7 @@
       "version": "0.3.0",
       "date": "2026-12-06",
       "items": [
+        { "kind": "improved", "title": "Quicker after a break", "text": "Long chats are summed up sooner, so the first reply after a pause starts faster." },
         { "kind": "new", "title": "Noir butler", "text": "A new look for everything: black, ivory and brass. Classic cyan is in Appearance." },
         { "kind": "improved", "title": "Faster tasks", "text": "Clicking around apps no longer sits through needless waits. Windows." },
         { "kind": "fixed", "title": "Replies work again", "text": "Every request stopped with E20 after the last update. Fixed." },

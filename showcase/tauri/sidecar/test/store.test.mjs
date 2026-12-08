@@ -274,7 +274,9 @@ console.log('store tests: all passed');
 // Folding old turns into a summary: when, what, and only onto the same start.
 {
   const S8 = await import('../store.mjs?fold');
-  assert.equal(S8.compactTrigger(100_000, undefined), 75_000, '75 % of the request budget');
+  assert.equal(S8.compactTrigger(100_000, undefined), 60_000, 'at most FOLD_AT: a long history slowed every request');
+  assert.equal(S8.compactTrigger(160_000, undefined), S8.FOLD_AT);
+  assert.equal(S8.compactTrigger(40_000, undefined), 30_000, '75 % of a small request budget');
   assert.equal(S8.compactTrigger(100_000, '3000'), 3000, 'JARVIS_COMPACT_AT overrides');
   const req = (i, n = 3600) => [
     { role: 'user', content: `[Sat 7 Nov] q${i} ` + 'y'.repeat(n) },
@@ -287,7 +289,8 @@ console.log('store tests: all passed');
   assert.ok(plan.ok, plan.reason);
   assert.equal(conv[plan.end].role, 'user', 'cut at a request');
   const kept = conv.slice(plan.end), keptTokens = S8.approxTokens(kept);
-  assert.ok(keptTokens >= 20_000 && keptTokens < 23_000, `keeps about the newest 20K tokens (${keptTokens})`);
+  assert.ok(keptTokens >= 12_000 && keptTokens < 15_000, `keeps about the newest 12K tokens (${keptTokens})`);
+  assert.ok(S8.FOLD_AT - 33_000 - keptTokens > 10_000, 'after a fold there is room for several requests before the next');
   const ids = new Set(kept.filter((m) => m.role === 'assistant' && Array.isArray(m.content)).flatMap((m) => m.content.map((p) => p.id)));
   for (const m of kept.filter((m) => m.role === 'tool')) for (const r of m.content) assert.ok(ids.has(r.toolCallId), 'tool calls stay paired');
   const next = S8.applyFold(conv, plan, 'They asked about files.');

@@ -5,8 +5,11 @@
 import { z } from 'zod';
 
 const NOISE = new Set(['$schema', 'minLength', 'maxLength', 'additionalProperties']); // item counts stay: models overran them (9 labels for 8)
+// zod's whole numbers carry minimum and maximum of ±2^53, which tell the model nothing: those go too.
+const SAFE = new Set([Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER]);
+const noise = ([k, x]) => NOISE.has(k) || ((k === 'minimum' || k === 'maximum') && SAFE.has(x));
 const quiet = (v) => (Array.isArray(v) ? v.map(quiet) : v && typeof v === 'object'
-  ? Object.fromEntries(Object.entries(v).filter(([k]) => !NOISE.has(k)).map(([k, x]) => [k, quiet(x)])) : v);
+  ? Object.fromEntries(Object.entries(v).filter((e) => !noise(e)).map(([k, x]) => [k, quiet(x)])) : v);
 
 /** The JSON schema the model sees for a zod schema: the same fields, types and choices, without the limits. */
 export const leanSchema = (schema) => quiet(z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' }));

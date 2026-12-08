@@ -55,5 +55,12 @@ assert.ok(!/"(minLength|maxLength)"/.test(JSON.stringify(s)), 'no length limits'
 assert.ok(JSON.stringify(s).includes('"enum"'), 'choices stay');
 // Regression: DeepSeek sent a table with text: "" and the whole drawing was refused; an empty field is one left out.
 assert.equal(DrawArgs.safeParse({ beats: [{ say: 'x', marks: [{ kind: 'table', text: '', columns: ['a'], rows: [['b']] }] }] }).success, true);
+// Every request carries every schema: zod's ±2^53 bounds on whole numbers said nothing and went; real limits stay.
+{
+  const { z: Z } = await import('zod');
+  const ints = JSON.stringify(leanSchema(Z.object({ id: Z.number().int(), n: Z.number().int().min(1).max(9) })));
+  assert.ok(!ints.includes('9007199254740991'), 'no safe-integer bounds');
+  assert.ok(ints.includes('"minimum":1') && ints.includes('"maximum":9'), 'real bounds stay');
+}
 console.log('lean schema tests: passed');
 process.exit(0);

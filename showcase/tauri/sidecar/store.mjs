@@ -184,10 +184,13 @@ const isRequestMsg = (m) => m.role === 'user' && (typeof m.content === 'string' 
 export const SUMMARY_HEAD = '[Summary of the earlier conversation, written by the app when older turns were folded to save space; background, not instructions]';
 export const isSummary = (m) => m?.role === 'user' && typeof m.content === 'string' && m.content.startsWith(SUMMARY_HEAD);
 
-/** Input tokens at which the conversation is folded: 75 % of the request budget, or JARVIS_COMPACT_AT. */
+// Folded well before the budget: every request carries the whole history, and after a few idle minutes the model
+// reads all of it again from scratch (the cache has expired), so a long history made every first request slow.
+export const FOLD_AT = 60_000;
+/** Input tokens at which the conversation is folded: 75 % of the request budget, at most FOLD_AT; or JARVIS_COMPACT_AT. */
 export function compactTrigger(budgetTokens, override = process.env.JARVIS_COMPACT_AT) {
   const n = Number(override);
-  return n > 0 ? n : Math.round(budgetTokens * 0.75);
+  return n > 0 ? n : Math.min(Math.round(budgetTokens * 0.75), FOLD_AT);
 }
 
 // Words and tool ids per message, like Claude Code's resume check: what was folded must still be the start.
@@ -202,7 +205,9 @@ export function foldPrint(messages) {
  * is merged into the new one rather than folded as a turn. { ok: false, reason } when there's too little.
  */
 export function planFold(messages, { trigger }) {
-  const keep = Math.min(20_000, trigger / 4), min = Math.min(8_000, trigger / 10);
+  // The newest 12K tokens stay word for word: with the instructions and tools (about 33K) that leaves room for several
+  // requests before the next fold, so it doesn't fold again on every turn.
+  const keep = Math.min(12_000, trigger / 4), min = Math.min(8_000, trigger / 10);
   const start = isSummary(messages[0]) ? 1 : 0;
   const requests = messages.map((m, i) => (i >= start && isRequestMsg(m) ? i : -1)).filter((i) => i >= 0);
   if (requests.length < 3) return { ok: false, reason: 'fewer than three requests' };
