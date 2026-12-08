@@ -1380,6 +1380,7 @@
           if (!state.camera) navigator.mediaDevices?.getUserMedia?.({ video: true, audio: false }).then((s) => s.getTracks().forEach((t) => t.stop()), () => {});
           act('camera');
         }, 'camera'),
+        state.camera ? toggle('Start the camera with Alfred', 'Off: Watch while I work and palm-to-wake wait until you turn them on after Alfred starts.', !!state.cameraAtStart, () => act('cameraatstart'), 'cameraatstart') : null,
         state.camera ? toggle('Remember where things are', 'When I find something, I keep a line of words about where. No pictures, 30 days.', !!state.cameraMemory, () => act('cameramemory'), 'cameramemory') : null,
         !state.camera ? el('p', { className: 'sub', textContent: 'Turn on the camera to see hand tracking and Watch while I work.' }) : null),
       state.camera && state.air ? group('Hand tracking', 'Draw, click, type and play music with your hands in the air.', null, airRows(state.air)) : null,

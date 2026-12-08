@@ -192,4 +192,17 @@ assert.equal(await media('pause', { platform: 'darwin', run: () => assert.fail('
   assert.doesNotMatch(pres, /fetch\(\s*['"]https?:/, 'no pictures leave the computer');
   assert.match(pres, /R\.air\.modelBytes/, 'the face model is checked like the hand model');
 }
+// The camera doesn't come on just because Alfred started: the face watch and the palm wake wait until the user turns
+// one on (or starts hand tracking) this run, unless "Start the camera with Alfred" is on (off by default).
+{
+  const sk = fs.readFileSync(new URL('../sidekick.mjs', import.meta.url), 'utf8');
+  assert.match(sk, /const cameraAuto = \(\) => !!config\.cameraAtStart \|\| cameraThisRun;/);
+  assert.match(sk, /let cameraThisRun = false;/, 'nothing turned on yet when Alfred starts');
+  assert.match(sk, /if \(watchOn\(\) && cameraAuto\(\)\) presence\.start\(\); \/\/ and the face watch/, 'the page loading (at launch) starts no camera by itself');
+  assert.match(sk, /standby: \(\) => airOn\(\) && airFeel\(config\.airFeel\)\.wake && cameraAuto\(\),/, 'nor the palm wake');
+  for (const on of [/config\.camera = !config\.camera; if \(config\.camera\) cameraThisRun = true;/, /config\.watch = !config\.watch; if \(config\.watch\) cameraThisRun = true;/, /cameraThisRun = true; air\.start\('draw'\);/])
+    assert.match(sk, on, 'turning one on now starts it');
+  assert.match(sk, /id === 'cameraatstart'\) \{\n {4}config\.cameraAtStart = !config\.cameraAtStart;/);
+  assert.match(fs.readFileSync(new URL('../../../panel/panel.js', import.meta.url), 'utf8'), /toggle\('Start the camera with Alfred'[^\n]*act\('cameraatstart'\)/);
+}
 console.log('presence ok');

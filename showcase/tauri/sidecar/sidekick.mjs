@@ -140,7 +140,7 @@ const say = (text, mood) => (onboarding ? ob({ kind: 'say', text, mood }) : ui({
 const sayOut = say;
 
 const VERSION = process.env.JARVIS_VERSION || '0.0.0';
-const UPDATE_REPO = 'EricTechPro/jarvis';
+const UPDATE_REPO = 'guruchamp-vol2/Alfred';
 const HOME = os.homedir();
 // The default second brain's folder name, "<First> OS" (EricTech OS on Eric's Mac), read once.
 const BRAIN_NAME = brainName(accountNames({ user: (() => { try { return os.userInfo().username; } catch { return ''; } })() }));
@@ -790,7 +790,7 @@ function airWrite(m) {
 }
 function setAirFeel(patch) { config.airFeel = airFeel({ ...airFeel(config.airFeel), ...patch }); saveConfig(); air.feelChanged(); panel(); }
 const air = createAir({ ui: (m) => ui(m), device: () => config.cameraDevice ?? null, gestures: () => config.gestures,
-  feel: () => config.airFeel, setFeel: (p) => setAirFeel(p), standby: () => airOn() && airFeel(config.airFeel).wake,
+  feel: () => config.airFeel, setFeel: (p) => setAirFeel(p), standby: () => airOn() && airFeel(config.airFeel).wake && cameraAuto(),
   savePdf: (pages) => savePages(pages, { dir: WHITEBOARDS, home: HOME, readOnly: rawDirs() }),
   save3d: (solids) => saveModel(solids, { dir: MODELS3D, home: HOME, readOnly: rawDirs() }),
   save: (png, { notes } = {}) => {
@@ -799,6 +799,10 @@ const air = createAir({ ui: (m) => ui(m), device: () => config.cameraDevice ?? n
   return saveDrawing(png, { dir: notes ? path.join(brainDir(), 'Drawings') : DRAWINGS, home: HOME, readOnly: rawDirs() });
 } });
 const airOn = () => !!config.camera && !!config.airHands;
+// The camera doesn't come on just because Alfred started: Watch while I work and the palm wake begin once the user
+// turns one on (or starts hand tracking) this run, unless they picked "Start the camera with Alfred".
+let cameraThisRun = false;
+const cameraAuto = () => !!config.cameraAtStart || cameraThisRun;
 function setGesture(g, a) {
   if (!GESTURES.includes(g) || !GESTURE_ACTIONS.includes(a)) return;
   config.gestures = { ...gestureMap(config.gestures), [g]: a }; saveConfig(); air.gesturesChanged(); panel();
@@ -3404,7 +3408,7 @@ async function saveDiagnostics() {
     logLine('diagnostics', { bytes: (await fs.stat(file)).size });
     reveal(file);
     const where = path.basename(path.dirname(file)) || 'your home folder';
-    say(`Saved ${path.basename(file)} in ${where}. Attach it to an issue at github.com/EricTechPro/jarvis/issues, or send it to whoever is helping you.`, 'happy');
+    say(`Saved ${path.basename(file)} in ${where}. Attach it to an issue at github.com/guruchamp-vol2/Alfred/issues, or send it to whoever is helping you.`, 'happy');
     panelNote(`Saved ${path.basename(file)} in ${where}.`);
   } catch (e) {
     console.error('diagnostics', e);
@@ -3539,7 +3543,7 @@ function panelState() {
       mics: mics.list, mic: config.mic ?? '', micAuto: mics.list.find((x) => x.id === mics.auto)?.name ?? '',
       download: NEEDS_MODEL && config.voice && !voiceReady() ? { status: voiceModel.status, pct: voiceModel.total ? Math.floor((voiceModel.done / voiceModel.total) * 100) : 0, size: sizeLabel() } : null,
     } : null,
-    theme: themeNow(), sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures), feel: { ...airFeel(config.airFeel), box: !!airFeel(config.airFeel).box, pinch: !!airFeel(config.airFeel).pinch } }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, wearing: outfitList(config.outfits ?? config.outfit), outfits: OUTFITS, pet: !!config.petMode, petState: config.petMode && petState ? { food: Math.round(petState.food), fun: Math.round(petState.fun), mood: petState.mood } : null, dance: !!config.dance, danceOk: process.platform === 'win32', dailyFact: config.dailyFact !== false, skin: !!config.skin }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, voices: VOICE_OK ? { people: [], ...voicesPanel, learning: voices.learning, lock: !!config.voiceLock, matchLang: config.matchLanguage !== false } : null, study: { homework: !!config.homework, dictating, dictateOk: process.platform === 'win32', saver: SAVER_MODES.includes(config.batterySaver) ? config.batterySaver : 'auto', saverOn: saverNow, ringing: !!ringing, appsOk: process.platform === 'win32' }, inbox: { calendar: !!config.calendarOn, mail: config.mailUser || '', meetingAlerts: config.meetingAlerts !== false }, smart: { recapAt: RECAP_TIMES.includes(config.recapAt) ? config.recapAt : 'off', recapTimes: RECAP_TIMES, planFirst: !!config.planFirst, byDifficulty: config.byDifficulty !== false, hybrid: !!config.hybrid, seeThis: config.seeThis !== false, routineTips: config.routineTips !== false }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
+    theme: themeNow(), sound: !!config.sound, volume: volumeNow(), actions: !!config.allowActions, camera: !!config.camera, cameraAtStart: !!config.cameraAtStart, cameraMemory: !!config.cameraMemory, air: { enabled: !!config.airHands, ...air.state(), gestures: gestureMap(config.gestures), feel: { ...airFeel(config.airFeel), box: !!airFeel(config.airFeel).box, pinch: !!airFeel(config.airFeel).pinch } }, watch: { on: !!config.watch, running: presence.on, ...presenceSettings(config), guards: GUARD_ACTIONS, actions: AWAY_ACTIONS, breaks: BREAK_MINUTES, lockOk: process.platform === 'win32' }, fun: { ambient: !!config.ambient, wearing: outfitList(config.outfits ?? config.outfit), outfits: OUTFITS, pet: !!config.petMode, petState: config.petMode && petState ? { food: Math.round(petState.food), fun: Math.round(petState.fun), mood: petState.mood } : null, dance: !!config.dance, danceOk: process.platform === 'win32', dailyFact: config.dailyFact !== false, skin: !!config.skin }, voiceKit: { whisper: config.whisper || 'off', translateTo: config.translateTo || '', meeting: meeting.state(), fixes: wordFixes.size() }, voices: VOICE_OK ? { people: [], ...voicesPanel, learning: voices.learning, lock: !!config.voiceLock, matchLang: config.matchLanguage !== false } : null, study: { homework: !!config.homework, dictating, dictateOk: process.platform === 'win32', saver: SAVER_MODES.includes(config.batterySaver) ? config.batterySaver : 'auto', saverOn: saverNow, ringing: !!ringing, appsOk: process.platform === 'win32' }, inbox: { calendar: !!config.calendarOn, mail: config.mailUser || '', meetingAlerts: config.meetingAlerts !== false }, smart: { recapAt: RECAP_TIMES.includes(config.recapAt) ? config.recapAt : 'off', recapTimes: RECAP_TIMES, planFirst: !!config.planFirst, byDifficulty: config.byDifficulty !== false, hybrid: !!config.hybrid, seeThis: config.seeThis !== false, routineTips: config.routineTips !== false }, desk: { screenTime: !!config.screenTime, clipHistory: !!config.clipHistory, focusStrict: !!config.focusStrict, briefCity: config.briefCity || '', brief: !!config.morningBrief }, phone: { ...phone.state(), full: phoneFull(), pinSet: !!config.phonePinSet, hello: config.phoneHello !== false, awake: keepAwake.on(), on: !!config.phone, app: phoneApp(), bot: config.phoneBot || '', invite: phoneApp() === 'discord' && !!config.phoneBotId }, skipAllow: !!config.skipAllow, lite: !!config.lite, hybrid: { on: !!config.hybrid, jobs: JOB_KINDS.map((j) => ({ ...j, value: parseSpec(config.heavy?.[j.kind])?.spec ?? '' })), active: routed?.spec ?? '' }, subagents: { on: !!config.subagents, delegate: DELEGATE_MODES.includes(config.delegate) ? config.delegate : 'ask', codex: { ...codexState, models: codexModels(codexState) }, crew: SUBAGENTS.map((s) => { const c = activeCrew(config.crew, crewRunnable, hybridActive() ? config.heavy : null).find((x) => x.id === s.id); return { id: s.id, label: s.label, hint: s.hint, value: parseSpec(config.crew?.[s.id])?.spec ?? '', via: c?.via ?? '', uses: c?.spec.spec ?? '' }; }) }, efforts: Object.fromEntries(SLOTS.map((k) => [k, config.efforts?.[k] ?? ''])), fallbacks: { on: !!config.backups, slots: [0, 1].map((i) => parseSpec(config.fallbacks?.[i])?.spec ?? ''), limited: limits.list().filter((l) => !l.key.includes(':') && (isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? l.key, until: l.until })), unavailable: limits.list().filter((l) => !(isQuota(l.kind) || l.kind === 'busy')).map((l) => ({ label: PROVIDER_LABELS[l.key] ?? modelName(l.key.split(':').slice(1).join(':')) ?? l.key, why: becauseOf(l.kind), until: l.until })), using: routed && /^backup/.test(routed.slot ?? '') ? routed.spec : '' }, notch: notchMode(), notchReal: notchScreen, brief: { on: !!config.morningBrief, todoist: !!config.briefTodoist, canTodoist: HANDS_OK }, focus: HANDS_OK ? { until: focusBlock?.until ?? null, task: focusBlock?.task ?? '', list: distractionList(), custom: !!config.distractions } : null, sync: { dir: config.syncDir || '', at: syncInfo.at, error: syncInfo.error, paused: !!syncInfo.paused }, secondBrain: brainState(), gameMode: HANDS_OK ? config.gameSidebar !== false : null,
     login: login.supported ? { on: login.on } : null,
     update: { available: update.available, installing: update.installing, checking: update.checking, result: update.result, page: update.page, done: update.done },
     intro: !!intro,
@@ -3933,12 +3937,12 @@ async function onMenu(id, via) {
     config.allowActions = !config.allowActions; agents.setAllow(config.allowActions); saveConfig(); menu(); // live section picks this up
     say(config.allowActions ? 'File edits and commands are on. I promise to be careful.' : 'File edits and commands are off. Hands to myself!', config.allowActions ? 'determined' : 'happy');
   } else if (id === 'camera') {
-    config.camera = !config.camera; saveConfig(); menu(); air.feelChanged();
+    config.camera = !config.camera; if (config.camera) cameraThisRun = true; saveConfig(); menu(); air.feelChanged();
     if (!config.camera && air.state().on) air.stop();
     if (!config.camera) presence.stop(); else if (watchOn()) presence.start();
     say(config.camera ? "Camera's on. I only look when you ask me to." : "Camera's off. I won't look.", 'happy');
   } else if (id === 'watch') {
-    config.watch = !config.watch; saveConfig(); menu();
+    config.watch = !config.watch; if (config.watch) cameraThisRun = true; saveConfig(); menu();
     if (watchOn()) { presence.start(); say("I'll keep an eye out while you work: just a face check twice a second, seen on this computer only. The camera light stays on.", 'happy'); }
     else { presence.stop(); say("Stopped watching. The camera's off.", 'happy'); }
   } else if (id.startsWith('theme_') && THEMES.includes(id.slice(6))) {
@@ -3990,17 +3994,18 @@ async function onMenu(id, via) {
   } else if (id === 'airdrawings') {
     fs.mkdir(DRAWINGS, { recursive: true }).then(() => openUrl(DRAWINGS)).catch(() => {});
   } else if (id === 'airstart') {
-    if (air.state().on) air.stop(); else if (airOn()) air.start('draw');
+    if (air.state().on) air.stop(); else if (airOn()) { cameraThisRun = true; air.start('draw'); }
   } else if (id.startsWith('airmode_') && airOn()) {
     const m = id.slice(8);
     if (TYPING_MODES.includes(m) && !air.state().mouseOk) say('That one works on Windows only for now.', 'concerned');
-    else air.start(m);
+    else { cameraThisRun = true; air.start(m); }
   } else if (id.startsWith('airfeel_')) {
     // airfeel_<setting>_<value>: a pick on the Hand feel rows.
     const [, k, ...rest] = id.split('_'), r = feelPatch(k, rest.join('_'));
     if (r.patch) setAirFeel(r.patch);
   } else if (id.startsWith('airfeeltoggle_') && FEEL_SWITCHES.includes(id.slice(14))) {
     const k = id.slice(14);
+    if (k === 'wake' && !airFeel(config.airFeel).wake) cameraThisRun = true; // turned on now: the palm wake starts
     setAirFeel({ [k]: !airFeel(config.airFeel)[k] });
     if (k === 'wake' && airFeel(config.airFeel).wake && airOn()) say('Hold up an open palm for a second and hand tracking starts. The camera stays on, watching only for that, so its light stays on.', 'happy');
   } else if (['aircalibrate', 'airpinch', 'airpractice', 'airtester'].includes(id) && airOn()) {
@@ -4111,6 +4116,8 @@ ${data})`, { interrupt: true })).catch(() => {});
         Object.assign(config, { phone: false, phoneBot: '', phoneBotId: '', phoneChat: null }); saveConfig(); menu(); panel();
         say(app === 'discord' ? 'Removed the bot from Alfred. You can delete it on the Discord developer page too.' : 'Removed the bot from Alfred. You can delete it in Telegram with @BotFather too.', 'happy');
       });
+  } else if (id === 'cameraatstart') {
+    config.cameraAtStart = !config.cameraAtStart; saveConfig(); menu();
   } else if (id === 'cameramemory') {
     // Off forgets: nothing about where things were outlives the setting.
     config.cameraMemory = !config.cameraMemory; saveConfig(); menu();
@@ -4473,7 +4480,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     if (config.onboarded) ui({ kind: 'greet' });
     agents.sync();
     air.reset(); // a reloaded page stopped whatever hand tracking it ran
-    if (watchOn()) presence.start(); // and the face watch, which starts again
+    if (watchOn() && cameraAuto()) presence.start(); // and the face watch, which starts again (not at launch: cameraAuto)
   } else if (m.type?.startsWith('ob_') || m.type?.startsWith('chat_') || m.type === 'set_keys' || m.type === 'set_actions' || m.type === 'set_login' || m.type === 'keybind_error') onGuide(m).catch((e) => console.error('guide', e));
   else if (m.type?.startsWith('voice')) onVoice(m);
   else if (m.type === 'snap') areaSnap();
