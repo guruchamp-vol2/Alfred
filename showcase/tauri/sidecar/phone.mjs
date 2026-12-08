@@ -82,6 +82,7 @@ export const MAX_FILE = 25 << 20; // a file from the phone, and one sent to it (
 export const MAX_FILES = 5; // per message
 /** Commands from the phone that act on the computer directly (the whole message, optional leading /). */
 export const PHONE_COMMANDS = ['screenshot', 'lock', 'pause', 'play', 'next', 'previous'];
+export const CAPTION_MAX = 900; // a picture's caption (Telegram's limit is 1,024); longer words go first, on their own
 // ---- Tapping from the phone: a screenshot with a grid (columns A–H, rows 1–6) and a reply naming a cell. "zoom C4"
 // shows that cell closer with its own grid (A–D, 1–4), for small buttons. Positions are fractions of the screen.
 export const GRID = { cols: 8, rows: 6 }, ZOOM_GRID = { cols: 4, rows: 4 };
@@ -710,7 +711,16 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       // Just after a tap grid, "C4" is its cell, not a pawn move.
       const gridCell = full() && grid && now() - grid.at < 5 * 60_000 && parseTap(text);
       const chess = gridCell ? null : await controls.chess?.(text);
-      if (chess) { said('you', text); said('jarvis', chess); return reply(chat, chess); }
+      if (chess) {
+        // { text, caption, png }: the board as a picture, with the coach's words as its caption (or a string).
+        const c = typeof chess === 'string' ? { text: chess } : chess;
+        said('you', text); said('jarvis', c.text);
+        if (!c.png || !tr().sendFile) return reply(chat, c.text);
+        try {
+          if (c.caption.length > CAPTION_MAX) { await reply(chat, c.caption); return await fileTo(chat, 'chess.png', c.png); }
+          return await fileTo(chat, 'chess.png', c.png, c.caption);
+        } catch (e) { log('phone_error', { error: why(e) }); return reply(chat, c.text); } // no picture: the text board
+      }
       if (await remote(text, chat)) return;
       if (await device(text, chat, msgId)) return;
       const want = wantedFile(text);

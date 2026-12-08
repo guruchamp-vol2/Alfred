@@ -5,7 +5,7 @@
       "date": "2026-12-06",
       "items": [
         { "kind": "new", "title": "Chess coach", "text": "Play or learn chess with a coach, here, from your phone or in a terminal." },
-        { "kind": "new", "title": "A real chess board", "text": "Click to move on a board that comes up when you play. Phone moves show there too." },
+        { "kind": "new", "title": "A real chess board", "text": "Click to move on a board that comes up when you play. Your phone gets a picture of it." },
         { "kind": "fixed", "title": "Typing from your phone", "text": "Text typed from your phone no longer comes out jumbled. End with \"press enter\" to send." },
         { "kind": "new", "title": "Chess check-up", "text": "Three diagnostic games before the lessons, then a plan built on your weak spots." },
         { "kind": "improved", "title": "Quicker after a break", "text": "Long chats are summed up sooner, so the first reply after a pause starts faster." },

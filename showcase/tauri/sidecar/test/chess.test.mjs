@@ -9,7 +9,9 @@ import {
   DIAG_MOVES, LESSONS, START_FEN, boardText, chessCommand, chessView, diagLevel, diagReport, withoutBoard, chessFile, empty, engineMove, gameOver, hintFor, isChess, legalMoves, loadGame, makeMove,
   parseFen, parseMove, pgnMoves, playChess, replay, reviewMove, san, saveGame, solves, toFen,
 } from '../chess.mjs';
-import { createPhone } from '../phone.mjs';
+import { CAPTION_MAX, createPhone } from '../phone.mjs';
+import { BOARD_PX, boardPng } from '../chessimage.mjs';
+import zlib from 'node:zlib';
 import { TYPE_TOOLS } from '../agents.mjs';
 import { describe as activityOf } from '../activity.mjs';
 
@@ -266,6 +268,62 @@ for (const [i, L] of LESSONS.entries()) {
   assert.match(side, /function chessShown\(r\) \{\n\s+openPanel\('chess'\);/);
   assert.match(side, /chessPush\(r\.text, r\.game\); \/\/ an open board follows the phone's moves/);
   assert.match(tools, /kit\.chessShown\(r\);/);
+}
+
+// ---------------------------------------------------------------- the board as a picture, for the phone
+{
+  // Reads a PNG back (our own: 8-bit RGB, filter 0 on every row), to check its pixels.
+  const decode = (b) => {
+    let o = 8, w = 0, h = 0; const idat = [];
+    while (o < b.length) { const n = b.readUInt32BE(o), t = b.toString('ascii', o + 4, o + 8); if (t === 'IHDR') { w = b.readUInt32BE(o + 8); h = b.readUInt32BE(o + 12); } if (t === 'IDAT') idat.push(b.subarray(o + 8, o + 8 + n)); o += 12 + n; }
+    const raw = zlib.inflateSync(Buffer.concat(idat));
+    return { w, h, at: (x, y) => { const i = y * (w * 3 + 1) + 1 + x * 3; return [raw[i], raw[i + 1], raw[i + 2]]; } };
+  };
+  const g = { ...empty(), mode: 'game', moves: ['f3', 'e5', 'g4', 'Qh4'] };
+  const png = boardPng(chessView(g));
+  assert.ok(png.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), 'a PNG');
+  assert.ok(png.length < 60_000, `small enough to send (${png.length} bytes)`);
+  const img = decode(png);
+  assert.deepEqual([img.w, img.h], [BOARD_PX, BOARD_PX]);
+  // A square's corner (no piece there): a1 and e1 dark, h1 and a8 light, from White's side; the last move lit; check red.
+  const corner = (sq, flip = false) => { const f = 'abcdefgh'.indexOf(sq[0]), r = 8 - Number(sq[1]); const col = flip ? 7 - f : f, row = flip ? 7 - r : r; return [20 + col * 56 + 3, 20 + row * 56 + 3]; };
+  const dark = [165, 122, 74], light = [227, 207, 163];
+  assert.deepEqual(img.at(...corner('a1')), dark);
+  assert.deepEqual(img.at(...corner('h1')), light);
+  assert.deepEqual(img.at(...corner('a8')), light);
+  assert.notDeepEqual(img.at(...corner('h4')), dark, 'the last move (Qh4) is lit');
+  const king = img.at(20 + 4 * 56 + 6, 20 + 7 * 56 + 28); // e1's left edge, beside the king: the check glow
+  assert.ok(king[0] > king[1] + 40, `e1 glows red for check (${king})`);
+  // From Black's side the board turns round.
+  const black = decode(boardPng(chessView({ ...g, you: 'b' })));
+  assert.deepEqual(black.at(...corner('a1', true)), dark);
+  assert.deepEqual(black.at(20 + 3, 20 + 3), light, 'h1 sits top left for Black, a light square');
+  // A piece is drawn: e2's middle isn't the square's colour.
+  assert.notDeepEqual(img.at(20 + 4 * 56 + 28, 20 + 6 * 56 + 40), light);
+}
+
+// The phone sends the picture, the coach's words as its caption; long words first; the text board if it can't.
+{
+  const sent = [], files = [];
+  let fail = false, reply = null;
+  const tr = { name: 'fake', max: 4000, check: async () => ({}), open: () => ({ close() {} }), send: async (tok, chat, text) => { sent.push(text); },
+    sendFile: async (tok, chat, f) => { if (fail) throw new Error('nope'); files.push(f); return 'm1'; } };
+  const phone = createPhone({ transports: { discord: tr }, app: () => 'discord', token: async () => 'tok', paired: () => ({ app: 'discord', chat: 'c', user: 'u' }), setPaired: async () => {},
+    start: async () => 'ag', controls: { chess: () => reply } });
+  const say = (text) => phone.handle({ chat: 'c', user: 'u', text, private: true, bot: false, date: Date.now() });
+  const png = boardPng(chessView({ ...empty(), mode: 'game' }));
+  reply = { text: 'I play e5.\n```\nboard\n```', caption: 'I play e5.', png };
+  await say('e4');
+  assert.deepEqual([files.length, files[0].name, files[0].caption, sent.length], [1, 'chess.png', 'I play e5.', 0], 'one picture, the words as its caption');
+  reply = { ...reply, caption: 'x'.repeat(CAPTION_MAX + 1) };
+  await say('e4');
+  assert.deepEqual([sent.length, files.length, files[1].caption], [1, 2, ''], 'long words first, then the picture alone');
+  fail = true;
+  await say('e4');
+  assert.match(sent.at(-1), /```\nboard\n```/, 'no picture: the text board');
+  reply = 'Lessons: …';
+  await say('chess lessons');
+  assert.equal(sent.at(-1), 'Lessons: …', 'words only when there is no board');
 }
 
 // ---------------------------------------------------------------- what counts as chess (the phone asks before it answers)

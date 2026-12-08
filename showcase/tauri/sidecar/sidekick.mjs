@@ -69,6 +69,7 @@ import { SAVER_MODES, saverOn, RECAP_TIMES, createProjects, dayOf, difficulty, m
 import { savePages, saveScan } from './scan.mjs';
 import { OUTFITS, outfitList, outfitWords, takeOff, wear, createDrawingGame, createQuiz, createPet, factOfDay, latestBackup, readBackup, saveBackup } from './fun.mjs';
 import { chessFile, chessView, isChess, loadGame, playChess, withoutBoard } from './chess.mjs';
+import { boardPng } from './chessimage.mjs';
 import { WHISPER_MODES, cleanLanguage, createMeeting, createWordFixes, speakVolume, translateLine, whisperLine, whisperNow } from './voicekit.mjs';
 import { AWAY_ACTIONS, BREAK_MINUTES, GUARD_ACTIONS, createPresence, presenceSettings } from './presence.mjs';
 import { media } from './media.mjs';
@@ -972,7 +973,9 @@ const phone = createPhone({
       logLine('phone_chess', {});
       const r = playChess(CHESS_FILE, text.replace(/^\/+/, ''));
       chessPush(r.text, r.game); // an open board follows the phone's moves
-      return r.text;
+      // A reply with a board goes as a picture of it (chessimage.mjs), the words as its caption.
+      if (!/```/.test(r.text)) return r.text;
+      try { return { text: r.text, caption: withoutBoard(r.text), png: boardPng(chessView(r.game)) }; } catch { return r.text; }
     },
     findFiles: async (q) => { const r = await findFiles(q, { roots: FIND_ROOTS(), home: HOME }); logLine('phone_files_search', { hits: r.hits.length }); return { hits: r.hits, text: hitsText(r.hits, HOME) }; },
     // Full control's clicks, keys and typing (phone.mjs remote), done by the overlay page.

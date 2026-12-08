@@ -331,7 +331,7 @@ everything stays on your computer.
   puzzle each. Before the first lesson you play 3 diagnostic games, uncoached ("next game" for the next; each stops
   after 30 of your moves); a report then sets the level and orders the lessons weakest first ("chess diagnostic"
   plays them again). The rules and moves come from a built-in engine, not the model. The same saved game works from your
-  phone (send `chess new`, then moves like `e4`, answered at once) and in a terminal: "play chess in a terminal"
+  phone (send `chess new`, then moves like `e4`, answered at once with a picture of the board) and in a terminal: "play chess in a terminal"
   opens one and adds an `alfred-chess` command (on Windows, in `%LOCALAPPDATA%\Microsoft\WindowsApps`, which is on
   PATH). From the repo: `node showcase/tauri/sidecar/chess-cli.mjs`
 - **Outfits:** "put on a crown and glasses". One hat (crown, top hat, party hat, Santa hat or cap) plus glasses, a
