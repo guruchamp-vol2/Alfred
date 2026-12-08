@@ -327,7 +327,9 @@ everything stays on your computer.
   scores it), or "guess what I'm drawing"
 - **Chess:** "play chess" or "teach me chess". A coach rates every move (great, mistake, blunder), says why ("your
   knight on e5 can be taken for free") and what was better; "hint" and "undo" too. Eight short lessons end in a
-  puzzle each. The rules and moves come from a built-in engine, not the model. The same saved game works from your
+  puzzle each. Before the first lesson you play 3 diagnostic games, uncoached ("next game" for the next; each stops
+  after 30 of your moves); a report then sets the level and orders the lessons weakest first ("chess diagnostic"
+  plays them again). The rules and moves come from a built-in engine, not the model. The same saved game works from your
   phone (send `chess new`, then moves like `e4`, answered at once) and in a terminal: "play chess in a terminal"
   opens one and adds an `alfred-chess` command (on Windows, in `%LOCALAPPDATA%\Microsoft\WindowsApps`, which is on
   PATH). From the repo: `node showcase/tauri/sidecar/chess-cli.mjs`

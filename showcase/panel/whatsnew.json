@@ -5,6 +5,7 @@
       "date": "2026-12-06",
       "items": [
         { "kind": "new", "title": "Chess coach", "text": "Play or learn chess with a coach, here, from your phone or in a terminal." },
+        { "kind": "new", "title": "Chess check-up", "text": "Three diagnostic games before the lessons, then a plan built on your weak spots." },
         { "kind": "improved", "title": "Quicker after a break", "text": "Long chats are summed up sooner, so the first reply after a pause starts faster." },
         { "kind": "new", "title": "Noir butler", "text": "A new look for everything: black, ivory and brass. Classic cyan is in Appearance." },
         { "kind": "improved", "title": "Faster tasks", "text": "Clicking around apps no longer sits through needless waits. Windows." },

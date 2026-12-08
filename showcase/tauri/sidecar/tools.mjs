@@ -1437,7 +1437,7 @@ A drawing stays until it's cleared, the window changes or the next one replaces 
     },
     {
       name: 'chess',
-      description: 'Chess with a coach, on one saved game shared with their phone and the terminal. command is what they\'d type: new (new black hard, new random easy), a move in any notation (e4, Nf3, O-O, e7e8q), hint, undo, board, moves, resign, level easy|medium|hard, lessons, lesson 3, next, solution, stop, or terminal (opens it in a terminal window). Never work out moves, replies or verdicts yourself: the result has the real board, the coach\'s verdict and your reply move. Teach from it: why the move was good or bad, the idea behind a hint, in a sentence or two. Show the board block unchanged.',
+      description: 'Chess with a coach, on one saved game shared with their phone and the terminal. command is what they\'d type: new (new black hard, new random easy), a move in any notation (e4, Nf3, O-O, e7e8q), hint, undo, board, moves, resign, level easy|medium|hard, lessons, lesson 3, next, solution, stop, or terminal (opens it in a terminal window). Lessons start with 3 diagnostic games (next game for the next; chess diagnostic redoes them): don\'t coach during those, just pass their moves through; the last one ends with a report and their lesson plan. Never work out moves, replies or verdicts yourself: the result has the real board, the coach\'s verdict and your reply move. Teach from it: why the move was good or bad, the idea behind a hint, in a sentence or two. Show the board block unchanged.',
       parameters: z.object({ command: z.string().max(80) }),
       execute: async ({ command }) => {
         const c = String(command).trim();

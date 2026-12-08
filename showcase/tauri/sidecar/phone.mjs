@@ -432,7 +432,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     + 'clip: what\'s on your clipboard · copy: <text>: put text on it\n'
     + 'files <words>: find a file by name (like files essay last week), then send 1 · find my pc: ring it loudly, stop when found\n'
     + 'battery · awake / awake off: keep the computer from sleeping · wake: how to wake it from sleep\n'
-    + 'chess new · chess lessons: play or learn chess with a coach (moves like e4, hint, undo)\n'
+    + 'chess new · chess lessons: play or learn chess with a coach (moves like e4, hint, undo; lessons start with 3 diagnostic games, next game for the next)\n'
     + (full() ? 'sleep <PIN> · restart <PIN> · shutdown <PIN> · cancel: stop a restart or shutdown\n' : '')
     + 'alert battery 20 · alert charged 90 · alert download · alert closed <app> · alerts · alerts off\n'
     + 'status: what\'s still going · commands: the full list of everything you can ask\nunpair: stop listening to this chat';

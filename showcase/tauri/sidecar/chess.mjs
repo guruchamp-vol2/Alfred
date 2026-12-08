@@ -403,9 +403,20 @@ export function reviewMove(s, m, depth = 2) {
   }
   // Habits worth a word in the opening.
   const kind = upper(m.piece);
-  if (s.full <= 6 && kind === 'Q' && !m.captured && v !== 'best') lines.push('Tip: bringing the queen out early lets the other side chase it while developing.');
-  if (s.full <= 15 && kind === 'K' && m.flag !== 'castle' && next.b.some((p) => upper(p) === 'Q')) lines.push('Tip: moving the king gives up castling; castle early instead.');
-  return { verdict: v, san: name, loss: best.score - played.score, best: san(s, best.move, legal), score: played.score, lines };
+  const earlyQueen = s.full <= 6 && kind === 'Q' && !m.captured && v !== 'best';
+  const kingWalk = s.full <= 15 && kind === 'K' && m.flag !== 'castle' && next.b.some((p) => upper(p) === 'Q');
+  if (earlyQueen) lines.push('Tip: bringing the queen out early lets the other side chase it while developing.');
+  if (kingWalk) lines.push('Tip: moving the king gives up castling; castle early instead.');
+  // What went wrong, for the diagnostic games' report.
+  const bad = v === 'mistake' || v === 'blunder';
+  const flags = {
+    hung: bad && !m.captured && played.score > -MATE / 2 && !!hanging(next.b, s.turn),
+    missedMate: v !== 'best' && best.score > MATE / 2,
+    missedFork: v !== 'best' && v !== 'good' && moveNotes(s, best.move).some((n) => n.startsWith('forks')),
+    missedWin: bad && !!best.move.captured && best.score < MATE / 2,
+    opening: earlyQueen || kingWalk,
+  };
+  return { verdict: v, san: name, loss: best.score - played.score, best: san(s, best.move, legal), score: played.score, lines, flags };
 }
 
 /** A hint for the side to move: the best move with why. Not played. */
@@ -509,8 +520,65 @@ export function solves(puzzle, s, m) {
 }
 
 // ---------------------------------------------------------------- one game, with commands
-// The saved game: { mode: 'game' | 'puzzle' | null, start, moves (SAN), you ('w'|'b'), level, lesson, over }.
-export const empty = () => ({ mode: null, start: START_FEN, moves: [], you: 'w', level: 'medium', lesson: 0, over: null });
+// The saved game: { mode: 'game' | 'puzzle' | null, start, moves (SAN), you ('w'|'b'), level, lesson, over }, and
+// the diagnostic: diag (the finished diagnostic games' stats), diagOn (this game is one), cur (its stats so far),
+// plan (lesson numbers in the order the diagnostic chose) and planAt (where they are in it).
+export const empty = () => ({ mode: null, start: START_FEN, moves: [], you: 'w', level: 'medium', lesson: 0, over: null, diag: [], diagOn: false, cur: null, plan: null, planAt: 0 });
+// What carries over from one game or lesson to the next.
+const keep = (g) => ({ level: g.level, lesson: g.lesson, diag: g.diag ?? [], plan: g.plan ?? null, planAt: g.planAt ?? 0 });
+
+// ---------------------------------------------------------------- the diagnostic: three games before any lesson
+// No coaching, hints or take-backs during them; every move is still reviewed, and the report picks a level and the
+// order of the lessons. A game stops after DIAG_MOVES of their moves and is judged from the position.
+export const DIAG_GAMES = 3;
+export const DIAG_MOVES = 30;
+const DIAG_SIDES = ['w', 'b', 'w'];
+/** The level of diagnostic game n (0-based), from how the earlier ones went: easy, medium, then by the results. */
+export function diagLevel(games) {
+  const n = games.length;
+  if (n === 0) return 'easy';
+  if (n === 1) return 'medium';
+  return games[1].result !== 'loss' ? 'hard' : games[0].result !== 'loss' ? 'medium' : 'easy';
+}
+const newStats = () => ({ moves: 0, loss: 0, best: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0, hung: 0, missedMate: 0, missedFork: 0, missedWin: 0, opening: 0, mated: 0 });
+const STAT_KEYS = Object.keys(newStats());
+const times = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The report after the diagnostic games: { text, plan (lesson indexes), level }. */
+export function diagReport(games) {
+  const t = newStats();
+  for (const g of games) for (const k of STAT_KEYS) t[k] += g[k] ?? 0;
+  const won = games.filter((g) => g.result === 'win').length, drawn = games.filter((g) => g.result === 'draw').length;
+  const avg = t.moves ? Math.round(t.loss / t.moves) : 0, perGame = t.blunder / Math.max(1, games.length);
+  let level = !t.moves || avg > 200 || perGame >= 3 ? 'easy' : avg > 90 || perGame >= 1.5 ? 'medium' : 'hard';
+  // The results count too: a loss to the easy level, no wins at all, or too few moves to judge.
+  const thin = t.moves < 10, lostEasy = games.some((g) => g.level === 'easy' && g.result === 'loss');
+  if (thin || (lostEasy && won < 2)) level = 'easy';
+  else if (won === 0 && level === 'hard') level = 'medium';
+  if (level === 'easy' && won >= 2) level = 'medium';
+  const who = { easy: 'beginner', medium: 'improving player', hard: 'strong player' }[level];
+  // Each lesson's weight from what went wrong; ties keep the usual order.
+  const weight = [t.hung * 3 + t.missedWin * 2, t.opening * 3, t.missedMate * 3 + t.mated * 3, t.missedFork * 4, t.missedWin, t.missedWin, t.missedMate * 2 + t.mated, 0];
+  const plan = LESSONS.map((_, i) => i).sort((a, b) => weight[b] - weight[a] || a - b);
+  const saw = [
+    t.hung && `you left a piece where it could be taken ${times(t.hung, 'time')}`,
+    t.missedWin && `you missed winning material ${times(t.missedWin, 'time')}`,
+    t.missedFork && `you missed ${times(t.missedFork, 'fork')}`,
+    t.missedMate && `you missed a mate ${times(t.missedMate, 'time')}`,
+    t.mated && `you were checkmated in ${times(t.mated, 'game')}`,
+    t.opening && `${times(t.opening, 'early queen or king move')} in the opening`,
+  ].filter(Boolean);
+  const text = [
+    `📋 Diagnostic done: ${times(won, 'win')}, ${times(drawn, 'draw')}, ${times(games.length - won - drawn, 'loss', 'losses')}.`,
+    t.moves ? `Over ${times(t.moves, 'move')}: ${t.best + t.good} great or good, ${times(t.inaccuracy, 'inaccuracy', 'inaccuracies')}, ${times(t.mistake, 'mistake')}, ${times(t.blunder, 'blunder')} (you lost ${avg} centipawns a move on average; under 50 is strong).` : 'You resigned before playing, so I\'m starting from the basics.',
+    thin && t.moves ? 'That\'s not many moves to go on, so I\'m starting from the basics.' : '',
+    saw.length ? `What I saw: ${saw.join('; ')}.` : t.moves ? 'What I saw: no big holes. Nice.' : '',
+    `Your level: ${who}, so I'll play ${level} from now on (level easy, medium or hard to change it).`,
+    `Your lesson plan, weakest first:\n${plan.map((i, k) => `${k + 1}. ${LESSONS[i].title}`).join('\n')}`,
+    'Send chess lesson to start.',
+  ].filter(Boolean).join('\n');
+  return { text, plan, level };
+}
 /** Replays the saved moves: { s, keys, lastMove }. */
 export function replay(g) {
   let s = parseFen(g.start);
@@ -530,10 +598,11 @@ export const HELP = 'Chess with Alfred:\n'
   + 'chess new: a game as White (chess new black hard, chess new random easy)\n'
   + 'e4, Nf3, O-O, exd5, e7e8q: make a move · hint: the best move and why · undo: take back your last move\n'
   + 'board · moves: your legal moves · level easy|medium|hard · resign\n'
-  + 'chess lessons: the list · chess lesson 3: a lesson and its puzzle · next lesson · solution\n'
+  + 'chess lessons: first 3 diagnostic games (next game for the next one), then your lesson plan · chess lesson · next lesson · solution\n'
+  + 'chess diagnostic: play the 3 diagnostic games again\n'
   + 'Ask Alfred "why?" any time for the reasoning.';
 
-const COMMAND = /^(?:\/?chess\b|play chess\b|let'?s play chess\b|new game\b|teach me chess\b)/i;
+const COMMAND = /^(?:\/?chess\b|play chess\b|let'?s play chess\b|new game\b|next game\b|teach me chess\b)/i;
 const IN_GAME = /^(?:hint|board|show board|moves|legal moves|stop chess|quit chess|end chess)$/i;
 const GAME_ONLY = /^(?:undo|take ?back|resign|i resign|give up|level\s+(?:easy|medium|hard))$/i;
 const PUZZLE_ONLY = /^(?:next|next lesson|solution|answer)$/i;
@@ -567,38 +636,75 @@ export function chessCommand(game, input, { rand = Math.random } = {}) {
     return `${show(s, last)}\n${over ? `Game over: ${over.why}.` : s.turn === g.you ? `Your move (${side(g.you)}).` : `${side(s.turn)} to move.`}`;
   };
   const out = (text) => ({ text, game: g });
-
-  // Starting things.
-  if (/^(?:play chess|let'?s play chess|new game)\b/i.test(raw) || /^(?:new|start|play)\b/.test(lower)) {
-    const you = /\bblack\b/.test(raw.toLowerCase()) ? 'b' : /\brandom\b/.test(raw.toLowerCase()) ? (rand() < 0.5 ? 'w' : 'b') : 'w';
-    const level = (/\b(easy|medium|hard)\b/i.exec(raw)?.[1] ?? g.level ?? 'medium').toLowerCase();
-    g = { ...empty(), mode: 'game', you, level, lesson: g.lesson };
-    let note = '';
+  const diagDone = () => g.diag.length >= DIAG_GAMES;
+  const diagGoing = () => g.diagOn && g.mode === 'game' && !g.over;
+  // A new game: White, Black or random, at a level; the engine opens when they're Black.
+  const begin = (you, level, extra = {}) => {
+    g = { ...empty(), ...keep(g), mode: 'game', you, level, ...extra };
     if (you === 'b') {
       const s = parseFen(g.start), m = engineMove(s, level, rand);
       g.moves = [san(s, m)];
-      note = `I play ${g.moves[0]}.\n`;
+      return `I play ${g.moves[0]}.\n`;
     }
+    return '';
+  };
+  // The next diagnostic game, or the one under way.
+  const diagnostic = () => {
+    if (diagGoing()) return out(`Let's finish diagnostic game ${g.diag.length + 1} of ${DIAG_GAMES} first (resign ends it).\n${status()}`);
+    const n = g.diag.length, level = diagLevel(g.diag), you = DIAG_SIDES[n];
+    const intro = n === 0
+      ? `Before the lessons, let's play ${DIAG_GAMES} diagnostic games so I can see how you play. No coaching, hints or take-backs during them: just play your best. Each one stops after ${DIAG_MOVES} of your moves and I judge the position.\n\n`
+      : '';
+    const note = begin(you, level, { diagOn: true, cur: newStats() });
+    return out(`${intro}Diagnostic game ${n + 1} of ${DIAG_GAMES}: you're ${side(you)}, I'm playing ${level}.\n${note}${status()}`);
+  };
+  // Where a lesson sits in their plan, and the one after it.
+  const planPos = (n) => (g.plan ? g.plan.indexOf(n) : -1);
+  const after = (n) => (g.plan ? g.plan[planPos(n) + 1] : n + 1);
+  const nextLine = (n) => { const k = after(n); return k != null && k < LESSONS.length ? `Send next lesson for lesson ${k + 1}: ${LESSONS[k].title}.` : 'That was the last lesson. Try a coached game: chess new.'; };
+
+  // Starting things.
+  if (/^(?:play chess|let'?s play chess|new game)\b/i.test(raw) || /^(?:new|start|play)\b/.test(lower)) {
+    const l = raw.toLowerCase();
+    const you = /\bblack\b/.test(l) ? 'b' : /\brandom\b/.test(l) ? (rand() < 0.5 ? 'w' : 'b') : 'w';
+    const level = (/\b(easy|medium|hard)\b/i.exec(raw)?.[1] ?? g.level ?? 'medium').toLowerCase();
+    const note = begin(you, level);
     return out(`New game: you're ${side(you)}, I'm playing ${level}.\n${note}${status()}\nType a move like e4 or Nf3, or hint.`);
   }
-  if (/^teach me chess\b/i.test(raw) || /^lessons?$/.test(lower) || lower === 'learn') {
-    return out(`Lessons (send "chess lesson 1" to start):\n${LESSONS.map((L, i) => `${i + 1}. ${L.title}`).join('\n')}\nOr play a game with coaching: chess new.`);
+  if (/^(?:diagnostic|diagnostics|test me|assess me)$/.test(lower)) {
+    g = { ...g, diag: [], plan: null, planAt: 0, diagOn: false, mode: null };
+    return diagnostic();
   }
+  if (/^next game$/i.test(raw) || lower === 'next game') {
+    if (!diagDone()) return diagnostic();
+    const note = begin(g.you === 'w' ? 'b' : 'w', g.level);
+    return out(`New game: you're ${side(g.you)}, I'm playing ${g.level}.\n${note}${status()}`);
+  }
+  // Lessons: the diagnostic games come first.
   const ln = /^lesson\s*(\d+)?$/.exec(lower);
+  const wantsLessons = /^teach me chess\b/i.test(raw) || /^lessons?$/.test(lower) || lower === 'learn' || !!ln || (/^next(?: lesson)?$/.test(lower) && g.mode === 'puzzle');
+  if (wantsLessons && !diagDone()) return diagnostic();
+  if (/^teach me chess\b/i.test(raw) || /^lessons$/.test(lower) || lower === 'learn') {
+    const order = g.plan ?? LESSONS.map((_, i) => i);
+    return out(`Your lesson plan (send chess lesson to ${g.planAt ? 'carry on' : 'start'}, or chess lesson 3 for one):\n${order.map((i, k) => `${k + 1}. ${LESSONS[i].title}${k === g.planAt ? '  ← next' : ''}`).join('\n')}\nOr play a game with coaching: chess new.`);
+  }
   if (ln || /^next(?: lesson)?$/.test(lower)) {
-    const n = ln ? (ln[1] ? Number(ln[1]) - 1 : g.lesson) : g.mode === 'puzzle' ? g.lesson + 1 : g.lesson;
-    if (n < 0 || n >= LESSONS.length) return out(ln?.[1] ? `Lessons go from 1 to ${LESSONS.length}.` : 'That was the last lesson. Try a game with coaching: chess new.');
-    const L = LESSONS[n];
-    g = { ...empty(), mode: 'puzzle', start: L.puzzle.fen, you: parseFen(L.puzzle.fen).turn, level: g.level, lesson: n };
-    return out(`Lesson ${n + 1} of ${LESSONS.length}: ${L.title}\n${L.text}\n\nPuzzle:\n${status()}\nSend your move (solution if you're stuck).`);
+    const n = ln?.[1] ? Number(ln[1]) - 1
+      : ln ? (g.plan ? g.plan[g.planAt] ?? g.plan[0] : g.lesson)
+        : g.mode === 'puzzle' ? after(g.lesson) : g.lesson;
+    if (n == null || n < 0 || n >= LESSONS.length) return out(ln?.[1] ? `Lessons go from 1 to ${LESSONS.length}.` : 'That was the last lesson. Try a game with coaching: chess new.');
+    const L = LESSONS[n], at = planPos(n);
+    g = { ...empty(), ...keep(g), mode: 'puzzle', start: L.puzzle.fen, you: parseFen(L.puzzle.fen).turn, lesson: n, planAt: at >= 0 ? at : g.planAt };
+    return out(`Lesson ${n + 1} of ${LESSONS.length}${at >= 0 ? ` (step ${at + 1} of your plan)` : ''}: ${L.title}\n${L.text}\n\nPuzzle:\n${status()}\nSend your move (solution if you're stuck).`);
   }
   if (!words || /^help$/.test(lower)) return out(g.mode ? `${status()}\n\n${HELP}` : HELP);
-  if (/^(?:stop|quit|end) chess$/i.test(raw) || /^(?:stop|quit|end)$/.test(lower)) { g = { ...empty(), level: g.level, lesson: g.lesson }; return out('OK, chess put away. Send chess new when you want another game.'); }
+  if (/^(?:stop|quit|end) chess$/i.test(raw) || /^(?:stop|quit|end)$/.test(lower)) { g = { ...empty(), ...keep(g) }; return out('OK, chess put away. Send chess new when you want another game.'); }
   if (!g.mode) return out(`There's no game going. ${HELP}`);
   if (/^(?:show )?board$/.test(lower)) return out(status());
   const lv = /^level\s+(\w+)$/.exec(lower);
   if (lv) {
     if (!LEVELS[lv[1]]) return out('Levels: easy, medium or hard.');
+    if (diagGoing()) return out('The level stays put during a diagnostic game.');
     g = { ...g, level: lv[1] };
     return out(`I'll play ${lv[1]} from now on.`);
   }
@@ -612,7 +718,7 @@ export function chessCommand(game, input, { rand = Math.random } = {}) {
     const L = LESSONS[g.lesson];
     if (/^(?:solution|answer)$/.test(lower)) {
       const sol = L.puzzle.accept?.[0] ?? san(s, legal.find((m) => solves(L.puzzle, s, m)));
-      return out(`The answer: ${sol}. ${hintFor(s)?.why ?? ''}\n${g.lesson + 1 < LESSONS.length ? `Send next lesson for lesson ${g.lesson + 2}.` : 'That was the last lesson.'}`);
+      return out(`The answer: ${sol}. ${hintFor(s)?.why ?? ''}\n${nextLine(g.lesson)}`);
     }
     if (/^hint$/.test(lower)) {
       const sol = L.puzzle.accept?.[0] ?? san(s, legal.find((m) => solves(L.puzzle, s, m)));
@@ -623,19 +729,32 @@ export function chessCommand(game, input, { rand = Math.random } = {}) {
     if (!m) return out(`"${words}" isn't a legal move here. ${L.puzzle.goal}`);
     if (solves(L.puzzle, s, m)) {
       const notes = moveNotes(s, m);
-      const more = g.lesson + 1 < LESSONS.length ? `Send next lesson for lesson ${g.lesson + 2}: ${LESSONS[g.lesson + 1].title}.` : 'That was the last lesson. Try a coached game: chess new.';
-      return out(`✅ ${san(s, m, legal)}: correct${notes.length ? `, it ${notes.join(', ')}` : ''}.\n${more}`);
+      return out(`✅ ${san(s, m, legal)}: correct${notes.length ? `, it ${notes.join(', ')}` : ''}.\n${nextLine(g.lesson)}`);
     }
     return out(`Not quite: ${san(s, m, legal)} ${moveNotes(s, m).join(', ') || "doesn't do it"}. Try again (or hint, or solution).`);
   }
 
-  // A game.
+  // A game. A diagnostic one ends with its stats kept, and after the last, the report.
+  const resultFor = (end) => (end.result === '1/2-1/2' ? 'draw' : end.result === (g.you === 'w' ? '1-0' : '0-1') ? 'win' : 'loss');
+  const finishDiag = (end) => {
+    const result = resultFor(end);
+    const stats = { ...(g.cur ?? newStats()), result, level: g.level, mated: result === 'loss' && /checkmate/.test(end.why) ? 1 : 0 };
+    g = { ...g, over: end, diagOn: false, cur: null, diag: [...g.diag, stats] };
+    const head = `Diagnostic game ${g.diag.length} of ${DIAG_GAMES} done: ${end.why}.${result === 'win' ? ' You won! 🎉' : ''}`;
+    if (!diagDone()) return `${head}\nSend next game for game ${g.diag.length + 1} of ${DIAG_GAMES}.`;
+    const r = diagReport(g.diag);
+    g = { ...g, plan: r.plan, planAt: 0, level: r.level };
+    return `${head}\n\n${r.text}`;
+  };
   const over = gameOver(s, keys);
   if (/^(?:resign|i resign|give up)$/.test(lower)) {
     if (over || g.over) return out('The game is already over. chess new for another.');
-    g = { ...g, over: { result: g.you === 'w' ? '0-1' : '1-0', why: 'you resigned' } };
+    const end = { result: g.you === 'w' ? '0-1' : '1-0', why: 'you resigned' };
+    if (g.diagOn) return out(finishDiag(end));
+    g = { ...g, over: end };
     return out(`You resigned. Good game! Moves: ${pgnMoves(g)}\nchess new for another.`);
   }
+  if (g.diagOn && /^(?:undo|take ?back|hint)$/.test(lower)) return out('No hints or take-backs in a diagnostic game: it\'s how I see your real level. Play your best guess (or resign).');
   if (/^(?:undo|take ?back)$/.test(lower)) {
     if (!g.moves.length) return out('There\'s nothing to take back.');
     // Back to the last position where it was your move.
@@ -645,36 +764,52 @@ export function chessCommand(game, input, { rand = Math.random } = {}) {
     g = { ...g, moves, over: null };
     return out(`Taken back.\n${status()}`);
   }
-  if (over || g.over) return out(`The game is over: ${(g.over ?? over).why}. Send chess new for another.`);
+  if (over || g.over) return out(`The game is over: ${(g.over ?? over).why}. Send ${g.diag.length && !diagDone() ? 'next game for the next diagnostic game' : 'chess new for another'}.`);
   if (s.turn !== g.you) return out(`It's my move: send board to see it, or chess new.`);
   if (/^hint$/.test(lower)) {
     const h = hintFor(s, 3);
-    return out(`Hint: ${h.san}, because it ${h.why}. ${scoreWords(h.score).replace(/^a/, "A")} after it.`);
+    return out(`Hint: ${h.san}, because it ${h.why}. ${scoreWords(h.score).replace(/^a/, 'A')} after it.`);
   }
 
   const m = parseMove(s, words, legal);
-  if (!m) return out(`"${words}" isn't a legal move here. Send moves for the list, or hint.`);
+  if (!m) return out(`"${words}" isn't a legal move here. Send moves for the list${g.diagOn ? '' : ', or hint'}.`);
   const review = reviewMove(s, m, 2);
   let next = makeMove(s, m);
   g = { ...g, moves: [...g.moves, review.san] };
-  const lines = [...review.lines];
+  // In a diagnostic game the review is kept, not shown.
+  if (g.diagOn) {
+    const c = { ...(g.cur ?? newStats()) };
+    c.moves++;
+    c.loss += Math.min(Math.max(review.loss, 0), 1000);
+    c[review.verdict]++;
+    for (const [k, v] of Object.entries(review.flags)) if (v) c[k]++;
+    g.cur = c;
+  }
+  const lines = g.diagOn ? [`You play ${review.san}.`] : [...review.lines];
   let end = gameOver(next, [...keys, posKey(next)]);
   if (!end) {
     const reply = engineMove(next, g.level, rand);
     const name = san(next, reply), notes = moveNotes(next, reply);
     g.moves.push(name);
     next = makeMove(next, reply);
-    lines.push(`I play ${name}${notes.length ? `: it ${notes.join(', ')}` : ''}.`);
-    const keys2 = replay(g).keys;
-    end = gameOver(next, keys2);
-    if (!end) {
+    lines.push(`I play ${name}${notes.length && !g.diagOn ? `: it ${notes.join(', ')}` : ''}.`);
+    end = gameOver(next, replay(g).keys);
+    if (!end && g.diagOn && g.cur.moves >= DIAG_MOVES) {
+      // Long enough to see: judged from the position, as they stand.
+      const score = scoreMoves(next, 1)[0]?.score ?? 0;
+      end = score >= 200 ? { result: g.you === 'w' ? '1-0' : '0-1', why: `after ${DIAG_MOVES} moves you're ahead, so it counts as your win` }
+        : score <= -200 ? { result: g.you === 'w' ? '0-1' : '1-0', why: `after ${DIAG_MOVES} moves you're behind, so it counts as a loss` }
+          : { result: '1/2-1/2', why: `after ${DIAG_MOVES} moves it's about even, so it counts as a draw` };
+    }
+    if (!end && !g.diagOn) {
       // What to watch: a piece of yours under attack.
       const hang = hanging(next.b, g.you);
       if (hang) lines.push(`Watch out: your ${pieceName(hang.piece)} on ${sqName(hang.sq)} is under attack.`);
       else if (inCheck(next)) lines.push('You\'re in check.');
-    }
+    } else if (!end && inCheck(next)) lines.push('You\'re in check.');
   }
   if (end) {
+    if (g.diagOn) return out(`${lines.join('\n')}\n${show(next, g.moves[g.moves.length - 1])}\n${finishDiag(end)}`);
     g = { ...g, over: end };
     lines.push(`Game over: ${end.why}. ${end.result === (g.you === 'w' ? '1-0' : '0-1') ? 'You won! 🎉' : end.result === '1/2-1/2' ? '' : 'Good game!'}`.trim());
     lines.push(`Moves: ${pgnMoves(g)}`);

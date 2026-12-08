@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  LESSONS, START_FEN, boardText, chessCommand, chessFile, empty, engineMove, gameOver, hintFor, isChess, legalMoves, loadGame, makeMove,
+  DIAG_MOVES, LESSONS, START_FEN, boardText, chessCommand, diagLevel, diagReport, chessFile, empty, engineMove, gameOver, hintFor, isChess, legalMoves, loadGame, makeMove,
   parseFen, parseMove, pgnMoves, playChess, replay, reviewMove, san, saveGame, solves, toFen,
 } from '../chess.mjs';
 import { createPhone } from '../phone.mjs';
@@ -15,6 +15,9 @@ import { describe as activityOf } from '../activity.mjs';
 
 const read = (rel) => fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
 const fixed = () => 0; // the engine's pick among equal moves, made the same every run
+// Finished diagnostic games' stats; three with nothing wrong open the lessons in their usual order.
+const clean = (o = {}) => ({ moves: 30, loss: 900, best: 20, good: 10, inaccuracy: 0, mistake: 0, blunder: 0, hung: 0, missedMate: 0, missedFork: 0, missedWin: 0, opening: 0, mated: 0, result: 'win', level: 'medium', ...o });
+const DONE = [clean(), clean(), clean()];
 
 // ---------------------------------------------------------------- the rules: perft, the standard move-generator check
 {
@@ -141,22 +144,87 @@ for (const [i, L] of LESSONS.entries()) {
   assert.equal(g.moves.length, 1);
   assert.match(black, /```\n  h g f e d c b a\n1 R/);
   assert.equal(pgnMoves({ start: START_FEN, moves: ['e4', 'e5', 'Nf3'] }), '1. e4 e5 2. Nf3');
-  // Lessons.
+  // Lessons, once the diagnostic games are done (here, three with nothing wrong: the usual order).
+  g = { ...g, diag: DONE, plan: [0, 1, 2, 3, 4, 5, 6, 7] };
   assert.match(run('teach me chess'), /1\. What the pieces are worth/);
-  assert.match(run('chess lesson 3'), /Lesson 3 of 8: The back-rank mate[\s\S]*mate in one/);
+  assert.match(run('chess lesson 3'), /Lesson 3 of 8 \(step 3 of your plan\): The back-rank mate[\s\S]*mate in one/);
   assert.match(run('Rd7'), /Not quite/);
   assert.match(run('hint'), /your rook on d1/);
   assert.match(run('Rd8'), /✅ Rd8#: correct[\s\S]*next lesson for lesson 4/);
-  assert.match(run('next lesson'), /Lesson 4 of 8: The fork/);
+  assert.match(run('next lesson'), /Lesson 4 of 8 \(step 4 of your plan\): The fork/);
   assert.match(run('solution'), /The answer: Nc7\+/);
   assert.match(run('chess lesson 9'), /from 1 to 8/);
   assert.match(run('stop chess'), /put away/);
   assert.equal(g.mode, null);
 }
 
+// ---------------------------------------------------------------- the diagnostic: three games before any lesson
+{
+  assert.equal(diagLevel([]), 'easy');
+  assert.equal(diagLevel([clean({ result: 'loss' })]), 'medium');
+  assert.equal(diagLevel([clean({ result: 'loss' }), clean({ result: 'win' })]), 'hard', 'beat medium: hard');
+  assert.equal(diagLevel([clean({ result: 'win' }), clean({ result: 'loss' })]), 'medium');
+  assert.equal(diagLevel([clean({ result: 'loss' }), clean({ result: 'loss' })]), 'easy');
+  // The report: the level, and the plan led by the weakest spot.
+  const strong = diagReport(DONE);
+  assert.equal(strong.level, 'hard');
+  assert.match(strong.text, /3 wins, 0 draws, 0 losses[\s\S]*no big holes[\s\S]*strong player, so I'll play hard/);
+  assert.deepEqual(strong.plan, [0, 1, 2, 3, 4, 5, 6, 7]);
+  const forks = diagReport([clean({ missedFork: 2, result: 'loss' }), clean({ missedFork: 1, result: 'draw' }), clean()]);
+  assert.equal(forks.plan[0], 3, 'missed forks: the fork lesson first');
+  assert.match(forks.text, /you missed 3 forks/);
+  const weak = diagReport([clean({ blunder: 5, hung: 4, loss: 9000, result: 'loss', level: 'easy' }), clean({ blunder: 4, mated: 1, result: 'loss' }), clean({ blunder: 3, result: 'loss', level: 'easy' })]);
+  assert.equal(weak.level, 'easy');
+  assert.match(weak.text, /beginner, so I'll play easy[\s\S]*1\. What the pieces are worth/);
+  assert.match(weak.text, /you left a piece where it could be taken 4 times/);
+  const quick = diagReport([clean({ moves: 2, loss: 0, result: 'loss' }), clean({ moves: 1, loss: 0, result: 'loss' }), clean({ moves: 0, loss: 0, result: 'loss' })]);
+  assert.equal(quick.level, 'easy', 'three quick resignations are no sign of a strong player');
+  assert.match(quick.text, /not many moves to go on/);
+  // What the coach notes for the report.
+  const mate = parseFen('6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1');
+  assert.ok(reviewMove(mate, parseMove(mate, 'Rd2')).flags.missedMate);
+  const fork = parseFen('r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1');
+  assert.ok(reviewMove(fork, parseMove(fork, 'Ke2')).flags.missedFork);
+  const hang = parseFen('4k3/8/8/3r4/8/8/8/3QK3 w - - 0 1');
+  assert.ok(reviewMove(hang, parseMove(hang, 'Qd4')).flags.hung, 'the queen walks into the rook');
+
+  // The whole run: lessons wait for three games with no coaching, then the report and the plan.
+  let g = empty();
+  const run = (text) => { const r = chessCommand(g, text, { rand: fixed }); g = r.game; return r.text; };
+  assert.match(run('teach me chess'), /Before the lessons, let's play 3 diagnostic games[\s\S]*Diagnostic game 1 of 3: you're White, I'm playing easy/);
+  assert.ok(g.diagOn);
+  assert.match(run('chess lesson 2'), /finish diagnostic game 1 of 3 first/);
+  assert.match(run('hint'), /No hints or take-backs/);
+  assert.match(run('undo'), /No hints or take-backs/);
+  assert.match(run('level hard'), /stays put/);
+  const e4 = run('e4');
+  assert.match(e4, /^You play e4\.\nI play [^:\n]+\.\n```/, 'just the moves, no verdict');
+  assert.doesNotMatch(e4, /Great move|Watch out/);
+  assert.equal(g.cur.moves, 1);
+  assert.match(run('resign'), /Diagnostic game 1 of 3 done: you resigned\.\nSend next game for game 2 of 3\./);
+  assert.deepEqual([g.diag.length, g.diag[0].result, g.diag[0].level], [1, 'loss', 'easy']);
+  assert.ok(isChess(g, 'next game'));
+  assert.match(run('next game'), /Diagnostic game 2 of 3: you're Black, I'm playing medium\.\nI play /);
+  // The 30th move ends it, judged from the position.
+  g = { ...g, cur: { ...g.cur, moves: DIAG_MOVES - 1 } };
+  const { s } = replay(g);
+  assert.match(run(san(s, legalMoves(s)[0])), new RegExp(`Diagnostic game 2 of 3 done: after ${DIAG_MOVES} moves`));
+  assert.match(run('next game'), /Diagnostic game 3 of 3: you're White/);
+  const report = run('resign');
+  assert.match(report, /📋 Diagnostic done[\s\S]*Your lesson plan, weakest first:\n1\. [\s\S]*Send chess lesson to start\./);
+  assert.equal(g.plan.length, 8);
+  assert.equal(g.level, 'easy', 'lost to easy: easy from now on');
+  assert.match(run('chess lesson'), new RegExp(`Lesson ${g.plan[0] + 1} of 8 \\(step 1 of your plan\\)`));
+  assert.match(run('next lesson'), new RegExp(`Lesson ${g.plan[1] + 1} of 8 \\(step 2 of your plan\\)`));
+  assert.match(run('chess new'), /New game/);
+  assert.equal(g.plan.length, 8, 'the plan outlasts other games');
+  assert.match(run('chess diagnostic'), /Diagnostic game 1 of 3/, 'and the diagnostic can be played again');
+  assert.equal(g.diag.length, 0);
+}
+
 // ---------------------------------------------------------------- what counts as chess (the phone asks before it answers)
 {
-  const none = empty(), game = { ...empty(), mode: 'game' }, puzzle = chessCommand(empty(), 'chess lesson 1').game;
+  const none = empty(), game = { ...empty(), mode: 'game' }, puzzle = chessCommand({ ...empty(), diag: DONE }, 'chess lesson 1').game;
   for (const t of ['chess', 'chess new', 'play chess', "let's play chess", 'teach me chess', '/chess lessons']) assert.ok(isChess(none, t), t);
   for (const t of ['e4', 'hint', 'undo', 'what time is it', 'next']) assert.ok(!isChess(none, t), `${t}: no game, not chess`);
   for (const t of ['e4', 'Nf3', 'g1f3', 'hint', 'board', 'undo', 'resign', 'level hard']) assert.ok(isChess(game, t), `${t} in a game`);

@@ -13,7 +13,7 @@ export const PHONE_SECTION = (full) => [
   'find my pc: ring it loudly · stop / found it',
   'clip: your clipboard · copy: <text>: put text on it',
   'battery · awake / awake off · wake: how to wake it',
-  'chess new · chess lessons: play or learn chess, answered at once (e4, hint, undo, board, next lesson)',
+  'chess new · chess lessons (3 diagnostic games first: next game) · e4, hint, undo, board, next lesson',
   ...(full ? ['sleep <PIN> · restart <PIN> · shutdown <PIN> · cancel'] : []),
   'alert battery 20 · alert charged 90 · alert download · alert closed <app> · alerts · alerts off',
   'yes <PIN> / no: answer a question Alfred asks',
