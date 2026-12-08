@@ -6,8 +6,9 @@ export const GUIDE_VERSION = 'alfred-1';
 export const PHONE_SECTION = (full) => [
   '📱 FROM YOUR PHONE (type these here)',
   'help · commands (this guide) · status · unpair',
-  'screenshot · live / live 120 / stop live: your screen, updating',
-  ...(full ? ['tap: screen with a grid → reply C4 to click (double C4, right C4, zoom C4) · type <text> (add "and press enter" to send) · scroll up / scroll down'] : ['(Turn on Full control at the computer for tap, type, scroll, sleep, restart and shutdown)']),
+  'Plain words work for these: "send me a ss", "show me a live feed", "boot up my laptop", "skip this song"',
+  'screenshot · live / live 120 / stop live: your screen, updating · wake screen: when the picture is black',
+  ...(full ? ['tap: screen with a grid → reply C4 to click (double C4, right C4, zoom C4) · type <text> (add "and press enter" to send) · scroll up / scroll down', 'keys: enter · tab · esc · backspace · ctrl c · alt tab · press tab and enter · press down x3'] : ['(Turn on Full control at the computer for tap, type, keys, scroll, sleep, restart and shutdown)']),
   'lock · pause · play · next · previous',
   'send <file>: get a file (send ~/Documents/notes.pdf) · files <words>: find one by name, then send 2',
   'find my pc: ring it loudly · stop / found it',

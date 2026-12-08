@@ -153,7 +153,7 @@ const DAY = 864e5;
   assert.match(air, /letGoAlt\(s\);\n {4}for \(const t of s\.stream\.getTracks\(\)\) t\.stop\(\);/, 'and when tracking stops');
   const rs = read('../../src-tauri/src/air.rs');
   for (const k of ['snap_left', 'snap_right', 'maximize', 'minimize', 'monitor_left', 'monitor_right', 'alt_down', 'alt_up', 'shift_tab', 'task_view']) assert.ok(rs.includes(`"${k}" => Key::`), k);
-  assert.match(rs, /let flag = \|k: u8\| if matches!\(k, 0x25\.\.=0x28 \| 0x5B \| 0xAD\.\.=0xB3\) \{ EXTENDED \} else \{ 0 \};/, 'Alt is the left Alt, not AltGr');
+  assert.match(rs, /let flag = \|k: u8\| if matches!\(k, 0x21\.\.=0x28 \| 0x2D \| 0x2E \| 0x5B \| 0xAD\.\.=0xB3\) \{ EXTENDED \} else \{ 0 \};/, 'Alt is the left Alt, not AltGr (arrows and the navigation keys are extended)');
   assert.equal(saverOn('off', { charging: false }), false);
   assert.equal(saverOn('always', null), true);
   assert.equal(saverOn('auto', { charging: false }), true);

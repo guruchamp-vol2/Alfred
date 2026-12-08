@@ -84,6 +84,64 @@ pub enum Key {
     TaskView,
     // Win+Alt+R: Windows' Game Bar starts or stops recording the window in front (the screen recorder).
     Record,
+    // A shortcut from the phone, "chord:ctrl+shift+t": up to four virtual keys, held in order, let go in reverse.
+    Chord([u8; 4], u8),
+}
+
+/// One key's name in a chord → its Windows virtual-key code.
+fn vk_of(name: &str) -> Option<u8> {
+    Some(match name {
+        "ctrl" => 0x11,
+        "alt" => 0x12,
+        "shift" => 0x10,
+        "win" => 0x5B,
+        "enter" => 0x0D,
+        "tab" => 0x09,
+        "esc" => 0x1B,
+        "backspace" => 0x08,
+        "delete" => 0x2E,
+        "insert" => 0x2D,
+        "space" => 0x20,
+        "pageup" => 0x21,
+        "pagedown" => 0x22,
+        "end" => 0x23,
+        "home" => 0x24,
+        "left" => 0x25,
+        "up" => 0x26,
+        "right" => 0x27,
+        "down" => 0x28,
+        _ => {
+            let b = name.as_bytes();
+            match b {
+                [c @ b'a'..=b'z'] => c - b'a' + 0x41,
+                [c @ b'0'..=b'9'] => c - b'0' + 0x30,
+                [b'f', rest @ ..] if !rest.is_empty() && rest.len() <= 2 => {
+                    let n: u8 = std::str::from_utf8(rest).ok()?.parse().ok()?;
+                    if (1..=12).contains(&n) {
+                        0x70 + n - 1
+                    } else {
+                        return None;
+                    }
+                }
+                _ => return None,
+            }
+        }
+    })
+}
+
+/// "ctrl+shift+t" → the chord, or why not.
+fn parse_chord(spec: &str) -> Result<Key, String> {
+    let mut keys = [0u8; 4];
+    let mut n = 0usize;
+    for name in spec.split('+') {
+        let vk = vk_of(name).ok_or_else(|| format!("unknown key {name:?}"))?;
+        if n == 4 || keys[..n].contains(&vk) {
+            return Err(format!("not a shortcut: {spec:?}"));
+        }
+        keys[n] = vk;
+        n += 1;
+    }
+    Ok(Key::Chord(keys, n as u8))
 }
 
 pub fn parse_key(k: &str) -> Result<Key, String> {
@@ -112,6 +170,7 @@ pub fn parse_key(k: &str) -> Result<Key, String> {
         "shift_tab" => Key::ShiftTab,
         "task_view" => Key::TaskView,
         "record" => Key::Record,
+        other if other.starts_with("chord:") => return parse_chord(&other[6..]),
         other => return Err(format!("unknown key {other:?}")),
     })
 }
@@ -237,7 +296,7 @@ mod win {
     pub fn press(key: Key) -> Result<(), String> {
         // Arrows, the Windows key and media keys are "extended" keys; Alt, Shift and Tab aren't (an extended Alt is
         // the right one, AltGr on some layouts).
-        let flag = |k: u8| if matches!(k, 0x25..=0x28 | 0x5B | 0xAD..=0xB3) { EXTENDED } else { 0 };
+        let flag = |k: u8| if matches!(k, 0x21..=0x28 | 0x2D | 0x2E | 0x5B | 0xAD..=0xB3) { EXTENDED } else { 0 };
         let tap = |keys: &[u8]| {
             for &k in keys {
                 unsafe { keybd_event(k, 0, flag(k), 0) };
@@ -278,6 +337,7 @@ mod win {
             Key::ShiftTab => tap(&[0x10, 0x09]),
             Key::TaskView => tap(&[0x5B, 0x09]),
             Key::Record => tap(&[0x5B, 0x12, 0x52]),
+            Key::Chord(keys, n) => tap(&keys[..n as usize]),
         }
         Ok(())
     }
@@ -333,6 +393,15 @@ mod tests {
         assert_eq!(parse_key("playpause"), Ok(Key::PlayPause));
         assert_eq!(parse_key("desktop_right"), Ok(Key::DesktopRight));
         assert_eq!(parse_key("lock"), Ok(Key::Lock));
+        assert_eq!(parse_key("chord:ctrl+c"), Ok(Key::Chord([0x11, 0x43, 0, 0], 2)));
+        assert_eq!(parse_key("chord:ctrl+shift+t"), Ok(Key::Chord([0x11, 0x10, 0x54, 0], 3)));
+        assert_eq!(parse_key("chord:enter"), Ok(Key::Chord([0x0D, 0, 0, 0], 1)));
+        assert_eq!(parse_key("chord:alt+f4"), Ok(Key::Chord([0x12, 0x73, 0, 0], 2)));
+        assert_eq!(parse_key("chord:pagedown"), Ok(Key::Chord([0x22, 0, 0, 0], 1)));
+        assert_eq!(parse_key("chord:7"), Ok(Key::Chord([0x37, 0, 0, 0], 1)));
+        for bad in ["chord:", "chord:ctrl+ctrl", "chord:f13", "chord:ctrl+alt+shift+win+a", "chord:hello", "chord:ctrl+"] {
+            assert!(parse_key(bad).is_err(), "{bad}");
+        }
         assert_eq!(parse_key("volume_up"), Ok(Key::VolumeUp));
         assert_eq!(parse_key("scroll_down"), Ok(Key::ScrollDown));
         assert_eq!(parse_key("snap_left"), Ok(Key::SnapLeft));

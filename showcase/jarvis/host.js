@@ -640,6 +640,19 @@
         return done({ ok: true });
       }
       if (m.action === 'key') { await invoke('air_key', { key: String(m.key) }); return done({ ok: true }); }
+      // Whether a screenshot is (nearly) all black: a locked or sleeping screen. Fewer than 1% of pixels show anything.
+      if (m.action === 'dark') {
+        const img = new Image();
+        img.src = `data:image/jpeg;base64,${m.data}`;
+        await img.decode();
+        const c = document.createElement('canvas'); c.width = 64; c.height = 36;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0, 64, 36);
+        const d = g.getImageData(0, 0, 64, 36).data;
+        let lit = 0;
+        for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 60) lit++;
+        return done({ ok: true, dark: lit < 64 * 36 * 0.01 });
+      }
       if (m.action === 'grid') {
         const img = new Image();
         img.src = `data:image/jpeg;base64,${m.data}`;

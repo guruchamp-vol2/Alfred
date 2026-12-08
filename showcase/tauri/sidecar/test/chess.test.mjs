@@ -332,7 +332,12 @@ for (const [i, L] of LESSONS.entries()) {
   for (const t of ['chess', 'chess new', 'play chess', "let's play chess", 'teach me chess', '/chess lessons']) assert.ok(isChess(none, t), t);
   for (const t of ['e4', 'hint', 'undo', 'what time is it', 'next']) assert.ok(!isChess(none, t), `${t}: no game, not chess`);
   for (const t of ['e4', 'Nf3', 'g1f3', 'hint', 'board', 'undo', 'resign', 'level hard']) assert.ok(isChess(game, t), `${t} in a game`);
-  for (const t of ['e5', 'next', 'solution', 'what time is it', 'send me the report']) assert.ok(!isChess(game, t), `${t} isn't a game command`);
+  for (const t of ['next', 'solution', 'what time is it', 'send me the report', 'end the meeting', 'bad']) assert.ok(!isChess(game, t), `${t} isn't a game command`);
+  // From the phone logs: an illegal move (Qa1) and "End" went to a background agent. In a game they're chess's.
+  for (const t of ['e5', 'Qa1', 'qa1', 'O-O-O', 'e2-e5', 'End', 'end game', 'quit', 'exit chess']) assert.ok(isChess(game, t), `${t} in a game`);
+  assert.match(chessCommand(game, 'Qa1').text, /"Qa1" isn't a legal move here/);
+  assert.match(chessCommand(game, 'end game').text, /chess put away/);
+  assert.ok(isChess({ ...game, over: { result: '1-0', why: 'x' } }, 'end'), 'a finished game can still be put away');
   for (const t of ['next', 'next lesson', 'solution', 'Rxd5', 'hint']) assert.ok(isChess(puzzle, t), `${t} in a puzzle`);
   assert.ok(!isChess(puzzle, 'undo') && !isChess(puzzle, 'resign'), 'undo and resign are for games');
   assert.ok(!isChess({ ...game, over: { result: '1-0', why: 'x' } }, 'e4'), 'a finished game takes no moves');

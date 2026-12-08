@@ -603,7 +603,9 @@ export const HELP = 'Chess with Alfred:\n'
   + 'Ask Alfred "why?" any time for the reasoning.';
 
 const COMMAND = /^(?:\/?chess\b|play chess\b|let'?s play chess\b|new game\b|next game\b|teach me chess\b)/i;
-const IN_GAME = /^(?:hint|board|show board|moves|legal moves|stop chess|quit chess|end chess)$/i;
+const IN_GAME = /^(?:hint|board|show board|moves|legal moves|(?:stop|quit|end|exit) (?:chess|(?:the )?game)|end|quit|exit)$/i;
+// Shaped like a move (Qa1, exd5, e2e4, O-O): during a game it is one, legal or not, so a wrong one is answered here.
+const MOVE_SHAPE = /^(?:[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=?[QRBN])?[+#!?]*|[a-h][1-8][-\s]?[a-h][1-8][QRBN]?|[O0]-[O0](?:-[O0])?)$/i;
 const GAME_ONLY = /^(?:undo|take ?back|resign|i resign|give up|level\s+(?:easy|medium|hard))$/i;
 const PUZZLE_ONLY = /^(?:next|next lesson|solution|answer)$/i;
 
@@ -615,7 +617,7 @@ export function isChess(g, text) {
   if (IN_GAME.test(t) || (g.mode === 'game' ? GAME_ONLY : PUZZLE_ONLY).test(t)) return true;
   if (g.mode === 'game' && g.over) return false;
   const { s } = replay(g);
-  return t.length <= 12 && !!parseMove(s, t);
+  return t.length <= 12 && (MOVE_SHAPE.test(t) || !!parseMove(s, t));
 }
 
 /**
@@ -698,7 +700,7 @@ export function chessCommand(game, input, { rand = Math.random } = {}) {
     return out(`Lesson ${n + 1} of ${LESSONS.length}${at >= 0 ? ` (step ${at + 1} of your plan)` : ''}: ${L.title}\n${L.text}\n\nPuzzle:\n${status()}\nSend your move (solution if you're stuck).`);
   }
   if (!words || /^help$/.test(lower)) return out(g.mode ? `${status()}\n\n${HELP}` : HELP);
-  if (/^(?:stop|quit|end) chess$/i.test(raw) || /^(?:stop|quit|end)$/.test(lower)) { g = { ...empty(), ...keep(g) }; return out('OK, chess put away. Send chess new when you want another game.'); }
+  if (/^(?:stop|quit|end|exit) (?:chess|(?:the )?game)$/i.test(raw) || /^(?:stop|quit|end|exit)$/.test(lower)) { g = { ...empty(), ...keep(g) }; return out('OK, chess put away. Send chess new when you want another game.'); }
   const lv = /^level\s+(\w+)$/.exec(lower);
   if (lv) {
     if (!LEVELS[lv[1]]) return out('Levels: easy, medium or hard.');

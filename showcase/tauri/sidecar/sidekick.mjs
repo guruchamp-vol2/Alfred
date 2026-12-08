@@ -982,6 +982,7 @@ const phone = createPhone({
     tap: async (fx, fy, how) => { const r = await remoteAsk({ action: 'tap', fx, fy, how }); if (!r?.ok) throw new Error(r?.error || 'the click did not go through'); },
     key: async (k) => { const r = await remoteAsk({ action: 'key', key: k }); if (!r?.ok) throw new Error(r?.error || 'the key did not go through'); },
     type: async (text) => { ui({ kind: 'air_do', action: 'type', text: String(text).slice(0, 500) }); },
+    dark: async (jpeg) => !!(await remoteAsk({ action: 'dark', data: Buffer.from(jpeg).toString('base64') }, 4000))?.dark,
     grid: async (jpeg, view, g) => { const r = await remoteAsk({ action: 'grid', data: Buffer.from(jpeg).toString('base64'), view, cols: g.cols, rows: g.rows }, 8000); return r?.ok && r.data ? Buffer.from(r.data, 'base64') : null; },
   },
 });

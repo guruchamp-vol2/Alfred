@@ -160,7 +160,7 @@ function setup({ full = true, pinSet = true, transcribe, fileTypes } = {}) {
   await s.phone.handle(msg(OWNER, 'awake'));
   await s.phone.handle(msg(OWNER, 'awake off'));
   await s.phone.handle(msg(OWNER, 'wake'));
-  assert.equal(s.last(), 'WAKE INFO');
+  assert.match(s.last(), /^✅ Your computer is on and awake[^]*For later: WAKE INFO$/);
   // Power needs the PIN, and says so before it acts (after sleep the message couldn't go).
   await s.phone.handle(msg(OWNER, 'shutdown'));
   assert.match(s.last(), /^Add your PIN: shutdown/);

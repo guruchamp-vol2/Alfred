@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import {
   DISCORD_GATEWAY, MAX_RUNNING, PAIR_TRIES, PER_HOUR, TOKEN_GONE, chunks, createPhone, discordInvite, discordTransport,
   fromTelegram, phoneAnswer, phoneBrief, phoneSecret, telegramTransport, GRID, WHOLE, ZOOM_GRID, cellOf, liveSeconds, middle, parseTap, typedEnter,
+  plainCommand, keysFor, keyLabel, MAX_PRESSES,
 } from '../phone.mjs';
 import { SCREEN_TOOLS } from '../agents.mjs';
 
@@ -335,6 +336,76 @@ const last = (tr) => tr.sent[tr.sent.length - 1]?.text ?? '';
   await phone.handle(msg('scroll down'));
   assert.deepEqual(keys, ['scroll_down', 'scroll_down']);
   assert.ok(!files.some((f) => f.caption?.includes('tok')), 'no token in anything sent');
+}
+
+// Plain words for the quick commands, keys by name, and why a screenshot came out black. From the phone logs: these
+// went to a slow background agent ("Click enter", "Send me a ss of my laptop", "Show me a live feed of my laptop").
+{
+  for (const [t, want] of [
+    ['Send me a ss of my laptop', 'screenshot'], ['Give me a screenshot of my laptop', 'screenshot'], ['screenshot please', 'screenshot'],
+    ['ss', 'screenshot'], ['take a screenshot', 'screenshot'], ['show me my screen', 'screenshot'], ['picture of my pc', 'screenshot'],
+    ['Show me a live feed of my laptop', 'live'], ['live feed', 'live'], ['start a live stream of my screen for 90 seconds', 'live 90'],
+    ['watch my screen', 'live'], ['stop the live feed', 'stop live'], ['lock my laptop', 'lock'], ['Lock it.', 'lock'],
+    ['pause the music', 'pause'], ['resume', 'play'], ['skip this song', 'next'], ['previous track', 'previous'],
+    ['Boot up laptop', 'wake'], ['turn on my computer', 'wake'], ['wake up the screen', 'wake screen'], ['can you please send me a screenshot?', 'screenshot'],
+  ]) assert.equal(plainCommand(t), want, t);
+  for (const t of ['screenshot the error and email it to me', 'send me the report', 'live music near me', 'lock in', 'play chess', 'what is on my calendar', 'ss of vs code'])
+    assert.equal(plainCommand(t), null, t);
+
+  for (const [t, want] of [
+    ['Click enter', ['enter']], ['enter', ['enter']], ['Press tab and enter', ['tab', 'enter']], ['Click tab and enter', ['tab', 'enter']],
+    ['esc', ['esc']], ['escape key', ['esc']], ['backspace 3 times', ['backspace', 'backspace', 'backspace']], ['press enter twice', ['enter', 'enter']],
+    ['ctrl c', ['ctrl+c']], ['Ctrl+Shift+T', ['ctrl+shift+t']], ['alt tab', ['alt+tab']], ['press down arrow x3', ['down', 'down', 'down']],
+    ['hit page down', ['pagedown']], ['press end', ['end']], ['press f5', ['f5']], ['ctrl a then backspace', ['ctrl+a', 'backspace']], ['press windows', ['win']],
+  ]) assert.deepEqual(keysFor(t), want, t);
+  // Words that only look like keys: "end" alone ends a chess game, "enter the room" is a request.
+  for (const t of ['end', 'up', 'a', 'enter the room', 'click', 'tab c4', 'press', 'shift', 'ctrl ctrl c', 'ctrl c v', 'press f13', `press enter ${MAX_PRESSES + 1} times`, 'next', 'play'])
+    assert.equal(keysFor(t), null, t);
+  assert.equal(keyLabel(['ctrl+shift+t', 'enter', 'pagedown', 'esc']), 'Ctrl+Shift+T, Enter, Page Down, Esc');
+
+  let fullOn = false, dark = false;
+  const sent = [], files = [], keys = [], typed = [], started = [];
+  const tr = { name: 'fake', max: 4000, check: async () => ({}), open: () => ({ close() {} }),
+    send: async (tok, chat, text) => { sent.push(text); }, sendFile: async (tok, chat, f) => { files.push(f); return 'm1'; }, editFile: async () => {} };
+  const phone = createPhone({ transports: { discord: tr }, app: () => 'discord', token: async () => 'tok', paired: () => ({ app: 'discord', chat: 'c', user: 'u' }), setPaired: async () => {},
+    start: async (text) => { started.push(text); return `ag${started.length}`; }, full: () => fullOn,
+    controls: { screenshot: async () => ({ name: 's.jpg', data: Buffer.from([0xff, 0xd8]) }), dark: async () => dark, wakeInfo: () => 'Wake-on-LAN: aa:bb',
+      tap: async () => {}, key: async (k) => keys.push(k), type: async (t) => typed.push(t) } });
+  const say = (text) => phone.handle({ chat: 'c', user: 'u', text, private: true, bot: false, date: Date.now() });
+  const last = () => sent[sent.length - 1];
+
+  await say('Click enter');
+  assert.match(last(), /need Full control/, 'keys are full control, like typing');
+  fullOn = true;
+  await say('Click enter');
+  assert.deepEqual(typed, ['\n'], 'Enter joins the typing queue');
+  assert.equal(last(), '⌨️ Pressed Enter.');
+  await say('Press tab and enter');
+  assert.equal(typed.at(-1), '\t\n');
+  await say('ctrl a then backspace');
+  assert.deepEqual([keys.at(-1), typed.at(-1)], ['chord:ctrl+a', '\b'], 'a shortcut goes as a chord, then the typed key');
+  await say('wake screen');
+  assert.equal(keys.at(-1), 'chord:shift');
+  assert.equal(started.length, 0, 'none of these started an agent');
+
+  await say('Send me a ss of my laptop');
+  assert.equal(files.at(-1).caption, 'Your screen right now.');
+  dark = true;
+  await say('screenshot');
+  assert.match(files.at(-1).caption, /came out black: the screen is asleep or locked\. Send wake screen/);
+  await say('Show me a live feed of my laptop');
+  assert.match(files.at(-1).caption, /^🔴 Live for 60 s[^]*came out black/);
+  await say('stop the live feed');
+  assert.match(last(), /Stopped the live screen/);
+  await say('Boot up laptop');
+  assert.match(last(), /^✅ Your computer is on and awake[^]*For later: Wake-on-LAN: aa:bb/);
+  assert.equal(started.length, 0);
+
+  await say('end');
+  assert.deepEqual(started, ['end'], 'with no chess game, "end" alone is a request');
+  await say('help');
+  assert.match(last(), /SEE YOUR SCREEN[^]*ctrl c[^]*Alfred can see and use your screen/);
+  assert.ok(last().length < 1500, `help is short enough to read on a phone (${last().length})`);
 }
 
 // The command guide: "commands" sends everything, a few messages each under Discord's limit; full control adds its lines.

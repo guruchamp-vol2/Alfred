@@ -763,7 +763,7 @@
   /** Text typed key by key ("\b" deletes, " " is a space, "\n" Enter). */
   let typeChain = Promise.resolve();
   const KEY_GAP_MS = 12; // between keys, as hands-win's typing waits (act.rs type_text)
-  function typeText(text) { for (const c of String(text)) typeKey(c === ' ' ? 'space' : c === '\b' ? 'backspace' : c === '\n' ? 'enter' : c); }
+  function typeText(text) { for (const c of String(text)) typeKey(c === ' ' ? 'space' : c === '\b' ? 'backspace' : c === '\n' ? 'enter' : c === '\t' ? 'tab' : c); }
   function typeKey(k) {
     const kb = S?.kb;
     if (kb?.broken) return;

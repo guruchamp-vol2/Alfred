@@ -87,13 +87,77 @@ export const CAPTION_MAX = 900; // a picture's caption (Telegram's limit is 1,02
 // shows that cell closer with its own grid (A–D, 1–4), for small buttons. Positions are fractions of the screen.
 export const GRID = { cols: 8, rows: 6 }, ZOOM_GRID = { cols: 4, rows: 4 };
 export const WHOLE = { x0: 0, y0: 0, x1: 1, y1: 1 };
-/** "C4", "click c4", "double C4", "right C4", "zoom C4" → { action, col, row } (0-based), or null. */
 /** "type hello and click enter": the text, and whether Enter goes after it (click, press or hit enter, at the end). */
 export function typedEnter(text) {
   const t = String(text ?? '');
   const m = /[\s,]*(?:\b(?:and|then)\s+)?\b(?:click|press|hit|tap)\s+enter[.!]?\s*$/i.exec(t);
   return m && m.index > 0 ? { text: t.slice(0, m.index), enter: true } : { text: t, enter: false };
 }
+// ---- Plain words for the quick commands: "send me a ss of my laptop" is screenshot, "show me a live feed" is live,
+// "boot up my laptop" is wake. Only the whole message, so "screenshot the error and email it" stays a request.
+const DEVICE = '(?:my |the |this )?(?:laptop|pc|computer|desktop|screen|monitor)';
+const PLAIN = [
+  [new RegExp(`^(?:(?:send|give|show|take|get|grab)(?: me)? )?(?:an? )?(?:screenshot|screen ?shot|ss|snap ?shot)(?: (?:of|on|from) ${DEVICE})?$`), () => 'screenshot'],
+  [new RegExp(`^(?:(?:send|give|show)(?: me)? )?(?:an? )?(?:picture|pic|photo|image) of ${DEVICE}$`), () => 'screenshot'],
+  [new RegExp(`^(?:show me|what'?s on) ${DEVICE}$`), () => 'screenshot'],
+  [new RegExp(`^(?:(?:show|give|send|start|open)(?: me)? )?(?:an? |the )?(?:live(?: (?:feed|video|view|screen|stream|video feed))?|(?:video|screen) (?:feed|stream)|stream)(?: (?:of|from|on) ${DEVICE})?(?: (?:for )?(\\d{1,3})(?: ?(?:s|secs?|seconds?))?)?$`), (m) => (m[1] ? `live ${m[1]}` : 'live')],
+  [new RegExp(`^watch ${DEVICE}$`), () => 'live'],
+  [/^(?:stop|end|close|turn off) (?:the )?(?:live|feed|stream|live (?:feed|video|view|screen|stream))$/, () => 'stop live'],
+  [new RegExp(`^lock(?: it| ${DEVICE})$`), () => 'lock'],
+  [/^(?:pause|stop) (?:the )?(?:music|song|spotify)$/, () => 'pause'],
+  [/^(?:play|resume|unpause) (?:the )?(?:music|song|spotify)$|^(?:resume|unpause)$/, () => 'play'],
+  [/^(?:skip|skip (?:the |this )?(?:song|track)|next (?:song|track))$/, () => 'next'],
+  [/^(?:previous|prev|last) (?:song|track)$|^go back a (?:song|track)$/, () => 'previous'],
+  [/^(?:wake|wake up|turn on|switch on) (?:my |the )?(?:screen|display|monitor)(?: up)?$/, () => 'wake screen'],
+  [new RegExp(`^(?:boot up|turn on|wake up|wake|start up|power on|switch on)(?: ${DEVICE})?$`), () => 'wake'],
+];
+/** A quick command said in plain words → the command ("screenshot", "live 30", "wake", …), or null. */
+export function plainCommand(text) {
+  const t = String(text ?? '').toLowerCase().replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '').replace(/^\/+/, '')
+    .replace(/^(?:hey |ok )?alfred[,:]? /, '').replace(/^(?:(?:can|could|would) you (?:please )?|please )/, '')
+    .replace(/,? (?:please|plz|pls|for me|now|right now)$/, '').trim();
+  for (const [re, to] of PLAIN) { const m = re.exec(t); if (m) return to(m); }
+  return null;
+}
+
+// ---- Keys from the phone: "enter", "press tab and enter", "ctrl c", "backspace 3 times", "alt tab".
+const KEY_NAMES = { enter: 'enter', return: 'enter', tab: 'tab', esc: 'esc', escape: 'esc', backspace: 'backspace', delete: 'delete', del: 'delete',
+  space: 'space', spacebar: 'space', up: 'up', down: 'down', left: 'left', right: 'right', home: 'home', end: 'end', pageup: 'pageup',
+  pagedown: 'pagedown', insert: 'insert', ctrl: 'ctrl', control: 'ctrl', alt: 'alt', shift: 'shift', win: 'win', windows: 'win' };
+const MODS = new Set(['ctrl', 'alt', 'shift', 'win']);
+const BARE = new Set(['enter', 'tab', 'esc', 'backspace']); // keys meant by the word alone, with no "press" before it
+export const MAX_PRESSES = 20;
+/** "press tab and enter" → ['tab', 'enter']; "ctrl+shift+t" → ['ctrl+shift+t']; not keys → null. Each item is one press. */
+export function keysFor(text) {
+  let t = String(text ?? '').toLowerCase().replace(/\s+/g, ' ').trim().replace(/[.!]+$/, '').replace(/^\/+/, '');
+  const verb = /^(?:click|press|hit|tap|push|do) (?:the )?/.exec(t);
+  if (verb) t = t.slice(verb[0].length);
+  t = t.replace(/\bpage (up|down)\b/g, 'page$1').replace(/\b(up|down|left|right) arrow\b|\barrow (up|down|left|right)\b/g, (_, a, b) => a ?? b)
+    .replace(/ keys?\b/g, '').replace(/ (?:key|button)$/, '');
+  const presses = [];
+  let bare = true;
+  for (const part of t.split(/ ?(?:,|&|\band\b|\bthen\b) ?/)) {
+    const rep = / (?:(twice)|(thrice)|x ?(\d{1,2})|(\d{1,2}) ?(?:times|x))$/.exec(part);
+    const n = rep ? (rep[1] ? 2 : rep[2] ? 3 : Number(rep[3] ?? rep[4])) : 1;
+    const words = (rep ? part.slice(0, rep.index) : part).split(/ ?\+ ?| /).filter(Boolean);
+    if (!words.length || words.length > 4 || n < 1) return null;
+    const keys = words.map((w) => KEY_NAMES[w] ?? (/^(?:[a-z0-9]|f(?:[1-9]|1[0-2]))$/.test(w) ? w : null));
+    if (keys.includes(null)) return null;
+    const mods = keys.filter((k) => MODS.has(k)), main = keys.filter((k) => !MODS.has(k));
+    if (main.length > 1 || new Set(mods).size !== mods.length) return null;
+    // Without a verb only Enter, Tab, Esc, Backspace and shortcuts (ctrl c): "end", "up" or "a" alone are words.
+    if (!(main.length === 1 && (mods.length || (BARE.has(main[0]) && !mods.length)))) bare = false;
+    for (let i = 0; i < n; i++) presses.push([...mods, ...main].join('+'));
+  }
+  if ((!verb && !bare) || !presses.length || presses.length > MAX_PRESSES) return null;
+  return presses;
+}
+/** How a press reads back: "ctrl+c" → "Ctrl+C", ['tab', 'enter'] → "Tab, Enter". */
+export const keyLabel = (presses) => presses.map((p) => p.split('+').map((k) => (k.length === 1 ? k.toUpperCase() : k === 'esc' ? 'Esc' : k.replace(/^page/, 'Page ').replace(/\b\w/g, (c) => c.toUpperCase()))).join('+')).join(', ');
+// Enter, Tab, Backspace and Space go through the typing queue, so they land after text typed just before.
+const TYPED_KEY = { enter: '\n', tab: '\t', backspace: '\b', space: ' ' };
+
+/** "C4", "click c4", "double C4", "right C4", "zoom C4" → { action, col, row } (0-based), or null. */
 export function parseTap(text) {
   const m = /^\/?(?:(click|tap|double|double[- ]?click|right|right[- ]?click|zoom)\s+)?([a-h])\s*([1-6])$/i.exec(String(text ?? '').trim());
   if (!m) return null;
@@ -427,22 +491,21 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     for (const part of chunks(text, t.max)) await t.send(tok, chat, part);
   };
 
-  const help = () => 'Send me anything you\'d ask Alfred: I hand it to a background agent on your computer and message you here when it\'s done. '
+  // Grouped and short: the quick things first (answered at once), then asking for anything else.
+  const help = () => '👋 Talk to me in plain words. Quick things happen at once; anything else goes to Alfred on your computer, and I message you back here.\n\n'
+    + '👀 SEE YOUR SCREEN\nscreenshot (or "send me a ss") · live: it updates for a minute · stop live · wake screen\n\n'
     + (full()
-      ? 'Full control is on: it can see and use your screen and apps too. Risky steps come here for your OK: reply yes <PIN> or no.\n'
-      : 'It can use files, the web and your connections, but not your screen. Anything risky waits for your yes at the computer.\n')
-    + 'Send a photo, file or voice message and it\'s saved on your computer (voice is written out); add a question to a photo ("what is this?") and I look at it.\n'
-    + 'send <file>: get a file from your computer (like send ~/Documents/notes.pdf)\n'
-    + 'screenshot: see your screen · live (or live 120): your screen updating for a minute · stop live\n'
-    + (full() ? 'tap: your screen with a grid; then reply C4 to click there (double C4, right C4, zoom C4 for a closer grid) · type <text> (end with "and press enter" to send it) · scroll up / scroll down\n' : '')
-    + 'lock: lock the computer · pause, play, next, previous: your music\n'
-    + 'clip: what\'s on your clipboard · copy: <text>: put text on it\n'
-    + 'files <words>: find a file by name (like files essay last week), then send 1 · find my pc: ring it loudly, stop when found\n'
-    + 'battery · awake / awake off: keep the computer from sleeping · wake: how to wake it from sleep\n'
-    + 'chess new · chess lessons: play or learn chess with a coach (moves like e4, hint, undo; lessons start with 3 diagnostic games, next game for the next)\n'
-    + (full() ? 'sleep <PIN> · restart <PIN> · shutdown <PIN> · cancel: stop a restart or shutdown\n' : '')
-    + 'alert battery 20 · alert charged 90 · alert download · alert closed <app> · alerts · alerts off\n'
-    + 'status: what\'s still going · commands: the full list of everything you can ask\nunpair: stop listening to this chat';
+      ? '🖱️ USE IT (Full control is on)\ntap: your screen with a grid, then reply C4 to click there · type <text> (add "and press enter") · enter · tab · esc · ctrl c · press tab and enter · scroll up / down\n\n'
+      : '🖱️ USE IT\nTurn on Full control at the computer (Phone page) to click, type and press keys from here.\n\n')
+    + '🎵 MUSIC & LOCK\npause · play · next · previous · lock\n\n'
+    + '📁 FILES\nfiles <words>: find one, then send 1 · send <file> · clip · copy: <text> · send me a photo, file or voice message to save it\n\n'
+    + '💻 THE COMPUTER\nbattery · awake / awake off · find my pc · alert battery 20 · alerts'
+    + (full() ? ' · sleep <PIN> · restart <PIN> · shutdown <PIN> · cancel' : '') + '\n\n'
+    + '♟️ chess new · chess lessons\n\n'
+    + (full()
+      ? 'Alfred can see and use your screen and apps; risky steps come here first: reply yes <PIN> or no.\n'
+      : 'Alfred can use files, the web and your connections, but not your screen; anything risky waits for your yes at the computer.\n')
+    + 'status: what\'s still going · commands: everything Alfred can do · unpair';
   // Checks a PIN; too many wrong ones in a row turn full control off.
   async function pinOk(given, chat) {
     const stored = await pin();
@@ -474,13 +537,16 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
   }
 
   // The phone's commands that act on the computer itself.
+  // A black screenshot means a locked or sleeping screen, not a broken link: say so under the picture.
+  const DARK = '\n⚫ It came out black: the screen is asleep or locked. Send wake screen to nudge it; unlocking needs you at the computer.';
+  async function darkNote(data) { try { return (await controls.dark?.(data)) ? DARK : ''; } catch { return ''; } }
   async function control(cmd, chat) {
     try {
       if (cmd === 'screenshot') {
         if (!controls.screenshot) return reply(chat, "I can't take screenshots here.");
         const shot = await controls.screenshot();
         log('phone_control', { cmd });
-        return fileTo(chat, shot.name, shot.data, 'Your screen right now.');
+        return fileTo(chat, shot.name, shot.data, `Your screen right now.${await darkNote(shot.data)}`);
       }
       if (cmd === 'lock') {
         if (!controls.press) return reply(chat, "I can't lock this computer.");
@@ -580,7 +646,7 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
       if (!controls.screenshot || !tr().editFile) { await reply(chat, "A live screen doesn't work here: send screenshot instead."); return true; }
       await stopLive();
       const secs = liveSeconds(lv[1]), shot = await controls.screenshot();
-      const id = await tr().sendFile(await token(app()), chat, { name: shot.name, data: shot.data, caption: `🔴 Live for ${secs} s. Send stop live to end it.` });
+      const id = await tr().sendFile(await token(app()), chat, { name: shot.name, data: shot.data, caption: `🔴 Live for ${secs} s. Send stop live to end it.${await darkNote(shot.data)}` });
       if (!id) { await reply(chat, "I couldn't start the live screen."); return true; }
       const until = now() + secs * 1000;
       let busyShot = false;
@@ -598,7 +664,8 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
     }
     if (/^\/?(stop live|live off|stop)$/i.test(t) && live) { await stopLive('⏹️ Stopped the live screen.'); return true; }
     const tapWords = /^\/?(tap|grid|click)$/i.test(t), cell = parseTap(t), typed = /^\/?type\s+([^]{1,500})$/i.exec(t), sc = /^\/?scroll\s+(up|down)$/i.exec(t);
-    if (!tapWords && !cell && !typed && !sc) return false;
+    const keys = !typed && !cell ? keysFor(t) : null;
+    if (!tapWords && !cell && !typed && !sc && !keys) return false;
     if (!full()) { await reply(chat, 'Clicking and typing from here need Full control: turn it on at the computer (Phone page) and set a PIN.'); return true; }
     if (!controls.tap) { await reply(chat, "I can't click on this computer from here."); return true; }
     try {
@@ -613,6 +680,21 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
         await controls.type(enter ? `${words}\n` : words);
         log('phone_control', { cmd: 'type', chars: words.length, enter });
         await reply(chat, `⌨️ Typed ${words.length} character${words.length === 1 ? '' : 's'}${enter ? ' and pressed Enter' : ''}.`);
+        return true;
+      }
+      if (keys) {
+        // Enter, Tab, Backspace and Space join the typing queue (after any text still being typed); shortcuts go now.
+        let run = '';
+        const flush = async () => { if (run) { await controls.type(run); run = ''; } };
+        for (const p of keys) {
+          if (TYPED_KEY[p] != null) { run += TYPED_KEY[p]; continue; }
+          await flush();
+          await controls.key(`chord:${p}`);
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        await flush();
+        log('phone_control', { cmd: 'keys', n: keys.length });
+        await reply(chat, `⌨️ Pressed ${keyLabel(keys)}.`);
         return true;
       }
       if (sc) { await controls.key(sc[1] === 'up' ? 'scroll_up' : 'scroll_down'); await controls.key(sc[1] === 'up' ? 'scroll_up' : 'scroll_down'); await reply(chat, `Scrolled ${sc[1]}.`); return true; }
@@ -664,7 +746,15 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
         log('phone_control', { cmd: 'awake', on: want });
         return say(want ? '☕ Staying awake: the computer won\'t go to sleep until you send "awake off".' : 'OK, the computer can sleep again.');
       }
-      if (/^\/?(wake|wake\s*info|wol)$/i.test(text)) return say(c.wakeInfo ? c.wakeInfo() : "I can't tell how to wake this computer.");
+      if (/^\/?wake\s+screen$/i.test(text)) {
+        if (!c.key) return say("I can't wake the screen from here.");
+        await c.key('chord:shift');
+        log('phone_control', { cmd: 'wake_screen' });
+        return say('Nudged the screen awake (a Shift press). Send screenshot to see it. If it shows the lock screen, unlocking needs you at the computer.');
+      }
+      if (/^\/?(wake|wake\s*info|wol)$/i.test(text)) {
+        return say(`✅ Your computer is on and awake: this answer comes from it. If the screen looks black, send wake screen.\n\nFor later: ${c.wakeInfo ? c.wakeInfo() : "I can't tell how to wake this computer."}`);
+      }
       const pw = /^\/?(sleep|restart|reboot|shutdown|shut\s+down|power\s+off)(?:\s+(\d{4,8}))?$/i.exec(text);
       if (pw) {
         const verb = /sleep/i.test(pw[1]) ? 'sleep' : /restart|reboot/i.test(pw[1]) ? 'restart' : 'shutdown';
@@ -698,6 +788,8 @@ export function createPhone({ transports, app, token, paired, setPaired, start, 
 
   async function fromOwner(text, chat, files = [], msgId = '') {
     if (!files.length) {
+      // "send me a ss of my laptop" → screenshot: everyday words for the quick commands, answered at once.
+      text = plainCommand(text) ?? text;
       if (command(text, 'start') || command(text, 'help')) return reply(chat, help());
       // The whole guide: every phone command and the things to ask, a few messages long.
       if (command(text, 'commands') || /^\/?(all commands|command list|commands list|what can you do\??)$/i.test(text)) { for (const m of guideMessages({ full: full() })) await reply(chat, m); return; }
