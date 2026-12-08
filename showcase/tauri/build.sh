@@ -73,4 +73,11 @@ case "$TRIPLE" in
     fi ;;
 esac
 # ./build.sh release --target <triple> builds for one target (used by the release workflow).
-if [ "$MODE" = "dev" ]; then cargo build; else cargo tauri build ${TAURI_BUNDLES:+--bundles $TAURI_BUNDLES} "$@"; fi
+# Building it yourself, without the updater's private key: no signed update files (Tauri stops asking for the key
+# otherwise). The app installs and runs the same; it just can't be offered as an in-app update.
+NOSIGN=()
+if [ "$MODE" != "dev" ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+  NOSIGN=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+  echo "No TAURI_SIGNING_PRIVATE_KEY: building without the signed update files (that's fine for your own build)." >&2
+fi
+if [ "$MODE" = "dev" ]; then cargo build; else cargo tauri build ${TAURI_BUNDLES:+--bundles $TAURI_BUNDLES} ${NOSIGN[@]+"${NOSIGN[@]}"} "$@"; fi

@@ -13,7 +13,7 @@
 # and createUpdaterArtifacts on, each build also uploads a signed update bundle and the manifest job writes latest.json;
 # without them there's no latest.json.
 #
-# Asset names are stable (no version in them) so https://github.com/EricTechPro/jarvis/releases/latest/download/<name>
+# Asset names are stable (no version in them) so https://github.com/guruchamp-vol2/Alfred/releases/latest/download/<name>
 # always points at the newest published release. get.sh and get.ps1 download these names:
 #   Alfred-macos-arm64.dmg  Alfred-macos-x64.dmg  Alfred-windows-x64-setup.exe
 #   Alfred-linux-x64.AppImage  Alfred-linux-x64.deb  Alfred-linux-x64.rpm

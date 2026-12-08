@@ -271,7 +271,7 @@ export function discordTransport({ fetchImpl = fetch, makeSocket = (u) => new We
   async function rest(token, method, route, body) {
     let r;
     try {
-      r = await fetchImpl(`${DISCORD_API}${route}`, { method, headers: { authorization: `Bot ${token}`, 'content-type': 'application/json', 'user-agent': 'DiscordBot (https://github.com/EricTechPro/jarvis, 0.3)' }, body: body ? JSON.stringify(body) : undefined });
+      r = await fetchImpl(`${DISCORD_API}${route}`, { method, headers: { authorization: `Bot ${token}`, 'content-type': 'application/json', 'user-agent': 'DiscordBot (https://github.com/guruchamp-vol2/Alfred, 0.3)' }, body: body ? JSON.stringify(body) : undefined });
     } catch { throw httpError("Can't reach Discord.", 0); }
     const j = await r.json().catch(() => null);
     if (r.status >= 400) throw httpError(r.status === 401 ? "Discord didn't accept that token." : scrub(j?.message ?? `Discord answered ${r.status}.`, token), r.status);
@@ -301,7 +301,7 @@ export function discordTransport({ fetchImpl = fetch, makeSocket = (u) => new We
       form.append('payload_json', JSON.stringify({ content: String(caption).slice(0, 1900), allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: name }] }));
       form.append('files[0]', new Blob([data]), name);
       let r;
-      try { r = await fetchImpl(`${DISCORD_API}/channels/${encodeURIComponent(chat)}/messages`, { method: 'POST', headers: { authorization: `Bot ${token}`, 'user-agent': 'DiscordBot (https://github.com/EricTechPro/jarvis, 0.3)' }, body: form }); } catch { throw httpError("Can't reach Discord.", 0); }
+      try { r = await fetchImpl(`${DISCORD_API}/channels/${encodeURIComponent(chat)}/messages`, { method: 'POST', headers: { authorization: `Bot ${token}`, 'user-agent': 'DiscordBot (https://github.com/guruchamp-vol2/Alfred, 0.3)' }, body: form }); } catch { throw httpError("Can't reach Discord.", 0); }
       if (r.status >= 400) { const j = await r.json().catch(() => null); throw httpError(r.status === 413 ? 'That file is too big for Discord (10 MB).' : scrub(j?.message ?? `Discord answered ${r.status}.`, token), r.status); }
       return (await r.json().catch(() => null))?.id ?? null;
     },
@@ -311,7 +311,7 @@ export function discordTransport({ fetchImpl = fetch, makeSocket = (u) => new We
       form.append('payload_json', JSON.stringify({ content: String(caption).slice(0, 1900), allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: name }] }));
       form.append('files[0]', new Blob([data]), name);
       let r;
-      try { r = await fetchImpl(`${DISCORD_API}/channels/${encodeURIComponent(chat)}/messages/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { authorization: `Bot ${token}`, 'user-agent': 'DiscordBot (https://github.com/EricTechPro/jarvis, 0.3)' }, body: form }); } catch { throw httpError("Can't reach Discord.", 0); }
+      try { r = await fetchImpl(`${DISCORD_API}/channels/${encodeURIComponent(chat)}/messages/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { authorization: `Bot ${token}`, 'user-agent': 'DiscordBot (https://github.com/guruchamp-vol2/Alfred, 0.3)' }, body: form }); } catch { throw httpError("Can't reach Discord.", 0); }
       if (r.status >= 400) { const j = await r.json().catch(() => null); throw httpError(scrub(j?.message ?? `Discord answered ${r.status}.`, token), r.status); }
     },
     open({ token, onMessage, onError, onOk }) {

@@ -14,7 +14,7 @@
 <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-0969da?style=flat-square">
 </p>
 
-<p><a href="#whats-in-v2">What's in V2</a> · <a href="#build">Build</a> · <a href="#phone-link">Phone link</a> · <a href="#how-it-works">How it works</a> · <a href="#second-brain">Second brain</a> · <a href="#models">Models</a> · <a href="#safety">Safety</a></p>
+<p><a href="#install">Install</a> · <a href="#whats-in-v2">What's in V2</a> · <a href="#build-it-yourself">Build it yourself</a> · <a href="#phone-link">Phone link</a> · <a href="#how-it-works">How it works</a> · <a href="#second-brain">Second brain</a> · <a href="#models">Models</a> · <a href="#safety">Safety</a></p>
 
 </div>
 
@@ -30,18 +30,94 @@ camera that finds things on your desk.
 | Alfred | Second brain (your notes folder is its memory), Gemini Live speech to speech, the highlight key (hold and circle), Codex subagents, the loop guard, filling forms and docs from your notes |
 | Roamies | Live conversation ("let's talk", hands free), rating replies (Good / Wrong) that teach it, pin it in one place, your own Fish voice, cheaper long Fish replies, a volume slider, tokens on Home, background agents that use your connections, hands on Linux (Hyprland), much faster web search, tray menu and Windows fixes |
 
-## Build
+## Install
 
-```bash
-cd showcase/tauri
-(cd sidecar && npm ci && npm test)
-./build.sh dev        # debug build
-./build.sh            # release bundle for this OS
+You don't need to read or build any code to use Alfred. Pick your system:
+
+### Windows 10 or 11
+
+1. Open the [latest release](https://github.com/guruchamp-vol2/Alfred/releases/latest) and download
+   **`Alfred-windows-x64-setup.exe`**.
+2. Run it. Windows may say "Windows protected your PC" because the installer isn't signed with a paid
+   certificate: click **More info**, then **Run anyway**.
+3. Alfred installs for your user only (no admin prompt) and opens by itself.
+
+Or paste this into PowerShell, which does the same three steps:
+
+```powershell
+curl.exe -fsSL https://raw.githubusercontent.com/guruchamp-vol2/Alfred/main/get.ps1 | powershell -NoProfile -ExecutionPolicy Bypass -Command -
 ```
 
-- Needs Rust, Node.js 22+ and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/)
-- On Windows, run these in Git Bash (`build.sh` is a Bash script)
-- The one-line installers (`get.sh`, `get.ps1`) download Eric Tech's Alfred releases, not V2
+### macOS (Apple silicon or Intel)
+
+1. From the [latest release](https://github.com/guruchamp-vol2/Alfred/releases/latest), download
+   **`Alfred-macos-arm64.dmg`** (M1 or newer) or **`Alfred-macos-x64.dmg`** (Intel).
+2. Open it and drag Alfred into Applications.
+3. Open Alfred from Applications. If macOS says it can't check the developer, right-click Alfred, pick **Open**, then
+   **Open** again.
+
+Or in Terminal: `curl -fsSL https://raw.githubusercontent.com/guruchamp-vol2/Alfred/main/get.sh | bash`
+
+### Linux (beta)
+
+Download **`Alfred-linux-x64.AppImage`**, `.deb` or `.rpm` from the
+[latest release](https://github.com/guruchamp-vol2/Alfred/releases/latest), or run the same `get.sh` line as on macOS.
+AppImages need FUSE 2 (`libfuse2`). Hand control works on Hyprland only; see [Linux (Hyprland)](#linux-hyprland).
+
+### The first time it opens
+
+A short setup guide walks you through it:
+
+1. **Pick a look and size** for Alfred on your screen.
+2. **Give it a brain:** choose an AI. Gemini works with a free key from
+   [Google AI Studio](https://aistudio.google.com/apikey); Claude and ChatGPT use your subscription; Ollama or LM
+   Studio run a model on your own computer.
+3. **Choose how it replies** (voice or text) and whether it listens for "Hey Alfred".
+4. **Allow what it asks for** when your system prompts: the microphone, and on macOS screen recording and
+   accessibility, so it can see your screen and click for you.
+
+Then hold **Ctrl + Alt** and talk, or say "Hey Alfred". Right-click the tray icon (Windows, Linux) or the menu bar icon
+(macOS) for the panel and settings. To remove Alfred, uninstall it like any other app; your notes and settings stay
+in the `Alfred` folder in your home folder until you delete it.
+
+## Build it yourself
+
+Only needed if you want to change the code. Every step below is a command you paste in a terminal.
+
+1. **Install the tools** (once):
+   - [Git](https://git-scm.com/downloads) (on Windows it includes **Git Bash**, which you use for every step below)
+   - [Node.js 22 or newer](https://nodejs.org/)
+   - [Rust](https://rustup.rs/)
+   - Your system's [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/): on Windows the Visual Studio
+     Build Tools with "Desktop development with C++"; on macOS the Xcode Command Line Tools
+     (`xcode-select --install`)
+   - The Tauri command: `cargo install tauri-cli --version "^2" --locked`
+2. **Get the code:**
+
+   ```bash
+   git clone https://github.com/guruchamp-vol2/Alfred.git
+   cd Alfred/showcase/tauri
+   ```
+
+3. **Install and test the agent part:**
+
+   ```bash
+   (cd sidecar && npm ci && npm test)
+   ```
+
+4. **Build:**
+
+   ```bash
+   ./build.sh            # an installer for this system
+   ./build.sh dev        # or: a quick debug build to try changes
+   ```
+
+5. **Find the result** in `showcase/tauri/src-tauri/target/release/bundle/`: `nsis/` holds the Windows installer,
+   `dmg/` or `macos/` the Mac app, `appimage/`, `deb/` and `rpm/` the Linux ones. Run it like a downloaded one.
+
+The first build takes a while (Rust compiles everything once). Your own build has no in-app updates: those are
+signed with the project's private key. For how the pieces fit together, read [AGENTS.md](AGENTS.md); to send a
+change, [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## How it works
 

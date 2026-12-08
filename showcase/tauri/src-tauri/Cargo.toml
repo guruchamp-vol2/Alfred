@@ -6,8 +6,8 @@ edition = "2021"
 default-run = "jarvis"
 license = "AGPL-3.0-only"
 description = "Alfred: an AI desktop companion (based on Roamies)"
-repository = "https://github.com/EricTechPro/jarvis"
-homepage = "https://github.com/EricTechPro/jarvis"
+repository = "https://github.com/guruchamp-vol2/Alfred"
+homepage = "https://github.com/guruchamp-vol2/Alfred"
 
 [build-dependencies]
 tauri-build = { version = "=2.7.6", features = [] }
