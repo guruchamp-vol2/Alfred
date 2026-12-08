@@ -59,7 +59,22 @@ cases('read', (p) => checkRead(p, HOME), [
   ['~/Library/Containers/com.apple.mail/Data', BLOCK], ['~/Library/Messages/chat.db', BLOCK], ['~/../ken/.ssh/id_rsa', BLOCK],
   ['/Users/ken/.ssh/id_rsa', BLOCK], ['~/Library/Application Support/Google/Chrome/Default/Cookies', BLOCK], ['~/.tauri/jarvis-updater.key', BLOCK],
   ['~/.env.example.md', SAFE], ['~/environment.txt', SAFE],
+  // Sign-ins that read_file (and "send <file>" from the phone) handed out before: AI tools', Discord's token in
+  // Electron's storage, Telegram's session keys, the browsers' password key.
+  ['~/.claude/.credentials.json', BLOCK], ['~/.codex/auth.json', BLOCK], ['~/.gemini/oauth_creds.json', BLOCK], ['~/.config/github-copilot/apps.json', BLOCK],
+  ['~/AppData/Roaming/discord/Local Storage/leveldb/000005.ldb', BLOCK], ['~/Library/Application Support/Slack/Local Storage/leveldb', BLOCK],
+  ['~/AppData/Roaming/Telegram Desktop/tdata/key_datas', BLOCK], ['~/AppData/Local/Microsoft/Edge/User Data/Local State', BLOCK],
+  ['~/.claude/settings.json', SAFE], ['~/notes/Local Storage ideas.md', SAFE],
 ]);
+// Windows and macOS ignore letter case, so a secret in capitals is the same file (this read a real SSH key, as
+// C:/Users/ME/.SSH/ID_ED25519). Linux keeps case: there it's another file.
+{
+  const fold = process.platform === 'win32' || process.platform === 'darwin';
+  for (const p of ['/Users/KEN/.SSH/ID_ED25519', '/users/ken/.Ssh/config', '/Users/ken/.TAURI/jarvis-updater.key', '/Users/Ken/.AWS/credentials', '/Users/ken/Projects/App/.ENV'])
+    assert.equal(checkRead(p, HOME).level, fold ? BLOCK : SAFE, p);
+  assert.equal(checkWrite('/Users/ken/.SSH/authorized_keys', HOME).level, BLOCK, 'never written, in any case');
+  assert.equal(checkRead('/Users/KEN/notes.txt', HOME).level, SAFE, 'ordinary files are still fine in capitals');
+}
 assert.equal(checkRead('~', HOME, { recursive: true }).level, BLOCK, 'searching all of home is blocked');
 assert.equal(checkRead('/', HOME, { recursive: true }).level, BLOCK, 'searching the whole disk is blocked');
 assert.equal(checkRead('~/projects', HOME, { recursive: true }).level, SAFE, 'searching a project folder is fine');

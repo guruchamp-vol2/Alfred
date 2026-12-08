@@ -12,27 +12,37 @@ const isAbs = (p) => p.startsWith('/') || /^[a-z]:\//i.test(p);
 export const SAFE = 'safe', ASK = 'ask', BLOCK = 'block';
 const verdict = (level, reason = '') => ({ level, reason });
 
+// Windows and macOS disks ignore letter case: there C:/Users/ME/.SSH/ID_RSA is ~/.ssh/id_rsa, so every path rule
+// below matches in any case too (written in lower case, a rule missed the same file in capitals).
+const FOLD = process.platform === 'win32' || process.platform === 'darwin';
+const anyCase = (list) => (FOLD ? list.map((re) => (re.flags.includes('i') ? re : new RegExp(re.source, `${re.flags}i`))) : list);
+const foldIf = (x) => (FOLD ? x.toLowerCase() : x);
+
 // Secrets: keys, tokens, passwords, browser cookies and the keychain. Never read, never sent anywhere.
-const SECRET = [
+const SECRET = anyCase([
   /(^|\/)\.ssh(\/|$)/, /(^|\/)\.gnupg(\/|$)/, /(^|\/)\.aws(\/|$)/, /(^|\/)\.azure(\/|$)/, /(^|\/)\.kube\/config$/,
   /(^|\/)\.docker\/config\.json$/, /(^|\/)\.netrc$/, /(^|\/)\.npmrc$/, /(^|\/)\.pypirc$/, /(^|\/)\.git-credentials$/,
   /(^|\/)\.config\/gh(\/|$)/, /(^|\/)\.config\/gcloud(\/|$)/, /(^|\/)\.gg\/auth\.json$/, /(^|\/)(Alfred|Jarvis)\/Data\/secrets\.json$/i, /(^|\/)\.tauri(\/|$)/,
   /(^|\/)Library\/Keychains(\/|$)/, /(^|\/)Library\/Cookies(\/|$)/, /\/(Cookies|Login Data|Web Data)(-journal)?$/,
   /(^|\/)\.env(\.[\w-]+)?$/, /\.(pem|p12|pfx|key|keystore|jks)$/i, /(^|\/)id_(rsa|ed25519|ecdsa|dsa)(\.pub)?$/,
   /(^|\/)\.(bash|zsh|fish)_history$/, /(^|\/)\.zsh_sessions(\/|$)/,
+  // AI tools' sign-ins (Claude Code, Codex, Gemini, Copilot), app logins kept in Electron's storage (Discord's token,
+  // Slack, Teams), Telegram's session keys, and the browsers' key that unlocks their saved passwords and cookies.
+  /(^|\/)\.claude\/\.credentials\.json$/, /(^|\/)\.codex\/auth\.json$/, /(^|\/)\.gemini\/oauth_creds\.json$/, /(^|\/)\.config\/github-copilot(\/|$)/,
+  /\/(Local Storage|Session Storage)\/leveldb(\/|$)/i, /\/Telegram Desktop\/tdata(\/|$)/i, /\/User Data\/Local State$/i,
   /(^|\/)AppData\/(Roaming\/Microsoft\/(Credentials|Protect|Crypto)|Local\/Microsoft\/Credentials)(\/|$)/i, /\/(User Data|Profiles)\/.*\/(Cookies|Login Data|logins\.json|key4\.db)$/i,
   // Linux: GNOME's keyring and KDE's wallet, pass, the NSS certificate store and Firefox's saved logins and cookies.
   /(^|\/)\.local\/share\/(keyrings|kwalletd)(\/|$)/, /(^|\/)\.password-store(\/|$)/, /(^|\/)\.pki(\/|$)/,
   /(^|\/)\.mozilla\/.*\/(cookies\.sqlite|logins\.json|key4\.db|cert9\.db)$/,
-];
+]);
 // Other apps' private data and synced libraries: reading these sets off macOS privacy prompts.
-const PRIVATE = [
+const PRIVATE = anyCase([
   /(^|\/)Library\/(Containers|Group Containers|Application Support\/com\.apple\.TCC|Mail|Messages|Safari|Calendars|Photos|Accounts)(\/|$)/,
   /(^|\/)Pictures\/Photos Library\.photoslibrary(\/|$)/, /(^|\/)Music\/(Music|iTunes)(\/|$)/,
   /(^|\/)AppData\/Local\/Packages(\/|$)/i,
-];
+]);
 // Writing here could let something run on its own later, or break the Mac.
-const NO_WRITE = [
+const NO_WRITE = anyCase([
   /(^|\/)\.(zshrc|zprofile|zshenv|zlogin|bashrc|bash_profile|profile|login|inputrc)$/, /(^|\/)\.config\/fish(\/|$)/,
   /(^|\/)Library\/(LaunchAgents|LaunchDaemons|StartupItems|Preferences|Keychains|Application Support\/com\.apple)(\/|$)/,
   /(^|\/)\.gitconfig$/, /(^|\/)\.ssh(\/|$)/, /(^|\/)\.gg(\/|$)/, /(^|\/)(Alfred|Jarvis)\/(Skills|Data)(\/|$)/i, /(^|\/)\.tauri(\/|$)/, /\.app(\/|$)/, /(^|\/)crontab$/,
@@ -42,7 +52,7 @@ const NO_WRITE = [
   /(^|\/)\.config\/(autostart|autostart-scripts|systemd|environment\.d|plasma-workspace\/(env|shutdown))(\/|$)/,
   /(^|\/)\.local\/share\/(systemd|dbus-1|applications|kservices[56]?)(\/|$)/, /\.desktop$/i,
   /(^|\/)\.(xprofile|xinitrc|xsession|xsessionrc|pam_environment|bash_login|bash_logout)$/,
-];
+]);
 const SYSTEM_ROOTS = ['/System', '/usr', '/bin', '/sbin', '/etc', '/private', '/Library', '/Applications', '/var', '/opt', '/cores'];
 
 const norm = (p, home) => {
@@ -50,7 +60,7 @@ const norm = (p, home) => {
   const abs = s === '~' ? h : s.startsWith('~/') ? path.join(h, s.slice(2)) : isAbs(s) ? s : path.join(h, s);
   return path.normalize(abs).replace(/(.)\/$/, '$1');
 };
-const rel = (abs, home) => { const h = slash(home); return abs === h ? '' : abs.startsWith(h + '/') ? abs.slice(h.length + 1) : abs; };
+const rel = (abs, home) => { const h = slash(home), a = foldIf(abs), f = foldIf(h); return a === f ? '' : a.startsWith(f + '/') ? abs.slice(h.length + 1) : abs; };
 // Where a path really leads once symlinks are followed (also a dangling link, or a path not made yet): a link in a
 // harmless folder can point into ~/.ssh or a startup file.
 function realOf(abs, depth = 0) {
@@ -494,7 +504,7 @@ export function checkOpen(target, home, { executable = false } = {}) {
     if (r.level === BLOCK) return verdict(BLOCK, r.reason);
     const inApps = APP_DIRS.some((d) => abs.startsWith(d));
     if ((RUNNABLE.test(abs) || executable) && !inApps) return verdict(BLOCK, `${t} is a script, installer or app that would run, so I won't open it. Open it yourself if you trust it.`);
-    if (!inApps && SYSTEM_ROOTS.some((d) => abs === d || abs.startsWith(d + '/'))) return verdict(BLOCK, `${t} is a system file, so I won't open it.`);
+    if (!inApps && SYSTEM_ROOTS.some((d) => foldIf(abs) === foldIf(d) || foldIf(abs).startsWith(foldIf(d) + '/'))) return verdict(BLOCK, `${t} is a system file, so I won't open it.`);
     return verdict(SAFE);
   }
   if (/[/\\]|\.\./.test(t)) return verdict(BLOCK, `"${t}" isn't an app name.`);
