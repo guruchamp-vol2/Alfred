@@ -52,10 +52,24 @@ const FIRST = [
 ];
 const all = readdirSync(dir).filter((f) => f.endsWith('.test.mjs'));
 const order = [...FIRST.filter((f) => all.includes(f)), ...all.filter((f) => !FIRST.includes(f)).sort()];
+// On GitHub Actions every file runs (not stopping at the first failure), and each failure is also an annotation with
+// the end of its error output: annotations show on the run's page and in the API without opening the logs.
+const CI = !!process.env.GITHUB_ACTIONS;
+const failed = [];
+const annotate = (f, text) => {
+  const tail = String(text).split('\n').filter((l) => l.trim() && !/^\s+at /.test(l)).slice(-12).join('\n').slice(-1500);
+  console.log(`::error title=${f} failed::${tail.replace(/%/g, '%25').replace(/\r/g, '').replace(/\n/g, '%0A')}`);
+};
 for (const f of order) {
   // Each file gets its own home folder, so no test ever reads or migrates the real ~/.gg or ~/Alfred.
   const data = mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-'));
-  const r = spawnSync(process.execPath, [path.join(dir, f)], { stdio: 'inherit', env: { ...process.env, HOME: data, USERPROFILE: data } });
+  const r = spawnSync(process.execPath, [path.join(dir, f)], { stdio: CI ? ['inherit', 'inherit', 'pipe'] : 'inherit', encoding: 'utf8', maxBuffer: 64 << 20, env: { ...process.env, HOME: data, USERPROFILE: data } });
   rmSync(data, { recursive: true, force: true });
-  if (r.status !== 0) { console.error(`\n${f} failed`); process.exit(r.status ?? 1); }
+  if (CI && r.stderr) process.stderr.write(r.stderr);
+  if (r.status === 0) continue;
+  console.error(`\n${f} failed`);
+  if (!CI) process.exit(r.status ?? 1);
+  annotate(f, r.stderr || r.error?.message || `exit ${r.status ?? r.signal}`);
+  failed.push(f);
 }
+if (failed.length) { console.error(`\nFailed: ${failed.join(', ')}`); process.exit(1); }
