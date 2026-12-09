@@ -46,6 +46,8 @@ console.log(JSON.stringify(o));
 `);
 fs.writeFileSync(callLog, '');
 process.env.JARVIS_HANDS = handsFake;
+// On Linux the hands tools are offered under Hyprland only (platform.mjs hasHands): this fake helper stands in for it.
+if (process.platform === 'linux') process.env.HYPRLAND_INSTANCE_SIGNATURE ||= 'test';
 
 // No real network: every fetch is recorded and answered with an empty page.
 const fetched = [];

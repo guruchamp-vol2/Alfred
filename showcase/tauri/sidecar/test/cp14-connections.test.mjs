@@ -127,7 +127,9 @@ if (process.platform !== 'win32') {
   assert.equal(await open.execute({ target: 'example.com/news' }, { toolCallId: 'o1' }), 'Opened https://example.com/news.', 'CP-14 openUrl');
   assert.equal(fs.readFileSync(openLog, 'utf8').trim(), 'https://example.com/news', 'CP-14 the opener got the link');
   // Key failure path: a link that would run something is refused and never reaches the opener.
-  await assert.rejects(open.execute({ target: 'file:///etc/passwd' }, { toolCallId: 'o2' }), /only open web and mail links/);
+  // A file:// link is opened as its path (#159), so on macOS and Linux this is refused as a system file; on Windows
+  // it isn't a path there, so it's refused as a link.
+  await assert.rejects(open.execute({ target: 'file:///etc/passwd' }, { toolCallId: 'o2' }), /only open web and mail links|is a system file/);
   await assert.rejects(open.execute({ target: 'javascript:alert(1)' }, { toolCallId: 'o3' }), /only open web and mail links/);
   assert.equal(fs.readFileSync(openLog, 'utf8').trim().split('\n').length, 1, 'CP-14 refused links never opened');
   console.log('CP-14 browser open ok');

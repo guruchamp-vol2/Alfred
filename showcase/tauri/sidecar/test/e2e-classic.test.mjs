@@ -43,6 +43,8 @@ if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1
 console.log(JSON.stringify(o));
 `);
 process.env.JARVIS_HANDS = handsFake;
+// On Linux the hands tools are offered under Hyprland only (platform.mjs hasHands): this fake helper stands in for it.
+if (process.platform === 'linux') process.env.HYPRLAND_INSTANCE_SIGNATURE ||= 'test';
 const handsCalls = () => (fs.existsSync(handsLog) ? fs.readFileSync(handsLog, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 
 // A fake `open` (macOS) / `xdg-open` (Linux) first on PATH: links "open" into a log, never a real browser.

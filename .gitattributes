@@ -1,0 +1,6 @@
+# Every text file checks out with Unix line endings on every system. Windows' default turns them into CRLF, which
+# breaks the tests that read source files and match "\n" (and the shell scripts build.sh runs in Git Bash).
+* text=auto eol=lf
+# Windows batch files need CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf

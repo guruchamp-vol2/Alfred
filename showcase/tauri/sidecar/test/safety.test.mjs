@@ -70,7 +70,7 @@ cases('read', (p) => checkRead(p, HOME), [
 // C:/Users/ME/.SSH/ID_ED25519). Linux keeps case: there it's another file.
 {
   const fold = process.platform === 'win32' || process.platform === 'darwin';
-  for (const p of ['/Users/KEN/.SSH/ID_ED25519', '/users/ken/.Ssh/config', '/Users/ken/.TAURI/jarvis-updater.key', '/Users/Ken/.AWS/credentials', '/Users/ken/Projects/App/.ENV'])
+  for (const p of ['/Users/KEN/.SSH/ID_ED25519', '/users/ken/.Ssh/config', '/Users/ken/.TAURI/settings.json', '/Users/Ken/.AWS/credentials', '/Users/ken/Projects/App/.ENV'])
     assert.equal(checkRead(p, HOME).level, fold ? BLOCK : SAFE, p);
   assert.equal(checkWrite('/Users/ken/.SSH/authorized_keys', HOME).level, BLOCK, 'never written, in any case');
   assert.equal(checkRead('/Users/KEN/notes.txt', HOME).level, SAFE, 'ordinary files are still fine in capitals');

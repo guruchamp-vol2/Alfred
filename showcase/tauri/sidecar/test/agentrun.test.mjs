@@ -26,6 +26,8 @@ if (a[0] === 'capture') { fs.writeFileSync(a[1], 'x'); o = { ok: true, file: a[1
 console.log(JSON.stringify(o));
 `);
 process.env.JARVIS_HANDS = handsFake;
+// On Linux the hands tools are offered under Hyprland only (platform.mjs hasHands): this fake helper stands in for it.
+if (process.platform === 'linux') process.env.HYPRLAND_INSTANCE_SIGNATURE ||= 'test';
 
 const events = [], handsUi = [];
 let onEnd = null;

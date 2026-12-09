@@ -8,7 +8,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { accountNames, brainName } from '../secondbrain.mjs';
+import { accountNames, brainName, desktopDir } from '../secondbrain.mjs';
+
+// When Windows keeps this account's Desktop outside the home folder (OneDrive's backup moves it, as a full path),
+// the sidecar would make its folders on the real Desktop: skipped there, rather than touch it.
+{
+  const probe = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-desk-'));
+  const outside = desktopDir(probe) !== path.join(probe, 'Desktop');
+  fs.rmSync(probe, { recursive: true, force: true });
+  if (outside) { console.log('brainsetup sidecar tests: skipped (this account\'s Desktop is outside the home folder, like OneDrive\'s)'); process.exit(0); }
+}
 
 const SIDEKICK = fileURLToPath(new URL('../sidekick.mjs', import.meta.url));
 
