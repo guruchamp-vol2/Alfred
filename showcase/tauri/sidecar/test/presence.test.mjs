@@ -204,5 +204,11 @@ assert.equal(await media('pause', { platform: 'darwin', run: () => assert.fail('
     assert.match(sk, on, 'turning one on now starts it');
   assert.match(sk, /id === 'cameraatstart'\) \{\n {4}config\.cameraAtStart = !config\.cameraAtStart;/);
   assert.match(fs.readFileSync(new URL('../../../panel/panel.js', import.meta.url), 'utf8'), /toggle\('Start the camera with Alfred'[^\n]*act\('cameraatstart'\)/);
+  // A new install asks first: no file edits or commands, an Allow before each risky step, connections' tools asked,
+  // the camera, phone and its full control off, and it never adds itself to startup unasked.
+  assert.match(sk, /allowActions: false, skipAllow: false,/);
+  for (const k of ['camera', 'phone', 'phoneFull', 'watch', 'airHands', 'mcpTrustAll']) assert.match(sk, new RegExp(`\\n  ${k}: false,`), `${k} off by default`);
+  assert.match(sk, /function onLoginStatus\(m\) \{\n  login\.supported = !!m\.supported; login\.on = !!m\.on;\n  if \(login\.supported\) \{ config\.openAtLogin = login\.on; saveConfig\(\); \}/, 'Open at Login follows the real setting only');
+  assert.doesNotMatch(sk, /send\(\{ type: 'login_item', on: true \}\)/, 'nothing turns it on by itself');
 }
 console.log('presence ok');

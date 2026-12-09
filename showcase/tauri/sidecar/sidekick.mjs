@@ -3134,15 +3134,13 @@ async function voiceKeyLogin({ provider = tts().id, thenVoice = false, given = n
 }
 
 // ---------- updates ----------
-// Open at Login (Rust: login_item()). On by default the first time an installed copy runs; after that the
-// real setting wins, so switching it off in System Settings or Task Manager sticks.
+// Open at Login (Rust: login_item()). Off until they switch it on (the setup guide asks, with its Open at login row;
+// also the General page): a new install never adds itself to startup unasked. The real setting always wins, so
+// switching it off in System Settings or Task Manager sticks.
 const login = { supported: false, on: false, asked: false };
 function onLoginStatus(m) {
   login.supported = !!m.supported; login.on = !!m.on;
-  if (login.supported && config.openAtLogin === undefined) {
-    config.openAtLogin = true; saveConfig();
-    if (!m.on) return send({ type: 'login_item', on: true });
-  } else if (login.supported) { config.openAtLogin = login.on; saveConfig(); }
+  if (login.supported) { config.openAtLogin = login.on; saveConfig(); }
   if (login.asked && m.approval) say('macOS wants your OK first: System Settings → General → Login Items, then switch Alfred on.', 'concerned');
   login.asked = false;
   menu(); if (onboarding) obState();
